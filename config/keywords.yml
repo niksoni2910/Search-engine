@@ -88,6 +88,19 @@ tier1:
     - "RBI governor payments"
     - "Payments Regulatory Board"
 
+  npci_leadership:
+    - "Dilip Asbe"
+    - "Ajay Kumar Choudhary NPCI"
+    - "Sohini Rajola"
+    - "Ritesh Shukla NIPL"
+    - "Noopur Chaturvedi"
+    - "Lalitha Nataraj"
+    - "Vishal Kanvaty"
+    - "NPCI board meeting"
+    - "NPCI shareholders"
+    - "NPCI executive director"
+
+
 # ---------------------------------------------------------------------
 # TIER 2 — NPCI in depth: every product, feature, rule, risk, partner
 # ---------------------------------------------------------------------
@@ -1416,6 +1429,149 @@ impact:
     - "DoT telecom cyber security rules"
     - "Sanchar Saathi app"
 
+  regulators_and_officials:
+    - "Sanjay Malhotra RBI"
+    - "T Rabi Sankar"
+    - "Shirish Chandra Murmu"
+    - "RBI deputy governor payments"
+    - "Finance Minister digital payments"
+    - "DFS secretary digital payments"
+    - "MeitY secretary digital"
+    - "NITI Aayog digital payments"
+    - "Parliament standing committee UPI"
+    - "Vishwas Patel Payments Council"
+    - "Nalin Bansal NPCI"
+    - "RBI Payments Regulatory Board meeting"
+
+  industry_leaders:
+    - "Sameer Nigam"
+    - "Rahul Chari PhonePe"
+    - "Vijay Shekhar Sharma"
+    - "Sachin Bansal"
+    - "Kunal Shah CRED"
+    - "Harshil Mathur"
+    - "Akash Sinha Cashfree"
+    - "Bipin Preet Singh MobiKwik"
+    - "Manish Patel Mswipe"
+    - "Rishi Gupta Fino"
+    - "Anubrata Biswas Airtel Payments Bank"
+    - "Abhaya Hota"
+
+  member_banks:
+    - "State Bank of India + UPI"
+    - "Bank of Baroda + UPI"
+    - "Punjab National Bank + UPI"
+    - "Canara Bank + UPI"
+    - "Union Bank of India + UPI"
+    - "Bank of India + UPI"
+    - "Indian Bank + UPI"
+    - "Central Bank of India + UPI"
+    - "Indian Overseas Bank + UPI"
+    - "UCO Bank + UPI"
+    - "Bank of Maharashtra + UPI"
+    - "Punjab & Sind Bank + UPI"
+    - "HDFC Bank + UPI"
+    - "ICICI Bank + UPI"
+    - "Axis Bank + UPI"
+    - "Kotak Mahindra Bank + UPI"
+    - "IndusInd Bank + UPI"
+    - "IDFC First Bank + UPI"
+    - "Federal Bank + UPI"
+    - "RBL Bank + UPI"
+    - "Bandhan Bank + UPI"
+    - "IDBI Bank + UPI"
+    - "South Indian Bank + UPI"
+    - "Karur Vysya Bank + UPI"
+    - "City Union Bank + UPI"
+    - "Karnataka Bank + UPI"
+    - "DCB Bank + UPI"
+    - "CSB Bank + UPI"
+    - "Tamilnad Mercantile Bank + UPI"
+    - "Jammu & Kashmir Bank + UPI"
+    - "Dhanlaxmi Bank + UPI"
+    - "AU Small Finance Bank + UPI"
+    - "Equitas Small Finance Bank + UPI"
+    - "Ujjivan Small Finance Bank + UPI"
+    - "Jana Small Finance Bank + UPI"
+    - "Suryoday Small Finance Bank + UPI"
+    - "ESAF Small Finance Bank + UPI"
+    - "Utkarsh Small Finance Bank + UPI"
+    - "Capital Small Finance Bank + UPI"
+    - "Unity Small Finance Bank + UPI"
+    - "Shivalik Small Finance Bank + UPI"
+    - "Airtel Payments Bank + UPI"
+    - "India Post Payments Bank + UPI"
+    - "Fino Payments Bank + UPI"
+    - "NSDL Payments Bank + UPI"
+    - "Jio Payments Bank + UPI"
+    - "Standard Chartered India + UPI"
+    - "HSBC India + UPI"
+    - "DBS Bank India + UPI"
+    - "Deutsche Bank India + UPI"
+    - "Citi India + UPI"
+    - "Saraswat Bank + UPI"
+    - "Cosmos Bank + UPI"
+    - "SVC Co-operative Bank + UPI"
+    - "TJSB Sahakari Bank + UPI"
+    - "Abhyudaya Bank + UPI"
+    - "regional rural bank UPI"
+    - "cooperative bank UPI"
+    - "small finance bank UPI"
+    - "payments bank UPI"
+
+  bank_and_fintech_upi_apps:
+    - "SBI YONO"
+    - "HDFC PayZapp"
+    - "ICICI iMobile Pay"
+    - "Kotak811"
+    - "Axis Mobile app"
+    - "Tata Neu UPI"
+    - "Airtel Thanks app UPI"
+    - "Bajaj Pay"
+    - "Freecharge"
+    - "MobiKwik UPI"
+    - "POP UPI app"
+    - "Jupiter UPI"
+    - "slice UPI"
+    - "Amazon Pay UPI"
+    - "WhatsApp UPI"
+    - "Google Pay UPI"
+    - "PhonePe UPI"
+    - "super.money UPI"
+    - "BHIM app UPI"
+
+  payment_infrastructure_vendors:
+    - "Opus Technologies"
+    - "Hitachi Payment Services"
+    - "NTT Data payments India"
+    - "Protean eGov"
+    - "CSC e-Governance AePS"
+    - "NSDL e-Gov"
+    - "Setu API payments"
+    - "Decentro"
+    - "Razorpay POS"
+    - "Ezetap"
+    - "Mswipe"
+    - "PhonePe SmartSpeaker"
+    - "CCAvenue"
+    - "Easebuzz"
+    - "PayGlocal"
+    - "Airpay"
+    - "Worldline ePayments India"
+    - "Pine Labs Plural"
+    - "payment terminal makers India"
+    - "soundbox payments"
+
+
+# ---------------------------------------------------------------------
+# NPCI MATRIX — every NPCI product/entity combined with every news angle
+# ("UPI fraud", "FASTag new rules", "NBBL partnership", ...). The crawler
+# builds the searches from these two lists and skips any combination that
+# is already a term in another tier. Tier "npci_matrix" in settings.yml.
+# ---------------------------------------------------------------------
+matrix:
+  subjects: ["UPI", "UPI Lite", "UPI AutoPay", "UPI 123PAY", "UPI Circle", "UPI international", "UPI QR", "UPI credit line", "RuPay", "RuPay credit card", "RuPay debit card", "NCMC", "FASTag", "NETC", "IMPS", "NACH", "e-mandate", "AePS", "Bharat Connect", "BBPS", "BHIM", "e-RUPI", "NFS ATM", "UPI ATM", "cheque clearing", "Aadhaar Pay", "Banking Connect", "eKYC Setu", "NPCI", "NIPL", "NBBL", "NBSL", "NTSL"]
+  angles: ["fraud", "scam", "outage", "new rules", "guidelines", "limit", "charges", "launch", "new feature", "RBI", "court", "data", "record", "decline", "ban", "deadline", "partnership", "security", "complaint", "refund"]
 
 # ---------------------------------------------------------------------
 # IMPACT GLOBAL — companies, payment systems, bodies and events outside
@@ -1942,6 +2098,8 @@ hindi_terms:
 # its context words (avoids unrelated hits)
 # ---------------------------------------------------------------------
 context_required:
+  "Setu":   ["API", "fintech", "payments", "Pine Labs", "eKYC Setu", "account aggregator"]  # vs Setu (bridge, place names)
+  "Bajaj Pay": ["UPI", "wallet", "payments", "app"]
   "FEMA":   ["foreign exchange", "RBI", "Enforcement Directorate", "ED", "India", "remittance", "violation"]  # vs US disaster agency
   "Wise":   ["transfer", "remittance", "money", "payments", "fintech", "currency"]   # vs "wise" (adjective)
   "Square": ["Block", "payments", "merchant", "fintech", "Cash App"]

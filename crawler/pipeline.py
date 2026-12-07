@@ -188,7 +188,7 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
 
     # Fetch the most promising links first: headline already contains a
     # keyword, then by tier. Matters when there are more than the cap.
-    tier_rank = {"tier1": 0, "feed": 1, "tier2": 2, "impact": 3, "impact_global": 4, "global": 5, "hindi": 6, "tier3": 7}
+    tier_rank = {"tier1": 0, "feed": 1, "tier2": 2, "npci_matrix": 3, "impact": 4, "impact_global": 5, "global": 6, "hindi": 7, "tier3": 8}
     for c in todo:
         c.extra["title_hit"] = bool(rel.matched(c.title)) or c.keep_all
     todo.sort(key=lambda c: (not c.extra["title_hit"], tier_rank.get(c.tier, 5)))

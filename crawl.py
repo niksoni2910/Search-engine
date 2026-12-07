@@ -82,7 +82,7 @@ def check_searxng(cfg) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Finance / NPCI news crawler")
     ap.add_argument("--dry-run", action="store_true", help="discover and list links, save nothing")
-    ap.add_argument("--tiers", help="comma list to run now: tier1,tier2,impact,impact_global,global,tier3,hindi")
+    ap.add_argument("--tiers", help="comma list to run now: tier1,tier2,impact,npci_matrix,impact_global,global,tier3,hindi")
     ap.add_argument("--sources", help="only these sources this run: google,searxng,feeds")
     ap.add_argument("--check-feeds", action="store_true", help="test the feeds in settings.yml")
     ap.add_argument("--check-searxng", action="store_true", help="test the connection to SearXNG")

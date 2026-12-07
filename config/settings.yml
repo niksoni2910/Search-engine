@@ -20,17 +20,21 @@ log_dir: "./logs"
 # when = how far back each search looks. It must be at least as long as
 # one full rotation of the tier, or stories can slip through between
 # turns:  rotation hours = (terms / queries_per_run) x every_hours
-#   tier1:          58 terms, all every hour           -> when 1d
-#   tier2:         416 terms, 70 per run, every 3 h    -> 18 h -> when 1d
-#   impact:        431 terms, 80 per run, every 3 h    -> 18 h -> when 1d
-#   impact_global: 168 terms, 50 per run, every 3 h    ->  12 h -> when 1d
-#   global:        187 terms, 60 per run, every 3 h    -> 12 h -> when 1d
-#   tier3:         345 terms, 60 per run, every 6 h    -> 36 h -> when 2d
+#   tier1:           68 terms, 36 per run, every 1 h ->   2 h -> when 1d
+#   tier2:          410 terms, 70 per run, every 3 h ->  18 h -> when 1d
+#   impact:         544 terms, 90 per run, every 3 h ->  21 h -> when 1d
+#   npci_matrix:    641 terms, 80 per run, every 3 h ->  27 h -> when 2d
+#   impact_global:  168 terms, 50 per run, every 3 h ->  12 h -> when 1d
+#   global:         187 terms, 60 per run, every 3 h ->  12 h -> when 1d
+#   tier3:          340 terms, 60 per run, every 6 h ->  36 h -> when 2d
+# Checked with a 72-hour simulation: about 4,000 searches a day, at most
+# ~200 in one run, every tier finishes its rotation inside its look-back.
 # If you add many terms, raise queries_per_run or when to match.
 tiers:
-  tier1:         { every_hours: 1, queries_per_run: 60, edition: en-IN, when: 1d }
+  tier1:         { every_hours: 1, queries_per_run: 36, edition: en-IN, when: 1d }
   tier2:         { every_hours: 3, queries_per_run: 70, edition: en-IN, when: 1d }
-  impact:        { every_hours: 3, queries_per_run: 80, edition: en-IN, when: 1d }
+  impact:        { every_hours: 3, queries_per_run: 90, edition: en-IN, when: 1d }
+  npci_matrix:   { every_hours: 3, queries_per_run: 80, edition: en-IN, when: 2d }
   impact_global: { every_hours: 3, queries_per_run: 50, edition: en-US, when: 1d }
   global:        { every_hours: 3, queries_per_run: 60, edition: en-US, when: 1d }
   tier3:         { every_hours: 6, queries_per_run: 60, edition: en-IN, when: 2d }
@@ -49,7 +53,7 @@ google_news:
   delay_sec: 2.5            # pause between feed requests
   # Most Google News searches in one run. When several tiers are due at
   # once, lower-priority ones wait for the next run (tier1 always runs).
-  # Priority: tier1, tier2, impact, impact_global, global, tier3.
+  # Priority: tier1, tier2, impact, npci_matrix, impact_global, global, tier3.
   max_queries_per_run: 220
   # Extra queries run with tier1 (every hour). "site:" limits a query
   # to one website.

@@ -25,6 +25,7 @@ setup.bat
 ## 2. Try it
 
 ```
+run_tests.bat                    offline self-test (no internet), ends with ALL TESTS PASSED
 run_crawler.bat --check-feeds    test that every feed URL works
 run_crawler.bat --dry-run        list what it would fetch, save nothing
 run_crawler.bat                  real run
@@ -36,7 +37,7 @@ run_crawler.bat --dry-run --tiers tier1 --sources searxng
                                  try one source on its own (google, searxng, feeds)
 ```
 
-The first real run searches up to 220 terms (the rest follow over the next two hours) and
+The first real run makes about 200 searches (the rest follow over the next hours) and
 fetches up to 150 articles, so allow 25-35 minutes. Later hourly runs are
 shorter. Links beyond the 150-article cap are picked up on the next runs.
 
@@ -57,12 +58,13 @@ Each run decides for itself what's due:
 
 | Tier | What | Edition | How often | Searches per run | Looks back |
 |---|---|---|---|---|---|
-| tier1 | NPCI and every group company (NIPL, NBBL, NBSL, NTSL) + core rails (58) + `site:` NPCI/RBI/PIB | India | every hour | all | 1 day |
-| tier2 | NPCI in depth: every product in the catalogue, features, rules, fraud, partners, countries (416) | India | every 3 hours | next 70 | 1 day |
-| impact | What affects NPCI's business in India: rules, named banks/apps/gateways/telecoms, tech and security, demand, Indian financial laws (central and state), court rulings, financial crime, scam types, pricing and market structure, ATMs and cash, fraud infrastructure, data privacy and telecom rules (431) | India | every 3 hours | next 80 | 1 day |
+| tier1 | NPCI and every group company (NIPL, NBBL, NBSL, NTSL), their leaders, core rails (68) + `site:` NPCI/RBI/PIB | India | every hour | next 36 | 1 day |
+| tier2 | NPCI in depth: every product in the catalogue, features, rules, fraud, partners, countries (410) | India | every 3 hours | next 70 | 1 day |
+| impact | What affects NPCI's business in India: rules, named banks/apps/gateways/telecoms, tech and security, demand, Indian financial laws (central and state), court rulings, financial crime, scam types, pricing and market structure, ATMs and cash, fraud infrastructure, data privacy and telecom rules, regulators and officials, industry leaders, ~60 member banks ("bank + UPI"), bank and fintech UPI apps, payment infrastructure vendors (544) | India | every 3 hours | next 90 | 1 day |
+| npci_matrix | Every NPCI product and company combined with every news angle: fraud, scam, outage, new rules, charges, limit, launch, court, ban, record, refund... (641, built from `matrix:` in keywords.yml) | India | every 3 hours | next 80 | 2 days |
 | impact_global | What affects it from abroad: card networks, wallets, global payment firms, foreign payment systems and NIPL partners, global bodies, global events, agentic-commerce protocols (168) | International (US) | every 3 hours | next 50 | 1 day |
 | global | Worldwide markets, macro, central banks, regulation, payments, banking, fintech, crypto (187) + Fed/ECB/BIS/IMF `site:` | International (US) | every 3 hours | next 60 | 1 day |
-| tier3 | Indian finance: banking, credit, markets, economy, tax, insurance, pensions, fintech, regulation (345) | India | every 6 hours | next 60 | 2 days |
+| tier3 | Indian finance: banking, credit, markets, economy, tax, insurance, pensions, fintech, regulation (340) | India | every 6 hours | next 60 | 2 days |
 
 **Search budget:** at most `google_news.max_queries_per_run` (220) searches
 per run. When several tiers fall due at once, lower-priority tiers wait
@@ -92,8 +94,8 @@ general finance words from at least two different `weak_terms` lines
 **SearXNG** runs only the tiers in `searxng.tiers` (tier1 by default),
 because each SearXNG search takes several seconds.
 
-**Run time:** a normal hour takes about 10-15 minutes; the hour when every
-tier is due (every 6 hours) takes up to about 30.
+**Run time:** about 4,000 searches a day, at most ~200 in one run. A normal
+hour takes about 10-20 minutes; a busy hour up to about 30.
 
 ## 4. Files
 
@@ -105,6 +107,7 @@ tier is due (every 6 hours) takes up to about 30.
 | `crawler\` | Code: `discover`, `store` (dedupe database), `fetch`, `relevance`, `save`, `pipeline` |
 | `prompts\daily_wiki_update.md` | Prompt for the daily llmwiki update by Claude |
 | `searxng\` | Docker setup for SearXNG; `start_searxng.bat`, `update_searxng.bat`, `stop_searxng.bat`. `settings.example.yml` is the template; the real `settings.yml` (secret key) stays out of git |
+| `tests\test_offline.py`, `run_tests.bat` | Offline self-test with fake pages: run it after editing keywords or settings |
 | `push_to_github.bat` | Uploads the project to your GitHub repository (section 10) |
 | `data\crawler.db` | SQLite memory of every link handled. Delete it to start fresh. |
 

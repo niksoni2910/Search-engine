@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 # Order = priority when the per-run search budget is tight.
-TIERS = ("tier1", "tier2", "impact", "impact_global", "global", "tier3")
+TIERS = ("tier1", "tier2", "impact", "npci_matrix", "impact_global", "global", "tier3")
 
 
 @dataclass
@@ -23,8 +23,27 @@ class Config:
         return p if p.is_absolute() else (self.root / p)
 
     # ---------- keywords ----------
+    def matrix_terms(self) -> list[str]:
+        """subject x angle combinations, minus any already used in another tier."""
+        m = self.keywords.get("matrix") or {}
+        other = set()
+        for tier in TIERS:
+            if tier != "npci_matrix":
+                other |= {t.lower() for t in self.tier_terms(tier)}
+        out = []
+        for subject in m.get("subjects") or []:
+            for angle in m.get("angles") or []:
+                term = f"{subject} {angle}"
+                if term.lower() not in other:
+                    out.append(term)
+        return _unique(out)
+
     def tier_terms(self, tier: str) -> list[str]:
         """All search terms of one tier, in file order, with {month}/{year} filled."""
+        if tier == "npci_matrix":
+            if not hasattr(self, "_matrix_cache"):
+                self._matrix_cache = self.matrix_terms()
+            return self._matrix_cache
         groups = self.keywords.get(tier) or {}
         terms: list[str] = []
         for group in groups.values():
@@ -61,6 +80,8 @@ class Config:
     def term_groups(self) -> dict[str, set[tuple[str, str]]]:
         """lower(term) -> {(tier, group), ...} for every tier term."""
         out: dict[str, set[tuple[str, str]]] = {}
+        for t in self.tier_terms("npci_matrix"):
+            out.setdefault(t.lower(), set()).add(("npci_matrix", "matrix"))
         for tier in TIERS:
             for group, terms in (self.keywords.get(tier) or {}).items():
                 if isinstance(terms, dict):

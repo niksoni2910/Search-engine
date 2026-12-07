@@ -96,7 +96,7 @@ class Relevance:
         return None
 
     def best_tier(self, matched: list[str]) -> str:
-        order = {"tier1": 0, "tier2": 1, "impact": 2, "impact_global": 3, "global": 4, "tier3": 5, "hindi": 6}
+        order = {"tier1": 0, "tier2": 1, "npci_matrix": 2, "impact": 3, "impact_global": 4, "global": 5, "tier3": 6, "hindi": 7}
         tiers = [self.tier_of.get(m.lower(), "tier3") for m in matched]
         return min(tiers, key=lambda t: order.get(t, 9)) if tiers else ""
 
