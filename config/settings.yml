@@ -1,0 +1,165 @@
+# =====================================================================
+# Crawler settings. Keywords live in config/keywords.yml.
+# Relative paths are relative to the project folder.
+# =====================================================================
+
+# Where articles are saved. Point this at your llmwiki workspace folder
+# when you set it up, e.g. "C:/Users/AI/llmwiki/workspace/news".
+# Articles land in <output_dir>/raw/<YYYY-MM-DD>/<slug>.md
+output_dir: "./wiki_inbox"
+data_dir: "./data"          # SQLite database of seen articles
+log_dir: "./logs"
+
+# ---------------------------------------------------------------------
+# How often each keyword tier is searched. Schedule the crawler hourly;
+# each run works out which tiers are due. Long tiers are rotated:
+# each run searches the next `queries_per_run` terms of that tier.
+# ---------------------------------------------------------------------
+# edition = which Google News edition to search:
+#   en-IN (India, English), en-US (international), en-GB (UK), hi-IN (Hindi)
+# when = how far back each search looks. It must be at least as long as
+# one full rotation of the tier, or stories can slip through between
+# turns:  rotation hours = (terms / queries_per_run) x every_hours
+#   tier1:          58 terms, all every hour           -> when 1d
+#   tier2:         416 terms, 70 per run, every 3 h    -> 18 h -> when 1d
+#   impact:        431 terms, 80 per run, every 3 h    -> 18 h -> when 1d
+#   impact_global: 168 terms, 50 per run, every 3 h    ->  12 h -> when 1d
+#   global:        187 terms, 60 per run, every 3 h    -> 12 h -> when 1d
+#   tier3:         345 terms, 60 per run, every 6 h    -> 36 h -> when 2d
+# If you add many terms, raise queries_per_run or when to match.
+tiers:
+  tier1:         { every_hours: 1, queries_per_run: 60, edition: en-IN, when: 1d }
+  tier2:         { every_hours: 3, queries_per_run: 70, edition: en-IN, when: 1d }
+  impact:        { every_hours: 3, queries_per_run: 80, edition: en-IN, when: 1d }
+  impact_global: { every_hours: 3, queries_per_run: 50, edition: en-US, when: 1d }
+  global:        { every_hours: 3, queries_per_run: 60, edition: en-US, when: 1d }
+  tier3:         { every_hours: 6, queries_per_run: 60, edition: en-IN, when: 2d }
+
+# English only for now. Set true to also search the Hindi terms.
+hindi:
+  enabled: false
+  every_hours: 6
+
+# ---------------------------------------------------------------------
+# Discovery source 1: Google News RSS search feeds (works with no setup)
+# ---------------------------------------------------------------------
+google_news:
+  enabled: true
+  when: "1d"                # default look-back; tiers can override it
+  delay_sec: 2.5            # pause between feed requests
+  # Most Google News searches in one run. When several tiers are due at
+  # once, lower-priority ones wait for the next run (tier1 always runs).
+  # Priority: tier1, tier2, impact, impact_global, global, tier3.
+  max_queries_per_run: 220
+  # Extra queries run with tier1 (every hour). "site:" limits a query
+  # to one website.
+  extra_queries:
+    - "site:npci.org.in"
+    - "site:rbi.org.in payments"
+    - "site:pib.gov.in UPI"
+    - "site:pib.gov.in FASTag"
+  # Extra queries run with the global tier (international edition).
+  global_extra_queries:
+    - "site:federalreserve.gov"
+    - "site:ecb.europa.eu"
+    - "site:bis.org"
+    - "site:imf.org"
+
+# ---------------------------------------------------------------------
+# Discovery source 2: your own SearXNG (optional)
+# Start it with start_searxng.bat, test with
+#   run_crawler.bat --check-searxng
+# then set enabled: true. If SearXNG is down during a run, the crawler
+# logs a warning and carries on with Google News only.
+# ---------------------------------------------------------------------
+searxng:
+  enabled: true
+  base_url: "http://localhost:8080"
+  categories: news
+  time_range: day           # day, month or year
+  # Engines to ask. Check which ones return results with:
+  #   run_crawler.bat --dry-run --tiers tier1 --sources searxng
+  # (log line "searxng engines that returned results"); drop any that
+  # only ever show up under "engines not answering".
+  engines: "bing news,brave.news,qwant news"
+  # SearXNG is slow (several seconds per search), so it only runs these
+  # tiers' searches. Add tier2 / tier3 / global if you want more.
+  tiers: [tier1]
+  delay_sec: 4
+
+# ---------------------------------------------------------------------
+# Discovery source 3: fixed RSS feeds, read on every run.
+# keep_all: true  -> save every new item (skip the keyword check);
+#                    used for official sources where everything matters
+# keep_all: false -> save only items that pass the keyword / weak-word rules
+# tier:            label for items that match no keyword (tier3 = India,
+#                  global = worldwide); keyword matches set their own tier
+# Check that these URLs work with:  run_crawler.bat --check-feeds
+# ---------------------------------------------------------------------
+feeds:
+  # --- Official: India ---
+  - name: "RBI press releases"
+    url: "https://rbi.org.in/pressreleases_rss.xml"
+    keep_all: true
+    tier: tier3
+  - name: "RBI notifications"
+    url: "https://rbi.org.in/notifications_rss.xml"
+    keep_all: true
+    tier: tier3
+  - name: "RBI publications"
+    url: "https://www.rbi.org.in/Publication_rss.xml"
+    keep_all: true
+    tier: tier3
+  - name: "RBI speeches"
+    url: "https://www.rbi.org.in/speeches_rss.xml"
+    keep_all: true
+    tier: tier3
+  - name: "SEBI press releases, circulars, orders"
+    url: "https://www.sebi.gov.in/sebirss.xml"
+    keep_all: false         # many routine orders; keep only keyword matches
+    tier: tier3
+  # --- Official: global ---
+  - name: "Federal Reserve press releases"
+    url: "https://www.federalreserve.gov/feeds/press_all.xml"
+    keep_all: true
+    tier: global
+  - name: "ECB press releases"
+    url: "https://www.ecb.europa.eu/rss/press.html"
+    keep_all: true
+    tier: global
+  # --- Catch-all: Google News Business sections (filtered) ---
+  - name: "Google News Business - India"
+    url: "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-IN&gl=IN&ceid=IN:en"
+    keep_all: false
+    tier: tier3
+  - name: "Google News Business - US"
+    url: "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-US&gl=US&ceid=US:en"
+    keep_all: false
+    tier: global
+  - name: "Google News Business - UK"
+    url: "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-GB&gl=GB&ceid=GB:en"
+    keep_all: false
+    tier: global
+
+# ---------------------------------------------------------------------
+# Fetching article pages
+# ---------------------------------------------------------------------
+fetch:
+  # Identify yourself honestly; put a real contact address here.
+  user_agent: "FinanceNewsCrawler/1.0 (internal research; contact: you@example.com)"
+  timeout_sec: 20
+  per_domain_delay_sec: 3   # pause between two requests to the same site
+  respect_robots_txt: true
+  max_articles_per_run: 150 # cap on pages fetched in one run
+  max_attempts: 2           # retry a failed page once on a later run
+
+# ---------------------------------------------------------------------
+# Filtering
+# ---------------------------------------------------------------------
+filter:
+  max_age_days: 3           # drop stories older than this
+  weak_terms_needed: 2      # no keyword? keep if words from this many
+                            # different weak_terms lines appear
+  min_words: 150            # fewer words -> saved as status "partial"
+  title_similarity: 0.85    # titles this similar count as the same story
+  similarity_window_days: 3

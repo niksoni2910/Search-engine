@@ -1,0 +1,10 @@
+.venv/
+data/
+logs/
+wiki_inbox/
+__pycache__/
+*.pyc
+# SearXNG settings hold a secret key; the template is settings.example.yml
+searxng/core-config/settings.yml
+# local SearXNG data
+searxng/data/

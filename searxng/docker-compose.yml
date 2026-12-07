@@ -1,0 +1,19 @@
+# SearXNG for the news crawler. Private: only reachable from this PC.
+# Start:  start_searxng.bat     Stop:  stop_searxng.bat
+name: searxng
+
+services:
+  core:
+    image: docker.io/searxng/searxng:latest
+    container_name: searxng
+    restart: unless-stopped          # starts again whenever Docker Desktop starts
+    ports:
+      - "127.0.0.1:8080:8080"        # localhost only, not exposed to your network
+    volumes:
+      - ./core-config/:/etc/searxng/
+      - core-data:/var/cache/searxng/
+    environment:
+      - SEARXNG_BASE_URL=http://localhost:8080/
+
+volumes:
+  core-data:

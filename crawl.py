@@ -1,0 +1,124 @@
+"""
+Finance / NPCI news crawler.
+
+  python crawl.py                 normal run (schedule this hourly)
+  python crawl.py --dry-run       show what would be fetched, save nothing
+  python crawl.py --tiers tier1   run these tiers now, even if not due
+  python crawl.py --sources searxng   use only these sources this run
+                                  (google, searxng, feeds; comma-separated)
+  python crawl.py --check-feeds   test every feed in settings.yml
+  python crawl.py --check-searxng test the connection to SearXNG
+  python crawl.py --stats         counts of saved / filtered / failed links
+  python crawl.py --refetch-partial   retry headline-only articles whose
+                                  Google News link could not be decoded
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+
+from crawler import config as config_mod  # noqa: E402
+from crawler import discover, pipeline  # noqa: E402
+from crawler.store import Store  # noqa: E402
+
+
+def setup_logging(log_dir: Path, verbose: bool) -> None:
+    log_dir.mkdir(parents=True, exist_ok=True)
+    fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%Y-%m-%d %H:%M:%S")
+    fh = RotatingFileHandler(log_dir / "crawler.log", maxBytes=5_000_000, backupCount=5, encoding="utf-8")
+    fh.setFormatter(fmt)
+    try:  # Windows consoles may not handle Hindi text
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+    sh = logging.StreamHandler(sys.stdout)
+    sh.setFormatter(fmt)
+    root = logging.getLogger()
+    root.setLevel(logging.DEBUG if verbose else logging.INFO)
+    root.addHandler(fh)
+    root.addHandler(sh)
+    for noisy in ("urllib3", "trafilatura", "charset_normalizer", "htmldate", "courlan"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
+def check_feeds(cfg) -> int:
+    ua = cfg.settings["fetch"]["user_agent"]
+    feeds = list(cfg.settings.get("feeds") or [])
+    feeds.append({"name": "Google News India edition (NPCI)", "url": discover.google_news_url("NPCI")})
+    feeds.append({"name": "Google News international edition (Federal Reserve)",
+                  "url": discover.google_news_url("Federal Reserve", edition="en-US")})
+    bad = 0
+    for f in feeds:
+        try:
+            n = len(discover.read_feed(f["url"], ua))
+            print(f"  OK    {n:4d} items  {f['name']}")
+            if n == 0:
+                bad += 1
+        except Exception as e:
+            bad += 1
+            print(f"  FAIL             {f['name']}: {e}")
+    print("\nAll feeds work." if not bad else f"\n{bad} feed(s) need attention: fix or remove them in config/settings.yml")
+    return 1 if bad else 0
+
+
+def check_searxng(cfg) -> int:
+    sx = dict(cfg.settings.get("searxng") or {})
+    if not sx.get("base_url"):
+        print("  No searxng.base_url in config/settings.yml")
+        return 1
+    ok, msg, _ = discover.searxng_check(sx, cfg.settings["fetch"]["user_agent"])
+    print(f"  {'OK  ' if ok else 'FAIL'}  {sx['base_url']}: {msg}")
+    if ok and not sx.get("enabled"):
+        print("\n  SearXNG works. Set searxng.enabled: true in config/settings.yml to use it.")
+    return 0 if ok else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Finance / NPCI news crawler")
+    ap.add_argument("--dry-run", action="store_true", help="discover and list links, save nothing")
+    ap.add_argument("--tiers", help="comma list to run now: tier1,tier2,impact,impact_global,global,tier3,hindi")
+    ap.add_argument("--sources", help="only these sources this run: google,searxng,feeds")
+    ap.add_argument("--check-feeds", action="store_true", help="test the feeds in settings.yml")
+    ap.add_argument("--check-searxng", action="store_true", help="test the connection to SearXNG")
+    ap.add_argument("--refetch-partial", action="store_true",
+                    help="retry articles saved as headline-only because the Google link wasn't decoded")
+    ap.add_argument("--stats", action="store_true", help="show counts from the database")
+    ap.add_argument("--config", help="folder holding settings.yml and keywords.yml")
+    ap.add_argument("-v", "--verbose", action="store_true", help="more detail in the log")
+    args = ap.parse_args()
+
+    cfg = config_mod.load(ROOT, Path(args.config) if args.config else None)
+    setup_logging(cfg.path("log_dir"), args.verbose)
+
+    if args.check_feeds:
+        return check_feeds(cfg)
+    if args.check_searxng:
+        return check_searxng(cfg)
+    if args.refetch_partial:
+        pipeline.refetch_partial(cfg)
+        return 0
+    if args.stats:
+        for status, n in sorted(Store(cfg.path("data_dir") / "crawler.db").stats().items()):
+            print(f"  {status:<10} {n}")
+        return 0
+
+    force = [t.strip() for t in args.tiers.split(",")] if args.tiers else None
+    sources = None
+    if args.sources:
+        sources = {x.strip().lower() for x in args.sources.split(",") if x.strip()}
+        bad = sources - {"google", "searxng", "feeds"}
+        if bad:
+            print(f"Unknown source(s): {', '.join(sorted(bad))}. Use google, searxng, feeds.")
+            return 2
+    pipeline.run(cfg, force_tiers=force, dry_run=args.dry_run, sources=sources)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

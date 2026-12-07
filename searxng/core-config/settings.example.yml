@@ -1,0 +1,46 @@
+# TEMPLATE for searxng/core-config/settings.yml (that file is not in git
+# because it holds the secret key). start_searxng.bat creates it from here.
+# SearXNG settings for private use by the news crawler.
+# Only the values that differ from SearXNG's defaults are listed here.
+use_default_settings: true
+
+general:
+  instance_name: "News crawler search (private)"
+
+search:
+  safe_search: 0
+  formats:          # json is off by default; the crawler needs it
+    - html
+    - json
+
+server:
+  # Replaced with a random key by start_searxng.bat when it creates
+  # settings.yml from this template. Never commit the real key.
+  secret_key: "CHANGE_ME_RANDOM_SECRET"
+  limiter: false          # bot protection off: only your crawler uses this
+  public_instance: false
+  image_proxy: false
+
+outgoing:
+  request_timeout: 5.0
+  max_request_timeout: 10.0
+
+# News engines, tuned for this network (Dec 2026 test results):
+#   bing news       works (some parsing errors; update_searxng.bat may fix)
+#   brave.news      on, to test
+#   qwant news      switched on here, to test (off in SearXNG's defaults)
+#   google news, duckduckgo news  -> "access denied" from this network
+#   reuters                       -> HTTP error on every search
+# Turned off so searches don't wait for engines that never answer.
+# To try one again later, change disabled: true to false and restart.
+engines:
+  - name: brave.news
+    disabled: false
+  - name: qwant news
+    disabled: false
+  - name: google news
+    disabled: true
+  - name: duckduckgo news
+    disabled: true
+  - name: reuters
+    disabled: true
