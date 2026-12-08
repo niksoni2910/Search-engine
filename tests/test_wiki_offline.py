@@ -2,14 +2,20 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import sys
 import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import wiki_update  # noqa: E402
+from entrystore import EntryStore  # noqa: E402
+import wiki_query  # noqa: E402
+import newsindex  # noqa: E402
+import crawler.save as save_module  # noqa: E402
 from crawler.save import save_article  # noqa: E402
 
 GOOD = {"topic": "UPI fraud", "summary": "NPCI issued | new rules.", "npci_relevant": True,
@@ -17,13 +23,38 @@ GOOD = {"topic": "UPI fraud", "summary": "NPCI issued | new rules.", "npci_relev
         "business_lines": ["UPI"], "is_law": False, "law_status": "not applicable", "is_scam": True}
 
 
+def stored(base: Path) -> dict:
+    store = EntryStore(base / "wiki_entries.db")
+    try:
+        return store.all()
+    finally:
+        store.close()
+
+
 def main() -> None:
+    wiki_update.ask_links = lambda *a, **k: {"links": []}   # no Ollama in tests
+    wiki_update.ask_merges = lambda *a, **k: {"merges": []}
+    long_body = ("# Background\n\n" + ("A detailed background statement. " * 50) +
+                 "\n\n## Findings\n\n" + ("A separate finding with evidence. " * 50))
+    sections = wiki_update.article_content_sections(long_body, "raw/long.md", max_chars=500)
+    assert len(sections) > 2 and any(section["title"] == "Findings" for section in sections)
+    assert all(long_body[section["start"]:section["end"]].strip() for section in sections)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        fixed_now = dt.datetime(2025, 1, 2, 3, 4, tzinfo=save_module.IST)
+        with patch("crawler.save.dt.datetime") as mock_datetime:
+            mock_datetime.now.return_value = fixed_now
+            path = save_article(Path(tmp), {"title": "IST check", "url": "https://ex.com/ist"}, "test")
+        mock_datetime.now.assert_called_once_with(save_module.IST)
+        assert path.parent.parts[-4:] == ("2025", "01", "02", "03"), path
+
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
         now = dt.datetime.now(dt.timezone.utc).isoformat()
         for name, status in (("one", "full"), ("two", "partial"), ("bad", "full")):
             save_article(base, {"title": name, "source": "Example", "url": f"https://ex.com/{name}",
-                                "published": now, "status": status, "npci_entities": ["NPCI"]}, name)
+                                "published": now, "status": status, "npci_entities": ["NPCI"],
+                                "global": name == "two"}, name)
         # An older article without a `contacts:` field: found in the text instead.
         save_article(base, {"title": "legacy", "source": "Example", "url": "https://ex.com/legacy",
                             "published": now, "status": "full"},
@@ -34,7 +65,7 @@ def main() -> None:
                                 {"type": "phone", "value": "9876543210", "category": "scam_reported", "context": "x"},
                                 {"type": "phone", "value": "9876543233", "category": "private"}]}, "two")
 
-        assert len(list(base.glob("raw/????/??/??/*.md"))) == 5, "expected year/month/day folders"
+        assert len(list(base.glob("raw/????/??/??/??/*.md"))) == 5, "expected year/month/day/hour folders"
 
         def fake(url, model, num_ctx, system, user, think):
             if "# bad" in user:
@@ -48,6 +79,51 @@ def main() -> None:
         assert [p.name for p in topics] == ["upi-fraud.md"], topics
         page = topics[0].read_text(encoding="utf-8")
         assert page.count("- **") == 4 and "(headline only)" in page
+        global_digest = (base / "wiki" / "this-week-global.md").read_text(encoding="utf-8")
+        assert "two" in global_digest, "global articles should remain in the global digest"
+        tree_dir = base / "wiki" / "pageindex"
+        read = lambda rel: json.loads((tree_dir / rel).read_text(encoding="utf-8"))
+        pageindex = read("index.json")
+        assert pageindex["format"] == "finance-news-pageindex-v4"
+        assert pageindex["node"]["article_count"] == 4
+        year = pageindex["node"]["children"][0]
+        assert year["kind"] == "year" and year["file"].endswith("/index.json") and "children" not in year
+        month = read(year["file"])["node"]["children"][0]
+        assert month["kind"] == "month" and month["article_count"] == 4
+        outline = read(month["file"])["node"]
+        topic_entry = outline["children"][0]["children"][0]
+        assert topic_entry["kind"] == "topic" and topic_entry["files"][0].count("/") == 2   # 2026/12/08.json
+        day = read(topic_entry["files"][0])["node"]
+        assert day["kind"] == "day" and day["article_count"] == 4
+        domain = day["children"][0]
+        topic = domain["children"][0]
+        story = topic["children"][0]
+        assert [domain["kind"], topic["kind"], story["kind"]] == ["domain", "topic", "story"]
+        assert domain["title"] == "Fraud & Cybersecurity" and topic["title"] == "UPI"
+        article = story["children"][0]
+        assert article["kind"] == "article" and article["date"] and article["raw"].startswith("raw/")
+
+        # The SQLite index: full-text search, entities, stories, passages.
+        idx = newsindex.NewsIndex(base / "news_index.db")
+        assert idx.count() == 4
+        hits = idx.search("new rules", dates=None)
+        assert hits and hits[0]["raw"].startswith("raw/")
+        assert idx.search("new rules", dates=("1999-01-01", "1999-12-31")) == []
+        secs = idx.best_sections(hits[0]["id"], "rules")
+        assert secs and all(s["end"] > s["start"] for s in secs)
+        npci = [e for e in idx.entity_graph()["nodes"] if e["name"] == "NPCI"]
+        assert npci and npci[0]["articles"] == 4, npci   # every fake summary names NPCI
+        idx.close()
+        graph = json.loads((base / "wiki" / "relationships.json").read_text(encoding="utf-8"))
+        assert graph["format"] == "finance-news-entity-graph-v2" and graph["generated_by"] == "wiki_update.py"
+        assert (base / "wiki" / "entity-graph.md").exists() and (base / "wiki" / "entities" / "npci.md").exists()
+
+        def choose_first(query, parent, children, limit):
+            return [child["id"] for child in children[:limit]]
+
+        selected = wiki_query.navigate_tree(pageindex["node"], "UPI fraud", choose_first, max_articles=2,
+                                            load=wiki_query.make_loader(tree_dir, None))
+        assert len(selected) == 2 and all(item["raw"].startswith("raw/") for item in selected)
 
         # Scam numbers are grouped; private contacts are listed separately in full.
         scam = (base / "wiki" / "contacts" / "scam-identifiers.md").read_text(encoding="utf-8")
@@ -73,7 +149,7 @@ def main() -> None:
         assert topics[0].read_text(encoding="utf-8").count("- **") == 5
 
         # A re-fetched article replaces its old file: the old entry disappears.
-        old = next(base.glob("raw/????/??/??/fresh-*.md"))
+        old = next(base.glob("raw/????/??/??/??/fresh-*.md"))
         old.unlink()
         assert wiki_update.main(args) == 0
         assert topics[0].read_text(encoding="utf-8").count("- **") == 4
@@ -87,6 +163,34 @@ def main() -> None:
         else:
             raise AssertionError("hand-written page was overwritten")
         assert (base / "wiki" / "index.md").read_text(encoding="utf-8") == "mine"
+    # No limit (--max-files 0): every new article is done in one run, including
+    # one that a crawl saves while the update is running.
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        now = dt.datetime.now(dt.timezone.utc).isoformat()
+        for name in ("a1", "a2", "a3"):
+            save_article(base, {"title": name, "source": "Example", "url": f"https://ex.com/{name}",
+                                "published": now, "status": "full"}, name)
+        calls = []
+
+        def saving(*a):
+            if not calls:
+                save_article(base, {"title": "late", "source": "Example", "url": "https://ex.com/late",
+                                    "published": now, "status": "full"}, "late")
+            calls.append(a[4])
+            return GOOD
+
+        wiki_update.ask_model = saving
+        assert wiki_update.main(["--output-dir", tmp, "--max-files", "0"]) == 0
+        entries = stored(base)
+        assert len(calls) == 4 and len(entries) == 4, (len(calls), len(entries))
+        # With a limit, the rest waits.
+        for name in ("b1", "b2", "b3"):
+            save_article(base, {"title": name, "source": "Example", "url": f"https://ex.com/{name}",
+                                "published": now, "status": "full"}, name)
+        assert wiki_update.main(["--output-dir", tmp, "--max-files", "2"]) == 0
+        assert len(stored(base)) == 6
+
     settings = wiki_update.config_mod.load(ROOT).settings
     for name in ("mac_16gb", "rtx_5080"):
         used, profile = wiki_update.load_profile(settings, name)

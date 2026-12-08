@@ -2,7 +2,7 @@
 
 Run after crawl.py:   python wiki_update_claude.py [--dry-run] [--max-files 40]
 
-Layout under output_dir:  raw/YYYY/MM/DD/*.md  (evidence, never edited)
+Layout under output_dir:  raw/YYYY/MM/DD/HH/*.md (IST; evidence, never edited)
                           wiki/            (pages Claude writes and maintains)
 Processed articles are tracked in <output_dir>/.wiki_state.json, so each
 article is handed to the wiki exactly once.

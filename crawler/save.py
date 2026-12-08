@@ -9,6 +9,8 @@ from pathlib import Path
 
 import yaml
 
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+
 
 def slugify(title: str, url: str, max_len: int = 70) -> str:
     text = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
@@ -18,8 +20,8 @@ def slugify(title: str, url: str, max_len: int = 70) -> str:
 
 
 def save_article(out_dir: Path, meta: dict, body: str) -> Path:
-    now = dt.datetime.now()
-    folder = out_dir / "raw" / f"{now:%Y}" / f"{now:%m}" / f"{now:%d}"
+    now = dt.datetime.now(IST)
+    folder = out_dir / "raw" / f"{now:%Y}" / f"{now:%m}" / f"{now:%d}" / f"{now:%H}"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{slugify(meta['title'], meta['url'])}.md"
 

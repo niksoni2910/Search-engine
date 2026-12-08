@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import datetime as dt
+import html
 import logging
+import math
+import threading
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 from . import contacts, discover
@@ -18,51 +22,82 @@ log = logging.getLogger("crawler")
 
 
 def pick_queries(cfg: Config, store: Store, force_tiers: list[str] | None):
-    """Return ([(query, tier, lang)], due_tiers) for the tiers that are due this run."""
+    """Return all queries and the active pools, or only explicitly selected pools."""
     s = cfg.settings
-    queries: list[tuple[str, str, str, str]] = []
+    queries: list[tuple[str, str, str, str, dt.datetime]] = []
     due: list[str] = []
     gn = s.get("google_news", {})
-    budget = gn.get("max_queries_per_run") or 10**9
+    window = look_back(cfg, store)
     for tier in TIERS:
         tcfg = s["tiers"].get(tier)
         if not tcfg:  # tier not configured in settings.yml -> skip
             continue
         edition = tcfg.get("edition", "en-IN")
-        when = tcfg.get("when", gn.get("when", "1d"))
         if force_tiers is not None:
             if tier not in force_tiers:
                 continue
-        elif not store.tier_due(tier, tcfg["every_hours"]):
-            continue
-        tier_q = [(t.replace(" + ", " "), tier, edition, when)
-                  for t in store.next_terms(tier, cfg.tier_terms(tier), tcfg["queries_per_run"])]
-        if tier == "tier1":
-            tier_q += [(q, "tier1", edition, when) for q in gn.get("extra_queries") or []]
-        if tier == "global":
-            tier_q += [(q, "global", edition, when) for q in gn.get("global_extra_queries") or []]
-        # Search budget: tier1 always runs; a tier that doesn't fit waits
-        # (stays due) for the next run, so busy hours spread out.
-        if tier != "tier1" and force_tiers is None and len(queries) + len(tier_q) > budget:
-            store._pending_cursor.pop(tier, None)
-            log.info("%s postponed to the next run (search budget %d reached)", tier, budget)
-            continue
+        terms = cfg.tier_terms(tier)
+        tier_q = [window(t.replace(" + ", " "), tier, cfg.edition_for_term(t, edition)) for t in terms]
+        if tier == "hot":  # official-site queries go with the NPCI core, every run
+            tier_q += [window(q, "hot", edition) for q in gn.get("extra_queries") or []]
+            tier_q += [window(q, "hot", "en-US") for q in gn.get("global_extra_queries") or []]
         due.append(tier)
         queries += tier_q
 
     h = s.get("hindi", {})
-    if h.get("enabled") and (
-        (force_tiers is not None and "hindi" in force_tiers)
-        or (force_tiers is None and store.tier_due("hindi", h.get("every_hours", 6)))
-    ):
+    if h.get("enabled") and (force_tiers is None or "hindi" in force_tiers):
         due.append("hindi")
-        queries += [(t, "hindi", "hi-IN", s.get("google_news", {}).get("when", "1d")) for t in cfg.hindi_terms]
+        queries += [window(t, "hindi", "hi-IN") for t in cfg.hindi_terms]
 
-    log.info("due this run: %s (%d queries)", ", ".join(due) or "nothing", len(queries))
+    log.info("search pools this run: %s (%d queries)", ", ".join(due) or "none", len(queries))
     return queries, due
 
 
-def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] | None = None) -> list[discover.Candidate]:
+def _ist_end_of_day(day: str) -> dt.datetime | None:
+    """A date without a time ('2026-12-08'): the end of that day in India,
+    so a story from today is never dropped for lack of a time."""
+    try:
+        d = dt.date.fromisoformat(day[:10])
+    except ValueError:
+        return None
+    ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
+    return dt.datetime(d.year, d.month, d.day, 23, 59, tzinfo=ist)
+
+
+def look_back(cfg: Config, store: Store):
+    """window(query, tier, edition) -> (query, tier, edition, when, since).
+
+    Each search looks back to the last time the same search ran (minus a
+    small overlap), and at least filter.window_hours. `when` is Google's
+    when: operator for that span ("4h", or days beyond 100 hours)."""
+    f = cfg.settings.get("filter", {})
+    now = dt.datetime.now(dt.timezone.utc)
+    window = dt.timedelta(hours=float(f.get("window_hours", 3)))
+    overlap = dt.timedelta(minutes=float(f.get("overlap_minutes", 30)))
+    cap = dt.timedelta(days=float(f.get("max_age_days", 3)))
+
+    def make(query: str, tier: str, edition: str):
+        last = store.last_searched(f"{edition}|{query}")
+        since = min((last - overlap) if last else now - window, now - window)
+        since = max(since, now - cap)
+        hours = math.ceil((now - since).total_seconds() / 3600)
+        when = f"{hours}h" if hours <= 100 else f"{math.ceil(hours / 24)}d"
+        return query, tier, edition, when, since
+    return make
+
+
+def run_since(cfg: Config, store: Store) -> dt.datetime:
+    """Look-back for feeds and links without their own search: the previous crawl."""
+    f = cfg.settings.get("filter", {})
+    now = dt.datetime.now(dt.timezone.utc)
+    last = store.last_searched("_crawl")
+    since = (last - dt.timedelta(minutes=float(f.get("overlap_minutes", 30)))) if last else now
+    since = min(since, now - dt.timedelta(hours=float(f.get("window_hours", 3))))
+    return max(since, now - dt.timedelta(days=float(f.get("max_age_days", 3))))
+
+
+def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] | None = None,
+                 feeds_since: dt.datetime | None = None) -> list[discover.Candidate]:
     """sources: None = use whatever settings.yml enables; otherwise a set of
     'google', 'searxng', 'feeds' that overrides the enabled flags."""
     s = cfg.settings
@@ -75,13 +110,16 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
     if use("google", gn.get("enabled", True)):
         n_before = len(cands)
         started = time.time()
-        for i, (q, tier, lang, when) in enumerate(queries, 1):
+        for i, (q, tier, lang, when, since) in enumerate(queries, 1):
             if i % 25 == 0:  # long runs are silent otherwise
                 left = (time.time() - started) / i * (len(queries) - i)
                 log.info("google news: %d/%d searches, %d links so far, about %d min left",
                          i, len(queries), len(cands) - n_before, round(left / 60))
             try:
                 got = discover.from_google_news(q, ua, when, lang, tier)
+                for g in got:
+                    g.extra["since"] = since
+                store.searched(f"{lang}|{q}")
                 cands += got
                 log.debug("google news %-40s -> %d", q, len(got))
             except Exception as e:
@@ -101,12 +139,14 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
             sx = {}
     if sx.get("enabled"):
         n_before = len(cands)
-        sx_tiers = set(sx.get("tiers") or ["tier1", "tier2", "tier3", "global", "hindi"])
-        for q, tier, lang, _when in queries:
+        sx_tiers = set(sx.get("tiers") or ["all", "hindi"])
+        for q, tier, lang, _, since in queries:
             if tier not in sx_tiers:
                 continue
             try:
                 got = discover.from_searxng(q, sx, ua, tier, lang)
+                for g in got:
+                    g.extra["since"] = since
                 cands += got
                 log.debug("searxng %-40s -> %d", q, len(got))
             except Exception as e:
@@ -130,21 +170,29 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
     for feed in (s.get("feeds") or []) if use("feeds", True) else []:
         try:
             got = discover.from_feed(feed["name"], feed["url"], ua, store, feed.get("keep_all", False),
-                                     feed.get("tier", "feed"))
+                                     feed.get("tier", "feed"), feed.get("global", False))
+            for g in got:
+                g.extra["since"] = feeds_since
+                if feed.get("needs_title_keyword"):
+                    g.extra["needs_title_keyword"] = True
             cands += got
             log.debug("feed %-40s -> %d", feed["name"], len(got))
         except Exception as e:
             log.warning("feed failed [%s]: %s", feed["name"], e)
 
     # Same link found by several queries -> keep the first (higher tier comes first).
-    unique, seen = [], set()
+    unique, by_url = [], {}
     for c in cands:
         if not c.url:
             continue
         key = clean_url(c.url)
-        if key not in seen:
-            seen.add(key)
-            unique.append(c)
+        existing = by_url.get(key)
+        if existing:
+            if c.extra.get("global"):
+                existing.extra["global"] = True
+            continue
+        by_url[key] = c
+        unique.append(c)
     log.info("discovered %d links (%d unique)", len(cands), len(unique))
     return unique
 
@@ -161,10 +209,26 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
     ua = s["fetch"]["user_agent"]
     counts: Counter = Counter()
 
+    started_at = dt.datetime.now(dt.timezone.utc)
     queries, due = pick_queries(cfg, store, force_tiers)
     if sources is not None:
         log.info("sources this run: %s", ", ".join(sorted(sources)))
-    cands = discover_all(cfg, store, queries, ua, sources)
+    feeds_since = run_since(cfg, store)
+    log.info("looking back to %s for feeds; searches: since each one last ran (at least %s hours)",
+             feeds_since.astimezone(dt.timezone(dt.timedelta(hours=5, minutes=30))).strftime("%d %b %H:%M IST"),
+             fcfg.get("window_hours", 3))
+    cands = discover_all(cfg, store, queries, ua, sources, feeds_since)
+    # Legacy links deferred by the old per-run cap.
+    queued = []
+    for d in store.queue_take(fcfg.get("max_age_days", 3), remove=not dry_run):
+        d["published"] = dt.datetime.fromisoformat(d["published"]) if d.get("published") else None
+        c = discover.Candidate(**d)
+        c.extra["queued"] = True
+        queued.append(c)
+    if queued:
+        log.info("%d links waiting from earlier runs", len(queued))
+        seen = {clean_url(c.url) for c in cands}
+        cands += [c for c in queued if clean_url(c.url) not in seen]
 
     # ---------- cheap checks before fetching anything ----------
     todo = []
@@ -172,16 +236,29 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
         if store.is_done(c.url, max_attempts):
             counts["already_seen"] += 1
             continue
-        if rel.too_old(c.published):
+        if rel.too_old(c.published, c.extra.get("since")):
             counts["old"] += 1
             if not dry_run:
                 store.record(c.url, "old", c.title)
             continue
+        c.title = html.unescape(c.title or "")
         neg = rel.negative_hit(c.title)
         if neg:
             counts["filtered"] += 1
             if not dry_run:
                 store.record(c.url, "filtered", c.title, f"negative keyword: {neg}")
+            continue
+        junk = rel.junk_title(c.title)
+        if junk:
+            counts["junk_title"] += 1
+            if not dry_run:
+                store.record(c.url, "filtered", c.title, f"junk headline: {junk}")
+            continue
+        lang = rel.language_problem(c.title, c.summary or "")
+        if lang:
+            counts["not_english"] += 1
+            if not dry_run:
+                store.record(c.url, "filtered", c.title, lang)
             continue
         host = c.source_host or urlsplit(c.url).netloc
         if cfg.is_blocked(host):
@@ -191,18 +268,23 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
             continue
         todo.append(c)
 
-    # Fetch the most promising links first: headline already contains a
-    # keyword, then by tier. Matters when there are more than the cap.
-    tier_rank = {"tier1": 0, "feed": 1, "tier2": 2, "npci_matrix": 3, "impact": 4, "impact_global": 5, "global": 6, "hindi": 7, "tier3": 8}
+    # Catch-all section feeds: only headlines that already contain a keyword.
+    kept = []
     for c in todo:
-        c.extra["title_hit"] = bool(rel.matched(c.title)) or c.keep_all
-    todo.sort(key=lambda c: (not c.extra["title_hit"], tier_rank.get(c.tier, 5)))
+        c.extra["title_hit"] = bool(rel.matched(f"{c.title} {c.summary}")) or c.keep_all
+        if c.extra.get("needs_title_keyword") and not c.extra["title_hit"]:
+            counts["skipped_no_keyword"] += 1
+            if not dry_run:
+                store.record(c.url, "filtered", c.title, "section feed item without a keyword in the headline")
+            continue
+        kept.append(c)
+    todo = kept
 
-    limit = s["fetch"].get("max_articles_per_run", 60)
-    if len(todo) > limit:
-        log.info("%d new links; fetching the first %d this run, the rest next run", len(todo), limit)
-        counts["deferred"] = len(todo) - limit
-        todo = todo[:limit]
+    # Fetch the most promising links first: official feeds, headline already
+    # contains a keyword, NPCI core searches, then newest first.
+    tier_rank = {"hot": 0, "all": 1, "feed": 2, "hindi": 3}
+    todo.sort(key=lambda c: (not c.keep_all, not c.extra["title_hit"], tier_rank.get(c.tier, 5),
+                             -(c.published.timestamp() if c.published else 0)))
 
     if dry_run:
         for c in todo:
@@ -214,25 +296,55 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
         return counts
 
     # ---------- fetch, extract, filter, save ----------
-    for c in todo:
-        try:
-            _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts)
-        except Exception as e:  # never let one bad page stop the run
-            log.exception("unexpected error on %s", c.url)
-            store.record(c.url, "failed", c.title, f"unexpected: {e.__class__.__name__}")
-            counts["failed"] += 1
+    # Downloads run in parallel threads (still polite per site); checking
+    # and saving stay on this thread, in the order above.
+    workers = max(1, int(s["fetch"].get("workers", 1)))
+    decode_gate = threading.Semaphore(max(1, int(s["fetch"].get("google_decode_workers", 1))))
+    started = time.time()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_download, c, cfg, fetcher, decode_gate) for c in todo]
+        for i, (c, fut) in enumerate(zip(todo, futures), 1):
+            if i % 50 == 0:
+                left = (time.time() - started) / i * (len(todo) - i)
+                log.info("articles: %d/%d done, about %d min left", i, len(todo), round(left / 60))
+            try:
+                _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, fut.result())
+            except Exception as e:  # never let one bad page stop the run
+                log.exception("unexpected error on %s", c.url)
+                store.record(c.url, "failed", c.title, f"unexpected: {e.__class__.__name__}")
+                counts["failed"] += 1
 
     for tier in due:
         store.mark_tier_run(tier)
-    if not counts.get("deferred"):
-        store.commit_feed_cache()  # otherwise re-read the feeds next run to pick up the rest
+    if not sources or "google" in sources:
+        store.searched("_crawl")
+    store.commit_searched(started_at)
+    store.commit_feed_cache()
     log.info("run finished: %s", dict(counts))
     return counts
 
 
-def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts):
+def _download(c, cfg, fetcher, decode_gate) -> dict:
+    """Network part of one article (runs in a worker thread): decode the
+    Google News link, check robots.txt, download and extract the page."""
+    if "news.google.com" in c.url:
+        with decode_gate:
+            url = fetcher.resolve_google_news(c.url)
+    else:
+        url = c.url
+    net = {"url": url, "allowed": True, "page": None}
+    if url and not cfg.is_blocked(urlsplit(url).netloc):
+        net["allowed"] = fetcher.allowed(url)
+        if net["allowed"]:
+            net["page"] = fetcher.fetch(url)
+    return net
+
+
+def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
     original = c.url
-    url = fetcher.resolve_google_news(c.url)
+    if net is None:  # called without the parallel download step (re-fetch)
+        net = _download(c, cfg, fetcher, threading.Semaphore(1))
+    url = net["url"]
     if not url:
         # Keep the headline (with Google's link) rather than lose the story.
         log.debug("could not decode Google News link for: %s", c.title)
@@ -260,15 +372,28 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts):
         counts["duplicate"] += 1
         return
 
-    if page_override is None and not fetcher.allowed(url):
+    if page_override is None and not net["allowed"]:
         for u in {original, url}:
             store.record(u, "blocked", c.title, "robots.txt disallows")
         counts["blocked"] += 1
         return
 
-    page = page_override or fetcher.fetch(url)
+    page = page_override or net["page"] or {"ok": False, "error": "not downloaded"}
+    if not c.published and page.get("date"):
+        # Undated search results (often SearXNG): use the page's own date,
+        # which usually has no time: count it as the end of that day.
+        page_date = _ist_end_of_day(str(page["date"]))
+        if page_date and rel.too_old(page_date, c.extra.get("since")):
+            _rec(store, original, url, "old", c.title, f"page dated {page['date']}")
+            counts["old"] += 1
+            return
     text = page.get("text", "") if page.get("ok") else ""
-    title = c.title or page.get("title", "")
+    title = c.title or html.unescape(page.get("title") or "")
+    lang = rel.language_problem(title, text)
+    if lang:
+        _rec(store, original, url, "filtered", title, lang)
+        counts["not_english"] += 1
+        return
     body_for_match = " ".join([title, c.summary, text])
 
     # Keyword relevance: one keyword, or general finance words from
@@ -325,6 +450,7 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts):
         "npci_business_lines": rel.business_lines(body_for_match),
         "impact_areas": rel.impact_areas(body_for_match),
         "tier": rel.best_tier(matched) or c.tier,
+        "global": True if c.extra.get("global") else None,
         "contacts": found or None,
         "found_via": c.found_via,
         "query": c.query,

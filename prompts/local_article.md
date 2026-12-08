@@ -35,6 +35,23 @@ Reply with JSON only, matching the schema.
   routine police arrests are not laws. law_status says where it stands;
   use "not applicable" when is_law is false.
 - is_scam: a scam or fraud pattern, or enforcement against one.
+- organisations: up to 10 organisations, people, products, laws or schemes
+  the article is mainly about, by their proper names (for example
+  "PhonePe", "Reserve Bank of India", "Dilip Asbe", "UPI Lite"). Not
+  amounts, dates, groups or descriptions ("Rs 500", "fintech firms",
+  "SMS alerts"). Leave out names only mentioned in passing.
+- relations: up to 8 facts linking two of those names, as subject,
+  relation, object, detail. relation must be one of the schema's list:
+  partnered with, acquired, invested in, launched, listed on, regulates,
+  issued rules for, approved, directed, penalised, took action against,
+  banned, warned about, changed terms for, uses, supports, competes with,
+  part of, leads, works at, appeared at, affected by, published, announced,
+  related to. Write it so the subject does it to the object ("RBI penalised
+  HDFC Bank", not "HDFC Bank was fined by RBI"). detail: a few words of
+  what exactly, from the article ("Rs 2 crore for KYC lapses", "stops SMS
+  alerts for UPI payments up to Rs 500"). Use "related to" only when no
+  other type fits, and say what in detail. Only relations the article
+  states; empty if there are none.
 
 Only state what the article says. Do not add figures, dates or names that are
 not in it. If you only have a headline or summary, do not infer details.

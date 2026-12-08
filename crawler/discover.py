@@ -124,12 +124,14 @@ def from_google_news(query: str, user_agent: str, when: str, edition: str, tier:
                 found_via="google_news",
                 query=query,
                 tier=tier,
+                extra={"global": edition == "en-US"},
             )
         )
     return out
 
 
-def from_feed(name: str, url: str, user_agent: str, store, keep_all: bool, tier: str = "feed") -> list[Candidate]:
+def from_feed(name: str, url: str, user_agent: str, store, keep_all: bool, tier: str = "feed",
+              is_global: bool = False) -> list[Candidate]:
     out = []
     for e in read_feed(url, user_agent, store):
         link = e.get("link", "")
@@ -157,6 +159,7 @@ def from_feed(name: str, url: str, user_agent: str, store, keep_all: bool, tier:
                 query=name,
                 tier=tier,
                 keep_all=keep_all,
+                extra={"global": is_global},
             )
         )
     return out
@@ -249,6 +252,7 @@ def from_searxng(term: str, cfg: dict, user_agent: str, tier: str, lang: str = "
                 found_via="searxng",
                 query=term,
                 tier=tier,
+                extra={"global": lang == "en-US"},
             )
         )
     return out

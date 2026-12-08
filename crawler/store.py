@@ -1,9 +1,11 @@
-"""SQLite store: which links we've already handled, recent titles, and tier rotation state."""
+"""SQLite store: handled links, per-query look-back times, and deferred legacy links."""
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import difflib
 import hashlib
+import json
 import re
 import sqlite3
 from pathlib import Path
@@ -38,6 +40,7 @@ class Store:
         self.db = sqlite3.connect(db_path)
         self._pending_cursor: dict[str, int] = {}
         self._pending_feed_cache: dict[str, tuple] = {}
+        self._pending_searched: list[str] = []
         self.db.executescript(
             """
             CREATE TABLE IF NOT EXISTS links (
@@ -57,6 +60,15 @@ class Store:
                 tier     TEXT PRIMARY KEY,
                 last_run TEXT,
                 cursor   INTEGER DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS term_state (
+                query         TEXT PRIMARY KEY,   -- search text + edition
+                last_searched TEXT
+            );
+            CREATE TABLE IF NOT EXISTS queue (     -- links found but not fetched yet
+                url_hash TEXT PRIMARY KEY,
+                data     TEXT,
+                added    TEXT
             );
             CREATE TABLE IF NOT EXISTS feed_cache (
                 url      TEXT PRIMARY KEY,
@@ -115,7 +127,7 @@ class Store:
         if not row or not row[0]:
             return True
         last = dt.datetime.fromisoformat(row[0])
-        # 5-minute grace so an hourly job that starts a bit early still counts
+        # 5-minute grace so a scheduled job that starts a bit early still counts
         return dt.datetime.now(dt.timezone.utc) - last >= dt.timedelta(hours=every_hours) - dt.timedelta(minutes=5)
 
     def next_terms(self, tier: str, terms: list[str], n: int) -> list[str]:
@@ -138,6 +150,43 @@ class Store:
             (tier, now_iso(), cursor),
         )
         self.db.commit()
+
+    # ---------------- look-back windows ----------------
+    def last_searched(self, key: str) -> dt.datetime | None:
+        row = self.db.execute("SELECT last_searched FROM term_state WHERE query=?", (key,)).fetchone()
+        return dt.datetime.fromisoformat(row[0]) if row and row[0] else None
+
+    def searched(self, key: str) -> None:
+        """Remember a search; saved at the end of the run (commit_searched)."""
+        self._pending_searched.append(key)
+
+    def commit_searched(self, when: dt.datetime) -> None:
+        self.db.executemany(
+            "INSERT INTO term_state VALUES (?, ?) ON CONFLICT(query) DO UPDATE SET last_searched=excluded.last_searched",
+            [(k, when.isoformat(timespec="seconds")) for k in dict.fromkeys(self._pending_searched)])
+        self.db.commit()
+        self._pending_searched.clear()
+
+    # ---------------- links waiting for the next run ----------------
+    def queue_put(self, cands) -> None:
+        rows = []
+        for c in cands:
+            d = dataclasses.asdict(c)
+            d["published"] = c.published.isoformat() if c.published else None
+            d["extra"] = {k: v for k, v in (c.extra or {}).items() if isinstance(v, (str, int, float, bool))}
+            rows.append((url_hash(c.url), json.dumps(d), now_iso()))
+        self.db.executemany("INSERT OR REPLACE INTO queue VALUES (?, ?, ?)", rows)
+        self.db.commit()
+
+    def queue_take(self, max_age_days: float, remove: bool = True) -> list[dict]:
+        """Links left over from earlier runs (newest first); dropped once older than max_age_days."""
+        since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=max_age_days)).isoformat(timespec="seconds")
+        self.db.execute("DELETE FROM queue WHERE added < ?", (since,))
+        rows = [json.loads(r[0]) for r in self.db.execute("SELECT data FROM queue ORDER BY added DESC")]
+        if remove:
+            self.db.execute("DELETE FROM queue")
+        self.db.commit()
+        return rows
 
     # ---------------- feed cache ----------------
     def feed_cache(self, url: str) -> tuple[str | None, str | None]:

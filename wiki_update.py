@@ -2,13 +2,14 @@
 
 Run after crawl.py:   python wiki_update.py [--dry-run] [--max-files 40]
 
-Layout under output_dir:  raw/YYYY/MM/DD/*.md  (evidence, never edited)
+Layout under output_dir:  raw/YYYY/MM/DD/HH/*.md (IST; evidence, never edited)
                           wiki/            (pages built by this script)
 
 The model reads one article at a time and returns a small JSON record.
-Records are kept in <output_dir>/.wiki_entries.json and the pages are
-rebuilt from them, so a failed article is retried on the next run and a
-repeated run never duplicates an entry. Don't edit wiki pages by hand.
+Records are kept in <output_dir>/wiki_entries.db (one row per article) and
+the pages are built from them, so a failed article is retried on the next
+run and a repeated run never duplicates an entry. Don't edit wiki pages by
+hand.
 """
 from __future__ import annotations
 
@@ -21,6 +22,8 @@ import os
 import platform
 import re
 import sys
+import time
+from collections import Counter
 from pathlib import Path
 
 import requests
@@ -30,8 +33,17 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from crawler import config as config_mod  # noqa: E402
 from crawler import contacts as contacts_mod  # noqa: E402
+from crawler.entities import EntityFinder  # noqa: E402
+from crawler.graph import RELATION_TYPES, normalise_relation  # noqa: E402
+from crawler.runlock import AlreadyRunning, run_lock  # noqa: E402
+import newsindex  # noqa: E402
+from entrystore import EntryStore  # noqa: E402
+from newsindex import article_content_sections, article_node_id, read_article  # noqa: E402,F401
 
 PROMPT_FILE = ROOT / "prompts" / "local_article.md"
+LINK_PROMPT_FILE = ROOT / "prompts" / "article_links.md"
+MERGE_PROMPT_FILE = ROOT / "prompts" / "topic_merge.md"
+PAGEINDEX_FORMAT = "finance-news-pageindex-v4"     # v4: year -> month -> day files
 MARKER = "<!-- built by wiki_update.py: edits will be overwritten -->"
 SIZE_ORDER = {"high": 0, "medium": 1, "low": 2}
 
@@ -54,20 +66,34 @@ SCHEMA = {
         "is_law": {"type": "boolean"},
         "law_status": _choice("proposed", "passed", "in force", "struck down", "not applicable"),
         "is_scam": {"type": "boolean"},
+        "organisations": {"type": "array", "maxItems": 10, "items": {"type": "string"}},
+        "relations": {"type": "array", "maxItems": 8, "items": {
+            "type": "object",
+            "properties": {"subject": {"type": "string"}, "relation": _choice(*RELATION_TYPES),
+                           "object": {"type": "string"}, "detail": {"type": "string"}},
+            "required": ["subject", "relation", "object"]}},
     },
 }
+OPTIONAL = {"organisations", "relations"}   # older entries and some models leave them out
 SCHEMA["required"] = list(SCHEMA["properties"])
+LINK_SCHEMA = {
+    "type": "object",
+    "properties": {"links": {"type": "array", "maxItems": 8, "items": {
+        "type": "object",
+        "properties": {"n": {"type": "integer"}, "type": _choice(*newsindex.LINK_TYPES), "why": {"type": "string"}},
+        "required": ["n", "type", "why"]}}},
+    "required": ["links"],
+}
+MERGE_SCHEMA = {
+    "type": "object",
+    "properties": {"merges": {"type": "array", "items": {
+        "type": "object", "properties": {"topic": {"type": "string"}, "into": {"type": "string"}},
+        "required": ["topic", "into"]}}},
+    "required": ["merges"],
+}
 
 
 # ---------- reading ----------
-def read_article(path: Path) -> tuple[dict, str]:
-    text = path.read_text(encoding="utf-8")
-    m = re.match(r"---\n(.*?)\n---\n(.*)", text, re.S)
-    if not m:
-        raise ValueError("no front matter")
-    return yaml.safe_load(m.group(1)) or {}, m.group(2).strip()
-
-
 def load_profile(settings: dict, name: str | None) -> tuple[str, dict]:
     """Hardware settings for the local model, from the `wiki:` block of settings.yml."""
     wiki = settings.get("wiki") or {}
@@ -89,15 +115,265 @@ def ask_model(url: str, model: str, num_ctx: int, system: str, user: str,
         "format": SCHEMA,
         "stream": False,
         "think": think,
-        "options": {"temperature": 0.1, "num_ctx": num_ctx, "num_predict": 4000 if think else 800},   # reasoning counts too
+        "options": {"temperature": 0.1, "num_ctx": num_ctx, "num_predict": 4000 if think else 1400},   # reasoning counts too
     })
     res.raise_for_status()
     return json.loads(res.json()["message"]["content"])
 
 
+def _short_call(url: str, model: str, num_ctx: int, system: str, user: str, think, schema: dict) -> dict:
+    res = requests.post(f"{url}/api/chat", timeout=300, json={
+        "model": model,
+        "messages": [{"role": "system", "content": system},
+                     {"role": "user", "content": user}],
+        "format": schema,
+        "stream": False,
+        "think": think,
+        "options": {"temperature": 0.1, "num_ctx": min(num_ctx, 16384), "num_predict": 3000 if think else 800},
+    })
+    res.raise_for_status()
+    return json.loads(res.json()["message"]["content"])
+
+
+def ask_links(url: str, model: str, num_ctx: int, system: str, user: str,
+              think: bool | str = False) -> dict:
+    """One short call: which earlier articles is this one connected to?"""
+    return _short_call(url, model, num_ctx, system, user, think, LINK_SCHEMA)
+
+
+def ask_merges(url: str, model: str, num_ctx: int, system: str, user: str,
+               think: bool | str = False) -> dict:
+    """One short call: which new topics are the same subject as an existing one?"""
+    return _short_call(url, model, num_ctx, system, user, think, MERGE_SCHEMA)
+
+
+def _brief(e: dict) -> str:
+    return (f"{e.get('date')} | {e.get('title')} | {e.get('source')}\n"
+            f"Summary: {clean(e.get('summary') or '')}")
+
+
+def link_articles(idx, entries: dict, store: EntryStore, url: str, model: str, profile: dict) -> dict:
+    """For each article not checked yet (oldest first): earlier articles that
+    share its topic, story or uncommon names (tree and graph, no search) are
+    shown to the model, which says which ones it follows up, reacts to or
+    contradicts. Done once per article; the result is kept in its entry."""
+    todo = sorted((r for r, e in entries.items() if not e.get("links_checked")),
+                  key=lambda r: (str(entries[r].get("date") or ""), r))
+    stats = {"checked": 0, "links": 0, "calls": 0, "days": set()}
+    if not todo:
+        return stats
+    print(f"linking {len(todo)} articles to earlier ones")
+    system = f"{LINK_PROMPT_FILE.read_text(encoding='utf-8')}\nSchema:\n{json.dumps(LINK_SCHEMA)}"
+    for i, rel in enumerate(todo, 1):
+        aid = article_node_id(rel)
+        cands = [c for c in idx.link_candidates(aid) if c["raw"] in entries]
+        found = []
+        if cands:
+            user = (f"New article:\n{_brief(entries[rel])}\n\nEarlier articles:\n\n"
+                    + "\n\n".join(f"[{n}] {_brief(entries[c['raw']])}" for n, c in enumerate(cands, 1)))
+            try:
+                reply = ask_links(url, model, profile["num_ctx"], system, user, profile.get("think", False))
+            except (requests.ConnectionError, requests.HTTPError) as ex:
+                print(f"linking stopped (Ollama: {ex}); the rest is done next run", file=sys.stderr)
+                break
+            except (requests.RequestException, ValueError, KeyError) as ex:
+                print(f"  could not link {rel}: {ex}", file=sys.stderr)
+                continue                           # tried again next run
+            stats["calls"] += 1
+            for link in reply.get("links") or []:
+                if not isinstance(link, dict):
+                    continue
+                n, kind = link.get("n"), link.get("type")
+                if isinstance(n, int) and 1 <= n <= len(cands) and kind in newsindex.LINK_TYPES \
+                        and cands[n - 1]["raw"] not in {f["raw"] for f in found}:
+                    other = cands[n - 1]
+                    found.append({"raw": other["raw"], "type": kind, "why": clean(link.get("why") or "")[:200]})
+                    print(f"  {entries[rel]['title'][:60]} -> {kind} -> {other['title'][:60]}")
+            idx.add_links(aid, [(article_node_id(f["raw"]), f["type"], f["why"]) for f in found])
+            if found:   # both ends show the link in the tree
+                stats["days"] |= {newsindex.day_of(entries[x].get("date"))
+                                  for x in [rel, *(f["raw"] for f in found)]}
+        entries[rel]["links"] = found
+        entries[rel]["links_checked"] = True
+        store.put(rel, entries[rel])
+        stats["checked"] += 1
+        stats["links"] += len(found)
+        if i % 25 == 0:
+            print(f"  [{i}/{len(todo)}] {stats['links']} links so far", flush=True)
+    return stats
+
+
+# ---------- topics ----------
+_TOPIC_TOKENS: dict[str, set[str]] = {}
+
+
+def _topic_tokens(topic: str) -> set[str]:
+    if topic not in _TOPIC_TOKENS:
+        _TOPIC_TOKENS[topic] = newsindex._tokens(topic)
+    return _TOPIC_TOKENS[topic]
+
+
+def relevant_topics(idx, finder, counts: Counter, newest: list[str], title: str, body: str,
+                    limit: int = 80) -> list[str]:
+    """The existing topics worth showing the model for this article: topics
+    of earlier articles naming the same uncommon organisations (graph),
+    topics sharing words with the headline, and the newest topics. With
+    thousands of topics, "the newest 80" alone would hide the right one."""
+    picked: list[str] = []
+    names = [e.name for e in finder.find(f"{title}\n{body[:4000]}")] if finder else []
+    ids = [r[0] for n in names for r in [idx.db.execute("SELECT id FROM entities WHERE name = ?", (n,)).fetchone()] if r]
+    hubs = idx._hubs()
+    ids = [i for i in ids if i not in hubs] or ids
+    if ids:
+        marks = ",".join("?" * len(ids))
+        picked += [r[0] for r in idx.db.execute(
+            f"SELECT a.topic, COUNT(*) c FROM mentions m JOIN articles a ON a.id = m.article_id "
+            f"WHERE m.entity_id IN ({marks}) GROUP BY a.topic ORDER BY c DESC LIMIT 40", ids)]
+    words = newsindex._tokens(title)
+    if words:
+        scored = sorted(((len(words & _topic_tokens(t)), n, t) for t, n in counts.items()), reverse=True)
+        picked += [t for shared, _, t in scored[:25] if shared]
+    picked += newest[:60]
+    return list(dict.fromkeys(t for t in picked if t and t in counts))[:limit]
+
+
+def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, profile: dict) -> dict:
+    """Topics not checked yet are compared with existing topics that share
+    uncommon names or words with them; the model says which are the same
+    subject. Merged names are remembered (topic_aliases), so the model's
+    later uses of an old name land on the merged topic."""
+    stats = {"checked": 0, "merged": 0, "calls": 0, "changed": 0}
+    counts = Counter(e["topic"] for e in entries.values())
+    reviewed = store.reviewed()
+    new = sorted(t for t in counts if t not in reviewed)
+    if not new:
+        return stats
+    print(f"checking {len(new)} new topics against existing ones")
+    hubs = idx._hubs()
+    titles: dict[str, list[str]] = {}
+    for e in sorted(entries.values(), key=lambda e: str(e.get("date") or ""), reverse=True):
+        if len(titles.setdefault(e["topic"], [])) < 2:
+            titles[e["topic"]].append(e["title"])
+    plan, done = [], []
+    for t in new:
+        scores: Counter = Counter()
+        rows = idx.db.execute(
+            "SELECT a2.topic, COUNT(DISTINCT m2.entity_id) n FROM articles a1 "
+            "JOIN mentions m1 ON m1.article_id = a1.id JOIN mentions m2 ON m2.entity_id = m1.entity_id "
+            "JOIN articles a2 ON a2.id = m2.article_id WHERE a1.topic = ? AND a2.topic != ? "
+            f"AND m1.entity_id NOT IN ({','.join(map(str, hubs)) or 0}) GROUP BY a2.topic", (t, t)).fetchall()
+        for r in rows:
+            scores[r[0]] += 2 * r[1]
+        mine = _topic_tokens(t)
+        for other in counts:
+            if other != t:
+                shared = len(mine & _topic_tokens(other))
+                if shared:
+                    scores[other] += 1.5 * shared
+        cands = [o for o, sc in scores.most_common(8) if sc >= 1.5 and o in counts]
+        (plan.append((t, cands)) if cands else done.append(t))
+    system = f"{MERGE_PROMPT_FILE.read_text(encoding='utf-8')}\nSchema:\n{json.dumps(MERGE_SCHEMA)}"
+    mapping: dict[str, str] = {}
+
+    def final(topic: str) -> str:
+        seen = set()
+        while topic in mapping and topic not in seen:
+            seen.add(topic)
+            topic = mapping[topic]
+        return topic
+
+    for start in range(0, len(plan), 8):
+        batch = plan[start:start + 8]
+        lines = []
+        for t, cands in batch:
+            lines.append(f'Topic "{t}" ({counts[t]} articles), e.g. ' + "; ".join(f'"{x}"' for x in titles[t]))
+            lines += [f'   candidate "{c}" ({counts[c]} articles), e.g. "{titles[c][0]}"' for c in cands]
+        try:
+            reply = ask_merges(url, model, profile["num_ctx"], system, "\n".join(lines), profile.get("think", False))
+        except (requests.ConnectionError, requests.HTTPError) as ex:
+            print(f"topic check stopped (Ollama: {ex}); the rest is done next run", file=sys.stderr)
+            break
+        except (requests.RequestException, ValueError, KeyError) as ex:
+            print(f"  topic check failed for one batch: {ex}", file=sys.stderr)
+            continue
+        stats["calls"] += 1
+        allowed = dict(batch)
+        for m in reply.get("merges") or []:
+            if not isinstance(m, dict):
+                continue
+            t, into = m.get("topic"), m.get("into")
+            if t not in allowed or into not in allowed[t]:
+                continue
+            a, b = final(t), final(into)
+            if a == b:
+                continue
+            if counts[a] > counts[b] or (counts[a] == counts[b] and b in new and a not in new):
+                a, b = b, a                 # the smaller topic goes into the bigger one
+            mapping[a] = b
+            print(f'  topic "{a}" merged into "{b}"')
+        done += [t for t, _ in batch]
+    for old in mapping:
+        store.add_alias(old, final(old))
+    changed = {}
+    for rel, e in entries.items():
+        if e["topic"] in mapping:
+            e["topic"] = final(e["topic"])
+            changed[rel] = e
+    if changed:
+        store.put_many(changed)
+    store.mark_reviewed({final(t) for t in done})
+    stats.update(checked=len(done), merged=len(mapping), changed=len(changed))
+    return stats
+
+
+def links_page(idx) -> str:
+    """wiki/article-links.md: which articles follow up, react to or contradict which."""
+    rows = idx.db.execute(
+        "SELECT l.type, l.why, l.source, a.date, a.title, a.raw, o.date odate, o.title otitle, o.raw oraw "
+        "FROM links l JOIN articles a ON a.id = l.article_id JOIN articles o ON o.id = l.other_id "
+        "ORDER BY a.date DESC, a.title LIMIT 600").fetchall()
+    if not rows:
+        return "_No links yet._"
+    out = ["Links between articles. The first three types are judged by the model from the "
+           "two summaries; the others come from rules (same circular number, same scam "
+           "identifier, a rule moving from proposed to in force). Check the articles before relying on one.", ""]
+    for kind in (*newsindex.LINK_TYPES, *newsindex.RULE_LINK_TYPES):
+        items = [r for r in rows if r["type"] == kind]
+        if not items:
+            continue
+        out += [f"## {kind.capitalize()} ({len(items)})", ""]
+        out += [f"- **{r['date']}** [{clean(r['title'])}](<../{r['raw']}>) **{kind}** "
+                f"**{r['odate']}** [{clean(r['otitle'])}](<../{r['oraw']}>)"
+                + (f": {clean(r['why'])}" if r["why"] else "") for r in items[:150]]
+        out.append("")
+    return "\n".join(out)
+
+
 def check(reply: dict) -> dict:
     """Reject replies that don't match the schema, so the article is retried."""
+    reply = dict(reply)
+    # Names and relations are extras: keep the usable ones, never fail on them.
+    reply["organisations"] = [" ".join(str(x).split())[:120] for x in reply.get("organisations") or []
+                              if isinstance(x, str) and x.strip()][:10]
+    relations = []
+    for r in reply.get("relations") or []:
+        if not (isinstance(r, dict) and all(isinstance(r.get(k), str) and r[k].strip()
+                                            for k in ("subject", "relation", "object"))):
+            continue
+        r = {k: " ".join(str(r[k]).split())[:120] for k in ("subject", "relation", "object", "detail")
+             if isinstance(r.get(k), str)}
+        # A model that ignores the list: map its wording onto a relation type.
+        kind, swap = normalise_relation(r["relation"])
+        if kind != r["relation"].lower():
+            r["detail"] = r.get("detail") or r["relation"]
+        r["relation"] = kind
+        if swap:
+            r["subject"], r["object"] = r["object"], r["subject"]
+        relations.append(r)
+    reply["relations"] = relations[:8]
     for key, spec in SCHEMA["properties"].items():
+        if key in OPTIONAL:
+            continue
         value = reply.get(key)
         kind = {"string": str, "boolean": bool, "array": list}[spec["type"]]
         if not isinstance(value, kind) or ("enum" in spec and value not in spec["enum"]):
@@ -107,8 +383,12 @@ def check(reply: dict) -> dict:
     return reply
 
 
-def make_entry(rel: str, meta: dict, reply: dict, topics: list[str]) -> dict:
+def make_entry(rel: str, meta: dict, reply: dict, topics, resolve=None) -> dict:
+    """`topics`: known topic names; `resolve`: maps a merged topic's old name
+    to its current one."""
     topic = clean(reply["topic"])
+    if resolve:
+        topic = resolve(topic)
     topic = next((t for t in topics if slug(t) == slug(topic)), topic)
     # Facts about the source come from the front matter, never from the model.
     return {
@@ -120,8 +400,8 @@ def make_entry(rel: str, meta: dict, reply: dict, topics: list[str]) -> dict:
         "url": str(meta.get("url") or ""),
         "raw": rel,
         "partial": meta.get("status") == "partial",
-        "global": meta.get("tier") == "global",
-        "tier1": meta.get("tier") == "tier1",
+        "global": bool(meta.get("global", meta.get("tier") == "global")),
+        "keyword_matched": bool(meta.get("matched_keywords")),
         "entities": [str(e) for e in meta.get("npci_entities") or []],
     }
 
@@ -143,19 +423,30 @@ def write_atomic(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def write_if_changed(path: Path, text: str) -> bool:
+    """Skip pages whose content is the same: most pages don't change in a run."""
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return False
+    except (OSError, UnicodeDecodeError):
+        pass
+    write_atomic(path, text)
+    return True
+
+
 def links(e: dict, up: str = "") -> str:
     """Source link and raw file link; `up` leads from the page back to wiki/."""
     web = f"[{e['source']}]({e['url']})" if e["url"] else e["source"]
     return f"{web}, [raw](<{up}../{e['raw']}>)"
 
 
-def topic_link(e: dict) -> str:
-    return f"[{e['topic']}](topics/{slug(e['topic'])}.md)"
+def topic_link(e: dict, up: str = "") -> str:
+    return f"[{e['topic']}]({up}topics/{slug(e['topic'])}.md)"
 
 
 def bullet(e: dict, up: str = "", with_topic: bool = False) -> str:
     note = " (headline only)" if e["partial"] else ""
-    topic = f" Topic: {topic_link(e)}." if with_topic else ""
+    topic = f" Topic: {topic_link(e, up)}." if with_topic else ""
     why = f" *For NPCI:* {clean(e['why'])}" if e["npci_relevant"] and e["why"].strip() else ""
     return (f"- **{e['date']}** {e['title']}{note}: {clean(e['summary'])}{why}{topic} "
             f"({links(e, up)})")
@@ -230,7 +521,68 @@ def contact_files(rows: list[dict]) -> tuple[dict[str, tuple[str, str]], dict[st
     return pages, csvs
 
 
-def build_pages(entries: list[dict], contact_pages: dict | None = None) -> dict[str, str]:
+def relation_line(r: dict, name) -> str:
+    """'RBI **penalised** Paytm Payments Bank (fined Rs 5 crore; 2 articles, last 2026-12-08)'."""
+    details = "; ".join(clean(d) for d in r.get("details") or [])[:160]
+    count = f"{r['articles']} article{'s' if r['articles'] > 1 else ''}, last {r['last_seen']}"
+    return (f"{name(r['source'])} **{clean(r['relation'])}** {name(r['target'])} "
+            f"({details + '; ' if details else ''}{count})")
+
+
+def entity_pages(idx, entries: list[dict], graph: dict) -> dict[str, tuple[str, str]]:
+    """entities/<name>.md for every entity named in at least two articles,
+    plus entity-graph.md: who is linked to whom, with the evidence."""
+    by_raw = {e["raw"]: e for e in entries}
+    pages: dict[str, tuple[str, str]] = {}
+    has_page = set()
+    for node in graph["nodes"]:
+        if node["articles"] < 2:
+            continue
+        name = node["name"]
+        has_page.add(name)
+        rels = [r for r in graph["relations"] if name in (r["source"], r["target"])][:40]
+        together = [(r["target"] if r["source"] == name else r["source"], r["articles"])
+                    for r in graph["co_mentions"] if name in (r["source"], r["target"])][:15]
+        raws = [r[0] for r in idx.db.execute(
+            "SELECT a.raw FROM mentions m JOIN entities e ON e.id = m.entity_id JOIN articles a ON a.id = m.article_id "
+            "WHERE e.name = ? ORDER BY a.date DESC LIMIT 100", (name,))]
+        lines = [f"{node['kind'].capitalize()}, named in {node['articles']} articles; last seen {node['last_seen']}.", ""]
+        if rels:
+            lines += ["## Relations reported in the news", ""]
+            for kind in dict.fromkeys(r["relation"] for r in rels):    # grouped by relation type
+                lines += [f"**{kind}**", ""]
+                lines += [f"- {relation_line(r, clean)}" for r in rels if r["relation"] == kind]
+                lines.append("")
+        if together:
+            lines += ["## Often named together", "",
+                      ", ".join(f"{clean(n)} ({k})" for n, k in together), ""]
+        lines += ["## Articles", ""]
+        lines += [bullet(by_raw[r], "../", with_topic=True) for r in raws if r in by_raw]
+        pages[f"entities/{slug(name)}.md"] = (name, "\n".join(lines))
+
+    link = lambda n: f"[{clean(n)}](<entities/{slug(n)}.md>)" if n in has_page else clean(n)
+    body = ["Names come from keywords.yml and from the model; relations are what the model read in "
+            "each article (\"RBI fined X\"), so check the article before relying on one.", "",
+            "## Most mentioned", "", "| Name | Kind | Articles | Last seen |", "|---|---|---|---|"]
+    body += [f"| {link(n['name'])} | {n['kind']} | {n['articles']} | {n['last_seen']} |" for n in graph["nodes"][:80]]
+    body += ["", "## Relations", ""]
+    body += [f"- {relation_line(r, link)}" for r in graph["relations"][:150]] \
+        or ["_None yet: relations come from articles processed by this version._"]
+    kinds: dict[str, int] = {}
+    for r in graph["relations"]:
+        kinds[r["relation"]] = kinds.get(r["relation"], 0) + r["articles"]
+    if kinds:
+        body += ["", "## Relation types", "", "| Type | Meaning | Times reported |", "|---|---|---|"]
+        body += [f"| {k} | {graph.get('relation_types', {}).get(k, '')} | {n} |"
+                 for k, n in sorted(kinds.items(), key=lambda x: -x[1])]
+    body += ["", "## Named together in two or more articles", ""]
+    body += [f"- {link(r['source'])} + {link(r['target'])}: {r['articles']}" for r in graph["co_mentions"][:80]]
+    pages["entity-graph.md"] = ("Entity graph", "\n".join(body))
+    return pages
+
+
+def build_pages(entries: list[dict], contact_pages: dict | None = None,
+                extra_pages: dict | None = None) -> dict[str, str]:
     newest = sorted(entries, key=lambda e: (e["date"], e["raw"]), reverse=True)
     pages: dict[str, tuple[str, str]] = dict(contact_pages or {})
 
@@ -244,7 +596,8 @@ def build_pages(entries: list[dict], contact_pages: dict | None = None) -> dict[
     for name, title, is_global in (("this-week.md", "This week in payments", False),
                                    ("this-week-global.md", "This week in global finance", True)):
         items = [e for e in newest if e["global"] == is_global and e["date"] >= week]
-        items.sort(key=lambda e: (not (e["npci_relevant"] and e["size"] == "high"), not e["tier1"]))
+        items.sort(key=lambda e: (not (e["npci_relevant"] and e["size"] == "high"),
+                                  not e.get("keyword_matched", e.get("tier1", False))))
         pages[name] = (title, "\n".join(bullet(e, with_topic=True) for e in items))
 
     rows = ["| Date | What happened | Business lines | Type | Size | Horizon | Why | Sources |",
@@ -265,23 +618,160 @@ def build_pages(entries: list[dict], contact_pages: dict | None = None) -> dict[
         pages[f"companies/{slug(name)}.md"] = (name, "\n".join(
             bullet(e, "../", with_topic=True) for e in newest if name in e["entities"]))
 
-    index = "\n".join(f"- [{title}](<{path}>)" for path, (title, _) in sorted(pages.items()))
+    pages.update(extra_pages or {})
+    listed = {p: t for p, (t, _) in pages.items() if not p.startswith("entities/")}
+    index = "\n".join(f"- [{title}](<{path}>)" for path, title in sorted(listed.items()))
+    n_entities = sum(1 for p in pages if p.startswith("entities/"))
+    if n_entities:
+        index += f"\n\n{n_entities} entity pages: see the [entity graph](<entity-graph.md>)."
+    index += "\n\nMachine-readable: [PageIndex tree](<pageindex/index.json>) (year, month and day files), "
+    index += "[entity graph](<relationships.json>); "
+    index += "full-text search and graph in `news_index.db` (used by `run_wiki_query.bat`)."
     pages["index.md"] = ("Index", index)
     return {path: f"{MARKER}\n# {title}\n\n{body or '_Nothing yet._'}\n"
             for path, (title, body) in pages.items()}
 
 
-def write_wiki(wiki: Path, entries: list[dict], contacts: tuple[list[dict], int] = ([], 0)) -> int:
+def _top(topics: dict, n: int = 12) -> str:
+    return ", ".join(f"{t} ({c})" for t, c in sorted(topics.items(), key=lambda x: -x[1])[:n])
+
+
+def pageindex_files(idx, days: set[str] | None = None) -> dict[str, dict]:
+    """The PageIndex tree as files, year -> month -> day, like raw/:
+
+        pageindex/index.json            the years
+        pageindex/2026/index.json       that year's months
+        pageindex/2026/12/index.json    that month's domains and topics, each
+                                        topic listing the days it appears on
+        pageindex/2026/12/08.json       one day: domain -> topic -> story -> article
+
+    A question about today opens one small day file; a question without a
+    date goes year -> month -> topic and opens only the days of that topic.
+    `days`: the days to (re)build, with their month and year files; None = all."""
+    counts = idx.day_counts()
+    if days is None:
+        days = set(counts)
+    days = {d for d in days if d in counts}
+    months: dict[str, dict] = {}
+    for day, c in counts.items():
+        y, m, _ = newsindex.day_parts(day)
+        mo = months.setdefault(f"{y}-{m}" if day != "undated" else "undated",
+                               {"year": y, "articles": 0, "topics": Counter(), "days": []})
+        mo["articles"] += c["articles"]
+        mo["topics"].update(c["topics"])
+        mo["days"].append(day)
+    years: dict[str, dict] = {}
+    for month, mo in months.items():
+        yr = years.setdefault(mo["year"], {"articles": 0, "topics": Counter(), "months": []})
+        yr["articles"] += mo["articles"]
+        yr["topics"].update(mo["topics"])
+        yr["months"].append(month)
+
+    def span(ds):
+        ds = sorted(d for d in ds if d != "undated")
+        return {"from": ds[0], "to": ds[-1]} if ds else None
+
+    def wrap(node):
+        return {"format": PAGEINDEX_FORMAT, "generated_by": "wiki_update.py", "node": node}
+
+    files: dict[str, dict] = {}
+    touched_months = {("undated" if d == "undated" else d[:7]) for d in days}
+    touched_years = {months[m]["year"] for m in touched_months}
+    for day in days:
+        files["/".join(newsindex.day_parts(day)) + ".json"] = wrap(idx.day_node(day))
+    for month in touched_months:
+        mo = months[month]
+        y, m = (mo["year"], month[5:7]) if month != "undated" else ("undated", "undated")
+        files[f"{y}/{m}/index.json"] = wrap({
+            "id": f"month-{month}", "kind": "month", "title": newsindex.period_title(month),
+            "summary": f"{mo['articles']} articles on {len(mo['days'])} days. Biggest topics: {_top(mo['topics'])}",
+            "article_count": mo["articles"], "date_range": span(mo["days"]),
+            "days": [{"day": d, "articles": counts[d]["articles"], "top_topics": _top(counts[d]["topics"], 6),
+                      "file": "/".join(newsindex.day_parts(d)) + ".json"} for d in sorted(mo["days"])],
+            "children": idx.month_outline(month)})
+    for year in touched_years:
+        yr = years[year]
+        files[f"{year}/index.json"] = wrap({
+            "id": f"year-{year}", "kind": "year", "title": year,
+            "summary": f"{yr['articles']} articles. Biggest topics: {_top(yr['topics'])}",
+            "article_count": yr["articles"],
+            "date_range": span(d for m in yr["months"] for d in months[m]["days"]),
+            "children": [{
+                "id": f"month-{m}", "kind": "month", "title": newsindex.period_title(m),
+                "summary": f"{months[m]['articles']} articles. Biggest topics: {_top(months[m]['topics'])}",
+                "article_count": months[m]["articles"], "date_range": span(months[m]["days"]),
+                "file": f"{year}/{m[5:7] if m != 'undated' else 'undated'}/index.json",
+            } for m in sorted(yr["months"], reverse=True)]})
+    total = sum(y["articles"] for y in years.values())
+    files["index.json"] = {"format": PAGEINDEX_FORMAT, "generated_by": "wiki_update.py", "node": {
+        "id": "news-root", "kind": "root", "title": "Finance and fintech news",
+        "summary": f"{total} articles; open a year, a month, then domain, topic, story, article.",
+        "article_count": total,
+        "children": [{
+            "id": f"year-{y}", "kind": "year", "title": y,
+            "summary": f"{years[y]['articles']} articles. Biggest topics: {_top(years[y]['topics'])}",
+            "article_count": years[y]["articles"],
+            "date_range": span(d for m in years[y]["months"] for d in months[m]["days"]),
+            "file": f"{y}/index.json"} for y in sorted(years, reverse=True)]}}
+    return {f"pageindex/{rel}": data for rel, data in files.items()}
+
+
+def live_pageindex_files(idx) -> set[str]:
+    """Every file the tree should have now (to remove days that emptied)."""
+    out = {"pageindex/index.json"}
+    for day in idx.day_counts():
+        y, m, d = newsindex.day_parts(day)
+        out |= {f"pageindex/{y}/index.json", f"pageindex/{y}/{m}/index.json", f"pageindex/{y}/{m}/{d}.json"}
+    return out
+
+
+def write_wiki(wiki: Path, entries: list[dict], contacts: tuple[list[dict], int],
+               base: Path, idx, days: set[str] | None = None) -> int:
+    """Build the pages; write only the ones that changed. `days`: tree days
+    touched this run (None = all)."""
     contact_pages, csvs = contact_files(contacts[0])
-    pages = build_pages(entries, contact_pages)
+    graph = idx.entity_graph()
+    extra = entity_pages(idx, entries, graph)
+    extra["article-links.md"] = ("Article links", links_page(idx))
+    pages = build_pages(entries, contact_pages, extra)
     for rel in pages:
         path = wiki / rel
         if path.exists() and not path.read_text(encoding="utf-8").startswith(MARKER):
             raise RuntimeError(f"{path} was not built by this script; move it away first")
+    tree_dir = wiki / "pageindex"
+    try:
+        same_layout = json.loads((tree_dir / "index.json").read_text(encoding="utf-8")).get("format") \
+            == PAGEINDEX_FORMAT
+    except (OSError, ValueError):
+        same_layout = False
+    if not same_layout:
+        days = None                         # first run with this layout: every day
+    generated_json = {"relationships.json": graph, **pageindex_files(idx, days)}
+    old_tree = wiki / "pageindex.json"      # the single-file tree of earlier versions
+    for path in [*(wiki / rel for rel in generated_json), old_tree, *tree_dir.rglob("*.json")]:
+        if path.exists():
+            try:
+                previous = json.loads(path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as ex:
+                raise RuntimeError(f"{path} is not valid generated JSON; move it away first") from ex
+            if not isinstance(previous, dict) or previous.get("generated_by") != "wiki_update.py":
+                raise RuntimeError(f"{path} was not built by this script; move it away first")
+    # Pages from an earlier layout, entities that dropped out, days without
+    # articles: removed, but only files this script wrote.
+    live_tree = live_pageindex_files(idx)
+    stale = [p for p in tree_dir.rglob("*.json") if p.relative_to(wiki).as_posix() not in live_tree]
+    for old in [*wiki.glob("entities/*.md"), wiki / "relationships.md", old_tree, *stale]:
+        rel = old.relative_to(wiki).as_posix()
+        if not old.exists() or rel in pages:
+            continue
+        if old.suffix == ".json" or old.read_text(encoding="utf-8").startswith(MARKER):
+            old.unlink()
     for rel, text in pages.items():
-        write_atomic(wiki / rel, text)
+        write_if_changed(wiki / rel, text)
     for rel, text in csvs.items():
-        write_atomic(wiki / rel, text)
+        write_if_changed(wiki / rel, text)
+    for rel, data in generated_json.items():
+        write_if_changed(wiki / rel, json.dumps(data, ensure_ascii=False, indent=1))
     return len(pages)
 
 
@@ -290,8 +780,12 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true", help="list new articles, do nothing")
     ap.add_argument("--profile", help="hardware profile in settings.yml (default: wiki.profile)")
-    ap.add_argument("--max-files", type=int, help="articles per run (overrides the profile)")
+    ap.add_argument("--max-files", type=int, help="most articles per run, 0 = all (overrides the profile)")
     ap.add_argument("--model", help="Ollama model (overrides the profile)")
+    ap.add_argument("--skip-links", action="store_true",
+                    help="don't link articles to earlier ones this run (done on a later run)")
+    ap.add_argument("--skip-topic-check", action="store_true",
+                    help="don't check new topics for duplicates this run (done on a later run)")
     ap.add_argument("--url", help="Ollama address (overrides the profile)")
     ap.add_argument("--output-dir", type=Path, help="override output_dir from settings.yml")
     args = ap.parse_args(argv)
@@ -300,11 +794,34 @@ def main(argv: list[str] | None = None) -> int:
     name, profile = load_profile(cfg.settings, args.profile)
     model = args.model or profile["model"]
     url = args.url or profile["url"]
-    max_files = args.max_files or profile["max_files"]
+    max_files = args.max_files if args.max_files is not None else int(profile.get("max_files") or 0)
     print(f"profile {name}: {model}, context {profile['num_ctx']}")
     base = args.output_dir or cfg.path("output_dir")
-    entries_file = base / ".wiki_entries.json"
-    entries = json.loads(entries_file.read_text(encoding="utf-8")) if entries_file.exists() else {}
+    try:
+        with run_lock(base / ".wiki_update.lock"):
+            return _update(args, cfg, profile, model, url, max_files, base)
+    except AlreadyRunning as e:
+        print(f"not started: {e}", file=sys.stderr)
+        return 3
+
+
+def _update(args, cfg, profile: dict, model: str, url: str, max_files: int, base: Path) -> int:
+    store = EntryStore(base / "wiki_entries.db")
+    try:
+        return _run(args, cfg, profile, model, url, max_files, base, store)
+    finally:
+        store.close()
+
+
+def _run(args, cfg, profile: dict, model: str, url: str, max_files: int, base: Path, store: EntryStore) -> int:
+    old_json = base / ".wiki_entries.json"
+    if args.dry_run and not store.count() and old_json.exists():
+        entries = json.loads(old_json.read_text(encoding="utf-8"))
+    else:
+        moved = store.import_json(old_json)
+        if moved:
+            print(f"moved {moved} wiki entries from .wiki_entries.json to wiki_entries.db")
+        entries = store.all()
     # An article re-fetched with --refetch-partial is saved under a new name;
     # forget the entry of the file it replaced.
     gone = [rel for rel in entries if not (base / rel).exists()]
@@ -312,28 +829,89 @@ def main(argv: list[str] | None = None) -> int:
         del entries[rel]
     if gone and not args.dry_run:
         print(f"{len(gone)} wiki entries dropped (their article file was replaced or removed)")
-        write_atomic(entries_file, json.dumps(entries, ensure_ascii=False, indent=1))
+        store.delete(gone)
     old_state = base / ".wiki_state.json"      # articles already handled by the Claude version
     done = set(json.loads(old_state.read_text())) if old_state.exists() else set()
+    done = {d.replace("\\", "/") for d in done}
 
-    found = sorted(p.relative_to(base).as_posix() for p in (base / "raw").rglob("*.md"))
-    new = sorted(r for r in found if r not in entries and r not in {d.replace("\\", "/") for d in done})
+    def pending() -> tuple[list[str], list[str]]:
+        found = sorted(p.relative_to(base).as_posix() for p in (base / "raw").rglob("*.md"))
+        return found, [r for r in found if r not in entries and r not in done]
+
+    found, new = pending()
     print(f"{len(new)} new articles")
-    batch = new[:max_files]
+    # max_files 0 = no limit: every new article is summarised in this run.
+    batch = new[:max_files] if max_files > 0 else list(new)
     if args.dry_run:
         for rel in batch:
             print("  ", rel)
         return 0
 
+    finder = EntityFinder(cfg)
+    idx = newsindex.NewsIndex(base / "news_index.db", finder)
+    try:
+        saved, failed = _summarise(args, profile, model, url, max_files, base, store, entries, batch,
+                                   pending, idx, finder)
+        found, new = pending()
+        contacts = gather_contacts(base, found)
+        if entries or contacts[0]:
+            # Index, links, topics: work on new articles only.
+            stats = idx.update(base, entries)
+            days = set(idx.touched_days)
+            if not args.skip_links:
+                ls = link_articles(idx, entries, store, url, model, profile)
+                days |= ls["days"]
+                if ls["checked"]:
+                    print(f"links: {ls['checked']} articles checked, {ls['links']} links found "
+                          f"({ls['calls']} model calls)")
+            if not args.skip_topic_check:
+                ms = merge_topics(idx, entries, store, url, model, profile)
+                if ms["checked"]:
+                    print(f"topics: {ms['checked']} new topics checked, {ms['merged']} merged "
+                          f"({ms['changed']} articles moved, {ms['calls']} model calls)")
+                if ms["changed"]:
+                    idx.update(base, entries)
+                    days |= idx.touched_days
+            pages = write_wiki(base / "wiki", list(entries.values()), contacts, base, idx, days)
+            print(f"index: {stats['added']} articles added, {stats['removed']} removed, {stats['total']} in total"
+                  + (f"; {stats['unreadable']} article files could not be read" if stats["unreadable"] else ""))
+            with open(base / "wiki" / "log.md", "a", encoding="utf-8") as f:
+                f.write(f"- {dt.datetime.now():%Y-%m-%d %H:%M} {model}: "
+                        f"{saved} added, {failed} failed, {pages} pages\n")
+        print(f"{saved} added, {failed} failed, {len(new)} remain; "
+              f"{len(contacts[0])} contacts listed, {contacts[1]} private")
+        return 1 if failed else 0
+    finally:
+        idx.close()
+
+
+def _summarise(args, profile, model, url, max_files, base, store, entries, batch, pending, idx, finder):
+    """The model reads each new article and returns its record."""
     # The schema is also spelled out, for models that don't enforce `format`.
     system = f"{PROMPT_FILE.read_text(encoding='utf-8')}\nSchema:\n{json.dumps(SCHEMA)}"
     saved = failed = 0
-    for i, rel in enumerate(batch, 1):
+    started = time.monotonic()
+    counts = Counter(e["topic"] for e in entries.values())
+    by_date = sorted(entries.values(), key=lambda e: (str(e.get("date") or ""), e.get("raw", "")), reverse=True)
+    newest = list(dict.fromkeys(e["topic"] for e in by_date[:400]))
+    i = 0
+    while True:
+        if i >= len(batch):
+            if max_files > 0:
+                break
+            # No limit: also do articles that a crawl saved while this ran.
+            more = [r for r in pending()[1] if r not in batch]
+            if not more:
+                break
+            print(f"{len(more)} more articles arrived during this run")
+            batch += more
+        rel = batch[i]
+        i += 1
         try:
             meta, body = read_article(base / rel)
-            topics = list(dict.fromkeys(e["topic"] for e in reversed(list(entries.values()))))
+            topics = relevant_topics(idx, finder, counts, newest, str(meta.get("title") or ""), body)
             hints = {k: meta.get(k) for k in ("title", "source", "status", "npci_business_lines", "impact_areas")}
-            user = (f"Existing topics: {json.dumps(topics[:80])}\n\n"
+            user = (f"Existing topics: {json.dumps(topics)}\n\n"
                     f"Article details (keyword hints, may be wrong): {json.dumps(hints, default=str)}\n\n"
                     f"<article>\n{body[:profile['max_chars']]}\n</article>")
             reply = check(ask_model(url, model, profile['num_ctx'], system, user,
@@ -350,20 +928,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[{i}/{len(batch)}] FAILED {rel}: {ex}", file=sys.stderr)
             failed += 1
             continue
-        entries[rel] = make_entry(rel, meta, reply, topics)
-        write_atomic(entries_file, json.dumps(entries, ensure_ascii=False, indent=1))
+        entries[rel] = make_entry(rel, meta, reply, counts, store.resolve_topic)
+        store.put(rel, entries[rel])
+        topic = entries[rel]["topic"]
+        counts[topic] += 1
+        newest = [topic, *(t for t in newest if t != topic)][:400]
         saved += 1
         print(f"[{i}/{len(batch)}] {rel} -> {entries[rel]['topic']}", flush=True)
-
-    contacts = gather_contacts(base, found)
-    if entries or contacts[0]:
-        pages = write_wiki(base / "wiki", list(entries.values()), contacts)
-        with open(base / "wiki" / "log.md", "a", encoding="utf-8") as f:
-            f.write(f"- {dt.datetime.now():%Y-%m-%d %H:%M} {model}: "
-                    f"{saved} added, {failed} failed, {pages} pages\n")
-    print(f"{saved} added, {failed} failed, {len(new) - saved} remain; "
-          f"{len(contacts[0])} contacts listed, {contacts[1]} private")
-    return 1 if failed else 0
+    if saved:
+        mins = (time.monotonic() - started) / 60
+        print(f"model time: {mins:.1f} min ({mins * 60 / saved:.1f} s per article)")
+    return saved, failed
 
 
 if __name__ == "__main__":

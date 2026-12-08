@@ -9,7 +9,7 @@ You maintain a wiki about Indian payments and fintech, with a focus on
 NPCI (UPI, RuPay, FASTag/NETC, IMPS, NACH, AePS, Bharat Connect), plus
 the global financial news that matters for it.
 
-New raw articles arrive in `raw/<YYYY>/<MM>/<DD>/` as Markdown files. Each has
+New raw articles arrive in `raw/<YYYY>/<MM>/<DD>/<HH>/` (date/hour in IST) as Markdown files. Each has
 front matter with `title`, `source`, `source_type`, `url`, `published`,
 `matched_keywords` (or `weak_matches`), `tier`, `status` (`full` = whole
 article, `partial` = headline or summary only), and three hints:
@@ -38,8 +38,8 @@ Process every raw article added since your last run:
    (a deadline, a limit, a figure), update the fact and note the change
    with its date and source; don't leave the old fact standing.
 4. **Weekly digest.** Add the day's three to seven most important stories
-   to the "This week in payments" page, newest first, tier1 topics first.
-   Articles with `tier: global` go to a separate "This week in global
+   to the "This week in payments" page, newest first, directly keyword-matched
+   topics first. Articles with `global: true` go to a separate "This week in global
    finance" page, plus topic pages such as "Federal Reserve policy" or
    "Global instant payments". Where a global story matters for India
    (rates, cross-border payments, card networks, crypto rules), say how,

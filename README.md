@@ -1,6 +1,6 @@
 # Finance / NPCI news crawler
 
-Finds new finance and fintech news every hour (with a focus on NPCI),
+Finds new finance and fintech news every three hours (with a focus on NPCI),
 downloads the articles, keeps only relevant ones, and saves each as a
 Markdown file ready for llmwiki.
 
@@ -11,7 +11,7 @@ FETCH     download the page (polite: robots.txt, per-site delay)
 EXTRACT   pull out the article text with trafilatura
 FILTER    keyword match, context rules, junk words, age
 CONTACTS  phone numbers, emails, UPI IDs, scam websites (full values retained)
-SAVE      wiki_inbox/raw/YYYY/MM/DD/<slug>.md with front matter
+SAVE      wiki_inbox/raw/YYYY/MM/DD/HH/<slug>.md (IST) with front matter
 ```
 
 ## 1. Setup (once)
@@ -34,50 +34,77 @@ run_crawler.bat --stats          how many links were saved / filtered / failed
 run_crawler.bat --check-searxng  test SearXNG (see section 7)
 run_crawler.bat --refetch-partial  retry articles saved headline-only because
                                  their Google News link wasn't decoded
-run_crawler.bat --dry-run --tiers tier1 --sources searxng
+run_crawler.bat --dry-run --tiers hot --sources searxng
                                  try one source on its own (google, searxng, feeds)
+run_full_update.bat              crawl, then update wiki pages, index and PageIndex
+run_wiki_query.bat "question"    ask the archive (section 6)
 ```
 
-The first real run makes about 200 searches (the rest follow over the next hours) and
-fetches up to 150 articles, so allow 25-35 minutes. Later hourly runs are
-shorter. Links beyond the 150-article cap are picked up on the next runs.
+Each run searches all 2,307 keywords plus 8 official-site queries through
+Google News. At the configured 2.5-second delay, searches alone take about
+1 hour 36 minutes. Every eligible new article is downloaded; there is no
+per-run article cap. Downloads use six workers and remain polite to each
+site (at least 3 seconds between requests to the same site).
+Only one crawler runs at a time: a second one started meanwhile stops with
+"another run is in progress" (`data\crawler.lock`; a lock older than six
+hours is treated as left over from a crash). Since article downloads are
+uncapped, an unusually large run can outlast the 3-hour schedule; the next
+scheduled start will be refused rather than overlap it.
 
-Articles appear in `wiki_inbox\raw\<YYYY>\<MM>\<DD>\`. The log is
+New articles appear in `wiki_inbox\raw\<YYYY>\<MM>\<DD>\<HH>\`, with date and
+hour folders based on India Standard Time (IST). Existing articles keep their
+current paths. The log is
 `logs\crawler.log`.
 
-## 3. Run it every hour
+## 3. Run it every three hours
 
 ```
-schedule_hourly.bat
+schedule_every_3_hours.bat
 ```
 
-This creates a Windows scheduled task called `FinanceNewsCrawler`. It
-runs while you're logged in. Remove it with
+This creates or replaces the Windows scheduled task `FinanceNewsCrawler`.
+Each run calls `run_full_update.bat`: crawl first, then update the wiki
+entries, relationships and PageIndex. Run `run_crawler.bat` alone if you
+only want to crawl. The compatibility script `schedule_hourly.bat` now
+also schedules every three hours. Remove the task with
 `schtasks /Delete /TN "FinanceNewsCrawler" /F`.
 
-Each run decides for itself what's due:
+Two things to set once, so runs happen even when nobody is at the PC:
 
-| Tier | What | Edition | How often | Searches per run | Looks back |
-|---|---|---|---|---|---|
-| tier1 | NPCI and every group company (NIPL, NBBL, NBSL, NTSL), their leaders, core rails (68) + `site:` NPCI/RBI/PIB | India | every hour | next 36 | 1 day |
-| tier2 | NPCI in depth: every product in the catalogue, features, rules, fraud, partners, countries (410) | India | every 3 hours | next 70 | 1 day |
-| impact | What affects NPCI's business in India: rules, named banks/apps/gateways/telecoms, tech and security, demand, Indian financial laws (central and state), court rulings, financial crime, scam types, pricing and market structure, ATMs and cash, fraud infrastructure, data privacy and telecom rules, regulators and officials, industry leaders, ~60 member banks ("bank + UPI"), bank and fintech UPI apps, payment infrastructure vendors (544) | India | every 3 hours | next 90 | 1 day |
-| npci_matrix | Every NPCI product and company combined with every news angle: fraud, scam, outage, new rules, charges, limit, launch, court, ban, record, refund... (641, built from `matrix:` in keywords.yml) | India | every 3 hours | next 80 | 2 days |
-| impact_global | What affects it from abroad: card networks, wallets, global payment firms, foreign payment systems and NIPL partners, global bodies, global events, agentic-commerce protocols (168) | International (US) | every 3 hours | next 50 | 1 day |
-| global | Worldwide markets, macro, central banks, regulation, payments, banking, fintech, crypto (187) + Fed/ECB/BIS/IMF `site:` | International (US) | every 3 hours | next 60 | 1 day |
-| tier3 | Indian finance: banking, credit, markets, economy, tax, insurance, pensions, fintech, regulation (340) | India | every 6 hours | next 60 | 2 days |
+- **Run when you're logged out:** by default a scheduled task only runs
+  while you're logged in. Open Task Scheduler, double-click
+  `FinanceNewsCrawler`, choose **Run whether user is logged on or not**,
+  and enter your Windows password when Windows asks.
+- **Ollama:** `run_full_update.bat` starts Ollama itself if it isn't
+  running (it checks `http://localhost:11434` first).
 
-**Search budget:** at most `google_news.max_queries_per_run` (220) searches
-per run. When several tiers fall due at once, lower-priority tiers wait
-an hour (tier1 always runs), so busy hours spread out.
+Keywords in `config\keywords.yml` are searched in two pools:
+
+| Pool | What | Every run | Look-back |
+|---|---|---|---|
+| `hot` | NPCI itself, core UPI, the rails, RBI payments, NPCI leaders (the groups in `search.hot_groups`, 68 terms) plus 8 `site:` queries | all of it | since that query last ran |
+| `all` | every other group plus the product × news-angle matrix (2,239 terms) | all of it | since that query last ran |
+
+**Only new news.** Every keyword is searched every run. Each Google search
+asks for stories since that same query last ran (Google's `when:` with
+hours), with a 30-minute overlap and a 3-hour minimum
+(`filter.window_hours`). Links already handled are skipped. Feeds and
+SearXNG results look back to the previous crawl. If the PC was off, the
+next run covers the gap, up to `filter.max_age_days`. A page dated only by
+day (no time) counts as the end of that day. There is no per-run download
+cap; any links already queued by an older capped run are still picked up.
+
+The international groups (`search.international_groups`) use the US Google
+News edition, the rest India. SearXNG remains limited to the `hot` pool to
+avoid getting its engines blocked; Google News searches the complete pool.
+Search results without a date are checked against the page's own date after
+download, so old stories aren't saved as new.
 
 **`A + B` terms** (e.g. `HDFC Bank + payments`) are searched as "A B" and
 match an article containing both A and B anywhere.
 
-English only: `hindi.enabled` is `false`. Rotation means every term is
-searched at least once inside its look-back window, so no day is skipped.
-If you add many terms, raise `queries_per_run` or `when` (see the comment
-in `config\settings.yml`).
+English only: `hindi.enabled` is `false`. All active keyword groups are
+searched each run; there is no query-count cap.
 
 **Catch-all and official feeds** are read on every run, whatever the tier:
 
@@ -92,26 +119,27 @@ general finance words from at least two different `weak_terms` lines
 (e.g. "lenders" and "interest rates"). Those articles show
 `weak_matches:` in their front matter instead of `matched_keywords:`.
 
-**SearXNG** runs only the tiers in `searxng.tiers` (tier1 by default),
-because each SearXNG search takes several seconds.
-
-**Run time:** about 4,000 searches a day, at most ~200 in one run. A normal
-hour takes about 10-20 minutes; a busy hour up to about 30.
+**Catch-all section feeds** (Google News Business) only download items
+whose headline already contains a keyword (`needs_title_keyword: true`).
 
 ## 4. Files
 
 | Path | What it is |
 |---|---|
 | `config\keywords.yml` | Search terms, context rules, junk words, trusted sites. Edit freely. |
-| `config\settings.yml` | Schedule per tier, feeds, SearXNG, fetch and filter settings, output folder |
+| `config\settings.yml` | Full keyword searches, feeds, SearXNG, fetch and filter settings, output folder |
 | `crawl.py` | Entry point |
 | `crawler\` | Code: `discover`, `store` (dedupe database), `fetch`, `relevance`, `contacts`, `save`, `pipeline` |
 | `prompts\daily_wiki_update.md` | Prompt for the Claude version, `wiki_update_claude.py` |
-| `wiki_update.py`, `prompts\local_article.md` | Builds the wiki with a local Ollama model (section 6) |
+| `wiki_update.py`, `prompts\local_article.md` | Builds the wiki and the news index with a local Ollama model (section 6) |
+| `newsindex.py` | The news index: full-text search, entity graph, stories (SQLite) |
+| `wiki_query.py`, `run_wiki_query.bat` | Ask questions of the archive (section 6) |
+| `crawler\entities.py` | Organisation, people, product and law names, from `keywords.yml` |
 | `searxng\` | Docker setup for SearXNG; `start_searxng.bat`, `update_searxng.bat`, `stop_searxng.bat`. `settings.example.yml` is the template; the real `settings.yml` (secret key) stays out of git |
 | `tests\`, `run_tests.bat` | Offline self-tests with fake pages and a fake model: run after editing keywords, settings or code |
 | `push_to_github.bat` | Uploads the project to your GitHub repository (section 10) |
 | `data\crawler.db` | SQLite memory of every link handled. Delete it to start fresh. |
+| `<output_dir>\news_index.db` | The news index. Delete it to rebuild it on the next wiki update. |
 
 ## 5. What a saved article looks like
 
@@ -125,7 +153,7 @@ url: https://www.livemint.com/...
 published: '2026-12-07T08:00:00+00:00'
 fetched: '2026-12-07T15:00:00+05:30'
 matched_keywords: [National Payments Corporation of India, UPI fraud, NPCI]
-tier: tier1
+tier: hot
 npci_mentioned: true
 npci_entities: [NPCI]
 npci_business_lines: [UPI]
@@ -156,14 +184,130 @@ words: 640
    `python3 wiki_update.py` on a Mac. A local model reads each new article,
    one at a time, and the script builds the pages in `<output_dir>\wiki\`.
    Nothing in `raw\` is changed, and no article text leaves the computer.
-   - `--dry-run` lists what's new; `--max-files N` caps a run.
+   - Every new article is done in one run (`max_files: 0` in the profile),
+     including articles a crawl saves while the update is running, so the
+     next run starts with nothing left over. `--max-files N` caps one run;
+     `--dry-run` lists what's new.
    - Hardware profiles are in the `wiki:` block of `config\settings.yml`:
      `mac_16gb` and `rtx_5080`. `auto` picks by operating system;
      `--profile NAME` chooses one for a run.
    - `--model NAME` picks another Ollama model.
    - A failed article is retried on the next run.
-   - Pages are rebuilt from `<output_dir>\.wiki_entries.json` every run,
-     so don't edit them by hand.
+   - Each article's record is one row in `<output_dir>\wiki_entries.db`
+     (SQLite; older versions used `.wiki_entries.json`, which is moved in
+     once and renamed `.wiki_entries.json.imported`). Pages are built from
+     these records and only rewritten when their content changes, so don't
+     edit them by hand.
+   - **Topics stay tidy as they grow:** the model is shown the existing
+     topics most likely to fit (topics of earlier articles naming the same
+     organisations, topics sharing words with the headline, and the newest
+     ones), not just the newest 80. After each run, new topics are compared
+     with existing ones that share names or words, and the model merges real
+     duplicates ("UPI scam cases" into "UPI fraud"); merged names are
+     remembered so later articles land on the merged topic. Each topic is
+     checked once; `--skip-topic-check` leaves it for a later run.
+   - The model also lists the main organisations, people and laws in each
+     article, and up to 8 relations between them ("RBI → penalised → X",
+     detail "Rs 2 crore for KYC lapses").
+   - Only one wiki update runs at a time (`.wiki_update.lock`).
+
+### The news index and asking questions (graph RAG)
+
+Each wiki update also keeps `<output_dir>\news_index.db` up to date (only
+new or changed articles are processed; about 5 ms each). It holds:
+
+- **Full-text search** (SQLite FTS5, BM25) over headlines, summaries and the
+  article text, split into passages.
+- **Entities:** about 360 names from `keywords.yml` (banks, apps,
+  regulators, people, laws, payment systems; "Reserve Bank of India" = RBI)
+  plus names the model reports. One page per entity named in two or more
+  articles, in `wiki\entities\`, and an overview in `wiki\entity-graph.md`.
+- **Relations** reported by the model, and names that appear together.
+  The model picks each relation from a fixed list of 25 types
+  (`crawler\graph.py`: partnered with, launched, penalised, issued rules for,
+  invested in, ...), with the article's own words kept as `detail`. Any
+  other wording is mapped onto the list, and "X was fined by RBI" is turned
+  round to "RBI penalised X", so the same fact from many articles adds up
+  instead of being spelled 50 ways.
+- **Clean names:** amounts, dates and descriptions ("Rs 2,000", "fintech
+  firms", "Aug 1, 2026") are not stored as names. Spelling variants share
+  one node ("KFin Technologies Limited" = "KFin Technologies",
+  "J. Swaminathan" = "RBI Deputy Governor Swaminathan J."), and an article
+  that names both "GVMC" and "Greater Visakhapatnam Municipal Corporation"
+  merges the acronym into the full name for good.
+- **Stories:** articles about the same event within 3 days are grouped
+  (headlines weighted by how rare their words are, plus shared uncommon
+  names and the model's topic), so 5 "Navi raises $100m" articles are one
+  story and look-alike "X IPO allotment status" headlines are not.
+
+`wiki\pageindex\` is the tree for browsing and for the query tool, filed
+by year, month and day like `raw\`:
+
+```
+pageindex\index.json            the years
+pageindex\2026\index.json       that year's months, with size and biggest topics
+pageindex\2026\12\index.json    that month's domains and subjects (the model's
+                                topics), each listing the days it appears on
+pageindex\2026\12\08.json       one day: domain -> topic -> story -> article
+```
+
+A question about today or this week opens only those day files. A
+question without a date always starts from the latest news: months are
+opened newest first, and an older month only while more evidence is
+needed, because news is often updated and the latest article should be
+seen before older ones. Inside a month the model goes domain -> subject,
+and only the days that subject appears on are opened, so a story running
+across the month is still found without loading the whole month. Answers
+number their sources newest first, and when articles disagree the latest
+is treated as the current position.
+
+When the question gives a date or period and nothing relevant is found
+there, the search moves to the most recent earlier articles (newest first)
+and the answer starts by saying that nothing was found for the date asked. Each run rewrites
+only the days that changed (plus their month and year index). An article
+can sit under two domains (say Fraud and Payments) and under each of its
+business lines.
+`wiki\relationships.json` is the entity graph.
+
+**Links between articles** (`wiki\article-links.md`, and `links` on each
+article in the `pageindex` day files):
+
+- *Judged by the model:* after the summaries, each new article is shown up to
+  8 earlier articles from the last 30 days that share its topic or story,
+  the same uncommon names, or names the graph already connects to its own
+  (no search involved). One short model call says which of them it
+  **follows up**, is a **reaction to**, or **contradicts**. Done once per
+  article; the first run also does the articles already in the wiki.
+  `--skip-links` leaves it for a later run.
+- *By rule, no model:* **same circular** (two articles quoting the same
+  RBI/NPCI/SEBI circular number), **same scam identifier** (the same
+  fraudster's UPI ID, number or site in two scam stories), and **rule moved
+  on** (the same rule reported as proposed, then in force).
+
+Ask a question:
+
+```
+run_wiki_query.bat "What did the RBI deputy governor say about AI agents?"
+run_wiki_query.bat "UPI fraud cases this week"
+run_wiki_query.bat --show-candidates "PhonePe IPO"     shortlist only, no model
+run_wiki_query.bat --from 2026-12-01 --to 2026-12-07 "FASTag"
+```
+
+1. Dates ("today", "this week", "last 10 days", "since 1 December", "in
+   November") and names in the question are read without the model.
+2. Candidates come from the entity graph (articles naming those
+   organisations or people, relations about them, and names one step away),
+   from a short walk down the tree, and from the articles those candidates
+   are linked to. Very common names (RBI, NPCI, UPI) count only when the
+   question names nothing more specific. Full-text search is only a
+   fallback, used when these find fewer articles than `--max-articles`.
+3. The model picks up to 8 articles from that shortlist, reads them (the
+   best-matching passages of very long ones), and answers with [1], [2]
+   citations. Relations and links between those articles are passed along
+   as hints.
+
+At most about 8 model calls per question (`--no-tree` saves up to 6). A
+bad model reply is retried once, and made-up article ids are ignored.
 
 ### Contacts (phone numbers, emails, UPI IDs, websites)
 
@@ -222,18 +366,18 @@ limiter off, and reachable only from this PC (127.0.0.1:8080).
 4. Run `run_crawler.bat --check-searxng`. It should print `OK` and a
    result count.
 5. In `config\settings.yml`, set `searxng.enabled: true`.
-6. Run `run_crawler.bat --dry-run --tiers tier1`. The log shows
+6. Run `run_crawler.bat --dry-run`. The log shows
    `google news found N links` and `searxng found N links`.
 
-After that, every run sends the same keywords to both sources and
-removes duplicates before downloading. If SearXNG is down, the run logs
-a warning and continues with Google News only. Docker Desktop restarts
-SearXNG by itself when it starts.
+Every run sends all keywords to Google News; SearXNG remains configured
+for the `hot` pool only to reduce the chance of its engines blocking
+requests. Results from both sources are deduplicated before downloading.
+If SearXNG is down, the run logs a warning and continues with Google News
+only. Docker Desktop restarts SearXNG by itself when it starts.
 
-The current `searxng.tiers` setting covers all crawler search tiers.
-Scheduled runs still follow the normal query rotation and search budget;
-forcing all tiers in one run adds a four-second pause between SearXNG
-queries and can take considerably longer.
+The `searxng.tiers` setting is `[hot]`. The normal crawler run searches
+both keyword pools completely; use `--tiers hot,all` to force the complete
+keyword set in a manual run.
 
 | `--check-searxng` says | Fix |
 |---|---|
@@ -246,7 +390,8 @@ Engines: `searxng\core-config\settings.yml` switches off the engines
 that were blocked or broken on this network (Google News, DuckDuckGo
 News, Reuters) and switches on Brave News and Qwant News. The crawler
 asks only the engines listed in `searxng.engines` in
-`config\settings.yml` (now `bing news,brave.news,qwant news`).
+`config\settings.yml` (now `bing news,brave.news`; Qwant answers
+"Suspended: access denied", so it is left out).
 
 After changing SearXNG's settings, or when an engine shows parsing
 errors, run `update_searxng.bat`: it downloads the latest SearXNG and
@@ -262,16 +407,19 @@ restarts it. Stop it with `stop_searxng.bat`.
 - Google News links are decoded to the real article URL with
   `googlenewsdecoder`. If Google changes its format and decoding fails,
   the headline is still saved (as `partial`) with the Google link.
+  Links are decoded one at a time (`fetch.google_decode_workers: 1`); when
+  Google answers "429 Too Many Requests" the crawler waits 20 s, then 60 s
+  (`fetch.google_retry_waits_sec`) and tries the same link again.
 - If many searches fail with errors in the log, Google may be limiting
-  you: raise `google_news.delay_sec` or lower `queries_per_run`.
+  you: raise `google_news.delay_sec` and run again later.
 
 ## 9. Fixing things
 
 | Symptom | Fix |
 |---|---|
 | `--check-feeds` shows FAIL for an RBI feed | Find the current feed URL on rbi.org.in and update `feeds` in settings.yml, or remove it |
-| Lots of irrelevant articles | Add words to `negative_keywords`, or an ambiguous term to `context_required` |
-| Missing articles you expected | Add the term to a tier in keywords.yml; check `--stats` and the log for `filtered` reasons |
+| Lots of irrelevant articles | Add a headline pattern to `junk_titles` (checked before download), words to `negative_keywords`, or an ambiguous term to `context_required`. Pages not in English are skipped automatically (Hindi too, unless `hindi.enabled`) |
+| Missing articles you expected | Add the term to a keyword group in keywords.yml; check `--stats` and the log for `filtered` reasons |
 | Everything shows `already_seen` | Expected after the first run; only new links are fetched |
 | Want to re-fetch everything | Delete `data\crawler.db` |
 | Company network blocks requests | Set `HTTPS_PROXY` before running, e.g. `set HTTPS_PROXY=http://proxy:8080` |

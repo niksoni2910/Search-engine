@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 
+from . import language
 from .config import Config
 
 
@@ -43,11 +44,15 @@ class Relevance:
             self.tier_of.setdefault(t.lower(), "hindi")
         self.terms = [(t, _Term(t)) for t in cfg.all_terms() if "{" not in t]
         self.groups = cfg.term_groups()
+        self.impact_group_names = set(cfg.keywords.get("impact_groups") or [])
         self.lines = [(name, [_pattern(w) for w in words]) for name, words in cfg.business_lines.items()]
         self.entities = [(name, [_pattern(w) for w in words]) for name, words in cfg.tag_map("entities").items()]
         self.npci = _pattern("NPCI"), _pattern("National Payments Corporation")
         self.negative = [(t, _pattern(t)) for t in cfg.negative_keywords]
         self.context = [(w, _pattern(w), [_pattern(c) for c in ctx]) for w, ctx in cfg.context_required.items()]
+        self.junk = [re.compile(str(p), re.IGNORECASE) for p in cfg.keywords.get("junk_titles") or []]
+        self.junk_unless = [_pattern(str(w)) for w in cfg.keywords.get("junk_titles_unless") or []]
+        self.allow_hindi = bool((cfg.settings.get("hindi") or {}).get("enabled"))
         # Weak words: each line is one family ("bank|banks|banking").
         self.weak = []
         for line in cfg.keywords.get("weak_terms") or []:
@@ -59,16 +64,33 @@ class Relevance:
         self.max_age = dt.timedelta(days=f.get("max_age_days", 3))
         self.min_words = f.get("min_words", 150)
 
-    def too_old(self, published: dt.datetime | None) -> bool:
+    def too_old(self, published: dt.datetime | None, since: dt.datetime | None = None) -> bool:
+        """Older than the look-back window of the search that found it
+        (`since`), or older than max_age_days in any case."""
         if not published:
             return False  # unknown date -> give it the benefit of the doubt
-        return dt.datetime.now(dt.timezone.utc) - published > self.max_age
+        if dt.datetime.now(dt.timezone.utc) - published > self.max_age:
+            return True
+        return since is not None and published < since
 
     def negative_hit(self, text: str) -> str | None:
         for t, p in self.negative:
             if p.search(text):
                 return t
         return None
+
+    def junk_title(self, title: str) -> str | None:
+        """Headline pattern from junk_titles (RBI tables, IPO allotment pages,
+        job ads, travel visas ...), unless it names an NPCI product."""
+        for p in self.junk:
+            if p.search(title):
+                if any(u.search(title) for u in self.junk_unless):
+                    return None
+                return p.pattern
+        return None
+
+    def language_problem(self, title: str, text: str = "") -> str | None:
+        return language.problem(title, text, allow_devanagari=self.allow_hindi)
 
     def matched(self, text: str) -> list[str]:
         """Keywords found in the text, most specific (longest) first."""
@@ -96,16 +118,20 @@ class Relevance:
         return None
 
     def best_tier(self, matched: list[str]) -> str:
-        order = {"tier1": 0, "tier2": 1, "npci_matrix": 2, "impact": 3, "impact_global": 4, "global": 5, "tier3": 6, "hindi": 7}
-        tiers = [self.tier_of.get(m.lower(), "tier3") for m in matched]
-        return min(tiers, key=lambda t: order.get(t, 9)) if tiers else ""
+        if not matched:
+            return ""
+        tiers = {self.tier_of.get(term.lower(), "all") for term in matched}
+        for tier in ("hot", "all", "hindi"):
+            if tier in tiers:
+                return tier
+        return ""
 
     def impact_areas(self, text: str) -> list[str]:
-        """Impact-tier groups whose terms appear in the text."""
+        """Impact keyword groups whose terms appear in the text."""
         areas: list[str] = []
         for t, p in self.terms:
-            for tier, group in self.groups.get(t.lower(), ()):
-                if tier in ("impact", "impact_global") and group not in areas and p.search(text):
+            for _, group in self.groups.get(t.lower(), ()):
+                if group in self.impact_group_names and group not in areas and p.search(text):
                     areas.append(group)
         return areas
 

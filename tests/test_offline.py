@@ -20,6 +20,8 @@ import yaml  # noqa: E402
 from crawler import config, contacts, pipeline  # noqa: E402
 from crawler.discover import Candidate  # noqa: E402
 from crawler.fetch import Fetcher  # noqa: E402
+
+REAL_RESOLVE = Fetcher.resolve_google_news
 from crawler.relevance import Relevance  # noqa: E402
 from crawler.store import Store  # noqa: E402
 
@@ -41,7 +43,7 @@ PAGES = {
 }
 
 
-def cand(url, title, published=NOW, tier="tier1"):
+def cand(url, title, published=NOW, tier="all"):
     return Candidate(url=url, title=title, summary="", published=published, source_name="Example",
                      source_host="ex.com", found_via="test", query="test", tier=tier, keep_all=False, extra={})
 
@@ -61,10 +63,10 @@ CANDS = [
 
 def run_pipeline(cfg):
     pipeline.discover_all = lambda *a, **k: list(CANDS)
-    Fetcher.resolve_google_news = classmethod(lambda cls, url: url)
+    Fetcher.resolve_google_news = lambda self, url: url
     Fetcher.allowed = lambda self, url: not url.endswith("/robots")
     Fetcher.fetch = lambda self, url: {"ok": True, "text": PAGES.get(url, ""), "title": "", "final_url": url}
-    return dict(pipeline.run(cfg, force_tiers=["tier1"], sources={"google"}))
+    return dict(pipeline.run(cfg, force_tiers=["all"], sources={"google"}))
 
 
 def check(name, got, want):
@@ -130,18 +132,154 @@ def main() -> int:
         ]
         for name, text, want in cases:
             ok &= check(f"match: {name}", kept(text), want)
+        impact_term = cfg.keywords["all"]["regulation_and_policy"][0].replace(" + ", " ")
+        ok &= check("impact groups survive tier consolidation",
+                    "regulation_and_policy" in rel.impact_areas(impact_term), True)
 
-        n = len(cfg.tier_terms("npci_matrix"))
+        n = len(cfg.matrix_terms())
         ok &= check("matrix built (>500 terms)", n > 500, True)
-        others = {t.lower() for tier in config.TIERS if tier != "npci_matrix" for t in cfg.tier_terms(tier)}
+        others = set()
+        for group in cfg.keywords["all"].values():
+            if isinstance(group, dict):
+                group = group.get("terms") or []
+            others.update(str(term).lower() for term in group or [])
         ok &= check("matrix has no duplicates of other tiers",
-                    not any(t.lower() in others for t in cfg.tier_terms("npci_matrix")), True)
+                    not any(t.lower() in others for t in cfg.matrix_terms()), True)
+        ok &= check("two search pools", config.TIERS, ("hot", "all"))
+        hot = cfg.tier_terms("hot")
+        ok &= check("hot list has NPCI core, not in the rotating pool",
+                    ("Dilip Asbe" in hot, "Dilip Asbe" in cfg.tier_terms("all")), (True, False))
+        ok &= check("international group uses US edition",
+                    cfg.edition_for_term("Visa + payments", "en-IN"), "en-US")
+        ok &= check("domestic matrix query uses India edition",
+                    cfg.edition_for_term("UPI fraud", "en-IN"), "en-IN")
 
-        # Search budget: the first (busiest) run stays under the cap.
+        # Every active query in both pools runs on every invocation.
         store = Store(tmp / "budget.db")
-        cap = cfg.settings["google_news"]["max_queries_per_run"]
-        q, _ = pipeline.pick_queries(cfg, store, None)
-        ok &= check(f"first-run searches ({len(q)}) within cap {cap}", len(q) <= cap, True)
+        q, due = pipeline.pick_queries(cfg, store, None)
+        expected = len(cfg.tier_terms("hot")) + len(cfg.tier_terms("all")) + 8
+        ok &= check("all keywords and official searches run", len(q), expected)
+        ok &= check("hot list searched every run", {t for _, t, _, _, _ in q}, {"hot", "all"})
+        ok &= check("first run: every search looks back 3 hours", {w for _, _, _, w, _ in q}, {"3h"})
+        for tier in due:
+            store.mark_tier_run(tier)
+        q_again, _ = pipeline.pick_queries(cfg, store, None)
+        ok &= check("complete query pool repeats on the next run", len(q_again), expected)
+        # A search that last ran 10 hours ago looks back since then (plus the overlap).
+        store.db.execute("INSERT INTO term_state VALUES (?, ?)",
+                         (f"{q[0][2]}|{q[0][0]}", (NOW - dt.timedelta(hours=10)).isoformat()))
+        again, _ = pipeline.pick_queries(cfg, store, None)
+        ok &= check("a search looks back to its last run (10 h + 30 min overlap)", again[0][3], "11h")
+
+        # Parallel downloads still keep the pause between two requests to one site.
+        import threading
+        import time
+        f = Fetcher({"user_agent": "test", "per_domain_delay_sec": 0.2})
+        stamps = []
+        threads = [threading.Thread(target=lambda: (f._wait_for("one.site"), stamps.append(time.monotonic())))
+                   for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        stamps.sort()
+        gaps = [b - a for a, b in zip(stamps, stamps[1:])]
+        ok &= check("same-site requests spaced out across threads", min(gaps) >= 0.18, True)
+
+        # Run lock: a second run is refused while the first holds the lock.
+        from crawler.runlock import AlreadyRunning, run_lock
+        lock = tmp / "x.lock"
+        with run_lock(lock):
+            try:
+                with run_lock(lock):
+                    second = "started"
+            except AlreadyRunning:
+                second = "refused"
+        ok &= check("second run refused while one is running", (second, lock.exists()), ("refused", False))
+
+        # Catch-all feed items need a keyword in the headline; undated links
+        # whose page turns out to be old are dropped.
+        cfg2 = config.load(ROOT)
+        cfg2.settings["output_dir"] = str(tmp / "out2")
+        cfg2.settings["data_dir"] = str(tmp / "data2")
+        section = cand("https://ex.com/biz", "Markets close higher")
+        section.extra["needs_title_keyword"] = True
+        section_hit = cand("https://ex.com/biz-upi", "UPI payments hit a record")
+        section_hit.extra["needs_title_keyword"] = True
+        undated = cand("https://ex.com/undated", "UPI payments outage", published=None)
+        pipeline.discover_all = lambda *a, **k: [section, section_hit, undated]
+        old_day = (NOW - dt.timedelta(days=20)).date().isoformat()
+        Fetcher.fetch = lambda self, url: {"ok": True, "final_url": url, "title": "",
+                                           "text": "UPI payments news." + FILLER,
+                                           "date": old_day if url.endswith("undated") else ""}
+        got = dict(pipeline.run(cfg2, force_tiers=["all"], sources={"google"}))
+        ok &= check("section feed + undated old page", got,
+                    {"skipped_no_keyword": 1, "saved_full": 1, "old": 1})
+
+        # Junk headlines and non-English pages are skipped before download;
+        # "NETC" / "toll plaza" alone need FASTag-type context.
+        cfg3 = config.load(ROOT)
+        cfg3.settings["output_dir"] = str(tmp / "out3")
+        cfg3.settings["data_dir"] = str(tmp / "data3")
+        pages3 = {
+            "https://ex.com/navy": "NETC modernizes the Navy training catalog with new search tools." + FILLER,
+            "https://ex.com/crash": "A truck crashed into a car near the toll plaza; police registered a case." + FILLER,
+            "https://ex.com/toll": "NHAI said the toll plaza will move to cashless FASTag payments." + FILLER,
+            "https://ex.com/de-body": ("Die Bundesbank hat heute die Zinsen für Kredite erhöht, und die Banken "
+                                       "sind nach dem Beschluss nicht mehr bereit, mit UPI und der Zahlung zu "
+                                       "arbeiten. ") * 20,
+        }
+        pipeline.discover_all = lambda *a, **k: [
+            cand("https://ex.com/table", "Table 178: Numbers of Foreign Tourist Visits"),
+            cand("https://ex.com/ipo", "Tmc Transformers IPO Allotment Status: Check Online"),
+            cand("https://ex.com/visa", "India e-Visa Now Costs $0 for Vietnam"),
+            cand("https://ex.com/visa-upi", "UPI payments now accepted for e-Visa fees"),
+            cand("https://ex.com/de", "Kryptobörsen: Nach dem Krypto-Ausverkauf legt der Bitcoin wieder zu"),
+            cand("https://ex.com/hi", "&#2327;&#2357;&#2352;&#2381;&#2344;&#2352; &#2325;&#2366; &#2360;&#2381;"),
+            cand("https://ex.com/de-body", "Bundesbank UPI"),
+            cand("https://ex.com/navy", "NETC modernizes Navy training catalog"),
+            cand("https://ex.com/crash", "Truck crashes near toll plaza"),
+            cand("https://ex.com/toll", "Toll plaza goes cashless"),
+        ]
+        Fetcher.fetch = lambda self, url: {"ok": True, "final_url": url, "title": "",
+                                           "text": pages3.get(url, "UPI payments news." + FILLER)}
+        got = dict(pipeline.run(cfg3, force_tiers=["all"], sources={"google"}))
+        ok &= check("junk headlines, other languages, NETC/toll plaza context", got,
+                    {"junk_title": 3, "not_english": 3, "filtered": 2, "saved_full": 2})
+
+        # Google rate limit while decoding: wait, then try the link again.
+        f = Fetcher({"user_agent": "t", "google_retry_waits_sec": [0, 0]})
+        replies = iter([(None, "Failed to fetch data attributes from Google News."), ("https://real/1", "")])
+        Fetcher._decode_once = staticmethod(lambda url: next(replies))
+        Fetcher.resolve_google_news = REAL_RESOLVE   # undo the stub set by run_pipeline
+        got = f.resolve_google_news("https://news.google.com/rss/articles/x")
+        replies = iter([(None, "Failed to fetch data attributes")] * 3)
+        got2 = f.resolve_google_news("https://news.google.com/rss/articles/y")
+        ok &= check("Google 429: wait and retry, then give up", (got, got2), ("https://real/1", None))
+
+        # Look-back windows when checking dates.
+        rel4 = Relevance(cfg)
+        three_h = NOW - dt.timedelta(hours=3)
+        ok &= check("published inside / before the search's window",
+                    (rel4.too_old(NOW - dt.timedelta(hours=2), three_h), rel4.too_old(NOW - dt.timedelta(hours=5), three_h)),
+                    (False, True))
+        today = pipeline._ist_end_of_day(dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date().isoformat())
+        ok &= check("a page dated only 'today' is kept, 'yesterday' is not",
+                    (rel4.too_old(today, three_h), rel4.too_old(today - dt.timedelta(days=1), three_h)), (False, True))
+
+        # No per-run article cap: a legacy cap setting must not truncate downloads.
+        cfg5 = config.load(ROOT)
+        cfg5.settings["output_dir"] = str(tmp / "out5")
+        cfg5.settings["data_dir"] = str(tmp / "data5")
+        cfg5.settings["fetch"]["max_articles_per_run"] = 1
+        first = [cand("https://ex.com/q1", "UPI payments record high"), cand("https://ex.com/q2", "UPI payments outage fixed")]
+        pipeline.discover_all = lambda *a, **k: list(first)
+        Fetcher.fetch = lambda self, url: {"ok": True, "final_url": url, "title": "", "text": "UPI payments news." + FILLER}
+        got1 = dict(pipeline.run(cfg5, force_tiers=["all"], sources={"google"}))
+        pipeline.discover_all = lambda *a, **k: []
+        got2 = dict(pipeline.run(cfg5, force_tiers=["all"], sources={"google"}))
+        ok &= check("all candidate articles are fetched without a cap",
+                    (got1.get("saved_full"), got1.get("deferred"), got2.get("saved_full")), (2, None, None))
 
         print("ALL TESTS PASSED" if ok else "SOME TESTS FAILED")
         return 0 if ok else 1

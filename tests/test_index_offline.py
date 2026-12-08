@@ -1,0 +1,402 @@
+"""Offline test of the news index (newsindex.py) and the query tool
+(wiki_query.py) with a fake model. No Ollama or internet needed."""
+from __future__ import annotations
+
+import contextlib
+import datetime as dt
+import io
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import yaml  # noqa: E402
+
+import newsindex  # noqa: E402
+import wiki_query  # noqa: E402
+import wiki_update  # noqa: E402
+from entrystore import EntryStore  # noqa: E402
+from crawler import config  # noqa: E402
+from crawler.entities import EntityFinder  # noqa: E402
+from crawler.runlock import AlreadyRunning, run_lock  # noqa: E402
+
+FILLER = " More details followed in the report." * 20
+OK = True
+
+
+def check(name, got, want):
+    global OK
+    good = got == want
+    OK &= good
+    print(f"{'ok  ' if good else 'FAIL'} {name}: {got}" + ("" if good else f"  (expected {want})"))
+
+
+def write(base: Path, rel: str, title: str, body: str, **meta) -> None:
+    p = base / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    front = yaml.safe_dump({"title": title, **meta}, allow_unicode=True).strip()
+    p.write_text(f"---\n{front}\n---\n# {title}\n\n{body}\n", encoding="utf-8")
+
+
+def entry(rel, title, topic, date="2026-12-07", summary="", **extra):
+    e = {"topic": topic, "summary": summary or title, "npci_relevant": True, "why": "", "impact_type": "risk",
+         "size": "medium", "horizon": "now", "business_lines": [], "is_law": False,
+         "law_status": "not applicable", "is_scam": False, "date": date, "title": title,
+         "source": "Example", "url": f"https://ex.com/{rel}", "raw": rel, "partial": False, "global": False,
+         "entities": []}
+    e.update(extra)
+    return e
+
+
+def main() -> int:
+    cfg = config.load(ROOT)
+    finder = EntityFinder(cfg)
+
+    # ---- names ----
+    found = [e.name for e in finder.find(
+        "The Reserve Bank of India met State Bank of India. Bank of India also joined. The CRED app added UPI.")]
+    check("names: aliases win over shorter names", found, ["RBI", "SBI", "Bank of India", "CRED", "UPI"])
+    check("names: 'visa' without payments context", [e.name for e in finder.find("I need a visa to travel.")], [])
+    check("names: model spelling resolved", (finder.resolve("PhonePe Pvt Ltd").name,
+                                             finder.resolve("Reserve Bank of India").name), ("PhonePe", "RBI"))
+
+    # ---- dates ----
+    today = dt.date(2026, 12, 8)
+    check("dates", [wiki_query.parse_dates(q, today) for q in
+                    ("UPI today", "this week", "since 1 December", "in November", "it may happen")],
+          [("2026-12-08", "2026-12-08"), ("2026-12-01", "2026-12-08"), ("2026-12-01", "2026-12-08"),
+           ("2026-11-01", "2026-11-30"), None])
+
+    # ---- model reply checks: bad extras are dropped, never fatal ----
+    reply = {"topic": "x", "summary": "y", "npci_relevant": False, "why": "", "impact_type": "neutral-watch",
+             "size": "low", "horizon": "now", "business_lines": [], "is_law": False,
+             "law_status": "not applicable", "is_scam": False,
+             "organisations": ["PhonePe", 5, ""], "relations": [{"subject": "RBI", "relation": "fined",
+                                                                  "object": "Paytm"}, {"subject": "RBI"}, "junk"]}
+    r = wiki_update.check(reply)
+    check("reply extras cleaned", (r["organisations"], len(r["relations"])), (["PhonePe"], 1))
+    check("reply: own wording mapped to a relation type", r["relations"][0],
+          {"subject": "RBI", "relation": "penalised", "object": "Paytm", "detail": "fined"})
+
+    # ---- keeping the graph tidy (crawler/graph.py) ----
+    from crawler import graph
+    check("relations: wordings -> types", [graph.normalise_relation(v) for v in (
+        "will stop sending sms alerts for", "discontinues sms alerts for", "imposed penalty on",
+        "was fined by", "developed by", "serves as book running lead manager for", "partnered with")],
+        [("changed terms for", False), ("changed terms for", False), ("penalised", False),
+         ("penalised", True), ("launched", True), ("supports", False), ("partnered with", False)])
+    check("names: not names", [n for n in ("Rs 2,000", "fintech firms", "Aug 1, 2026", "6%", "AI agents",
+                                           "no signs of system-level stress", "1LINK", "e-Kuber", "Bank of India",
+                                           "Jehanabad toll plaza") if graph.name_problem(n)],
+          ["Rs 2,000", "fintech firms", "Aug 1, 2026", "6%", "AI agents", "no signs of system-level stress"])
+    check("names: variants share a key", len({graph.name_key(n) for n in (
+        "KFin Technologies Limited", "KFin Technologies", "KFIN TECHNOLOGIES LTD.")}) == 1
+        and graph.name_key("J. Swaminathan") == graph.name_key("RBI Deputy Governor Swaminathan J."), True)
+    del reply["organisations"], reply["relations"]
+    check("older reply without extras accepted", wiki_update.check(reply)["relations"], [])
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        entries = {}
+        arts = [
+            ("raw/a/navi1.md", "Navi raises $100m in Series B led by Elevation, Prosus", "Navi Fintech Funding",
+             "Navi, the fintech founded by Sachin Bansal, raised $100m from Elevation and Prosus."),
+            ("raw/a/navi2.md", "Sachin Bansal's Navi lands $100M from Prosus ahead of IPO", "Navi Fintech Funding",
+             "Navi raised money from Prosus."),
+            ("raw/a/ipo1.md", "Integris Medtech IPO allotment status: check online on MUFG Intime",
+             "Integris Medtech IPO", "Integris Medtech IPO allotment."),
+            ("raw/a/ipo2.md", "Tmc Transformers IPO allotment status: check online on MUFG Intime",
+             "TMC Transformers IPO", "TMC Transformers IPO allotment."),
+            ("raw/a/fine.md", "RBI fines Paytm Payments Bank for KYC lapses", "Paytm Payments Bank penalty",
+             "The Reserve Bank of India fined Paytm Payments Bank for KYC lapses in UPI onboarding."),
+        ]
+        for rel, title, topic, text in arts:
+            write(base, rel, title, text + FILLER)
+            extra = {}
+            if rel.endswith("fine.md"):
+                extra = {"is_law": True, "organisations": ["Reserve Bank of India", "Paytm Payments Bank"],
+                         "relations": [{"subject": "Reserve Bank of India", "relation": "fined",
+                                        "object": "Paytm Payments Bank"}]}
+            entries[rel] = entry(rel, title, topic, summary=text, **extra)
+
+        idx = newsindex.NewsIndex(base / "news_index.db", finder)
+        check("index: first build", idx.update(base, entries), {"added": 5, "removed": 0, "total": 5, "unreadable": 0})
+        check("index: nothing new -> nothing redone", idx.update(base, entries),
+              {"added": 0, "removed": 0, "total": 5, "unreadable": 0})
+        story = lambda rel: idx.article(newsindex.article_node_id(rel))["story_id"]
+        check("stories: follow-ups grouped", story("raw/a/navi1.md") == story("raw/a/navi2.md"), True)
+        check("stories: look-alike headlines kept apart", story("raw/a/ipo1.md") == story("raw/a/ipo2.md"), False)
+        facts = idx.relations_about([e["id"] for e in idx.entities_in("What did RBI do to Paytm Payments Bank?")])
+        check("graph: relation stored with canonical names",
+              [(f["subject"], f["relation"], f["object"]) for f in facts], [("RBI", "penalised", "Paytm Payments Bank")])
+        check("search: date filter", idx.search("Navi Prosus", dates=("2027-01-01", "2027-12-31")), [])
+        check("search: finds both Navi articles",
+              sorted(a["raw"] for a in idx.search("Navi Prosus funding")[:2]), ["raw/a/navi1.md", "raw/a/navi2.md"])
+
+        entries["raw/a/navi2.md"]["summary"] = "Changed summary."
+        del entries["raw/a/ipo2.md"]
+        check("index: changed and removed articles", idx.update(base, entries),
+              {"added": 1, "removed": 1, "total": 4, "unreadable": 0})
+
+        # Graph upkeep: passive wording turned round, non-names dropped,
+        # spelling variants and acronyms become one node.
+        for rel, title, orgs, rels in [
+            ("raw/a/g1.md", "GVMC partners KFin Technologies for UPI tax payments",
+             ["Greater Visakhapatnam Municipal Corporation", "GVMC", "KFin Technologies Limited"],
+             [{"subject": "GVMC", "relation": "partnered with", "object": "KFin Technologies Limited",
+               "detail": "UPI property-tax payments"},
+              {"subject": "GVMC", "relation": "changed terms for", "object": "Rs 2,000"}]),
+            ("raw/a/g2.md", "GVMC widens UPI collections with KFin",
+             ["GVMC", "KFin Technologies"],
+             [{"subject": "KFin Technologies", "relation": "partner with", "object": "GVMC"},
+              {"subject": "Paytm Payments Bank", "relation": "was fined by", "object": "Reserve Bank of India"}]),
+        ]:
+            write(base, rel, title, title + FILLER)
+            entries[rel] = entry(rel, title, "GVMC UPI payments", summary=title, organisations=orgs, relations=rels)
+        idx.update(base, entries)
+        gvmc = idx.entities_in("What is GVMC doing with KFin Technologies?")
+        check("graph: acronym and full name are one node",
+              sorted(e["name"] for e in gvmc), ["Greater Visakhapatnam Municipal Corporation", "KFin Technologies"])
+        g = idx.entity_graph()
+        check("graph: same link from two articles counted together, wording kept as detail",
+              [(r["source"], r["relation"], r["target"], r["articles"], r["details"]) for r in g["relations"]
+               if "KFin" in r["source"] + r["target"]],
+              [("Greater Visakhapatnam Municipal Corporation", "partnered with", "KFin Technologies", 2,
+                ["UPI property-tax payments", "partner with"])])
+        check("graph: passive turned round, amounts dropped",
+              [(r["source"], r["relation"], r["target"], r["articles"]) for r in g["relations"]
+               if r["relation"] in ("penalised", "changed terms for")],
+              [("RBI", "penalised", "Paytm Payments Bank", 2)])
+        check("graph: no non-names stored",
+              idx.db.execute("SELECT COUNT(*) FROM entities WHERE name LIKE 'Rs %'").fetchone()[0], 0)
+        for rel in ("raw/a/g1.md", "raw/a/g2.md"):
+            del entries[rel]
+        idx.update(base, entries)
+
+        # ---- links between articles ----
+        scam = lambda v: [{"type": "upi_id", "value": v, "category": "scam_reported"}]
+        for rel, date, title, topic, text, meta, extra in [
+            ("raw/b/l1.md", "2026-11-20", "RBI issues draft rules on SMS alerts for small payments", "SMS alert rules",
+             "RBI circular RBI/2026-27/88 proposes that HDFC Bank and other banks may drop SMS alerts.", {},
+             {"is_law": True, "law_status": "proposed"}),
+            ("raw/b/l2.md", "2026-12-01", "RBI finalises SMS alert rules for small payments", "SMS alert rules",
+             "Under RBI/2026-27/88, HDFC Bank and other banks may stop SMS alerts below Rs 500.", {},
+             {"is_law": True, "law_status": "in force"}),
+            ("raw/b/l3.md", "2026-12-06", "HDFC Bank stops SMS alerts for small UPI payments", "Bank SMS alerts",
+             "HDFC Bank will stop SMS alerts for UPI payments below Rs 500.", {}, {}),
+            ("raw/b/l0.md", "2026-12-10", "Later story on SMS alert rules", "SMS alert rules",
+             "HDFC Bank again.", {}, {}),
+            ("raw/b/s1.md", "2026-12-02", "Pune man loses Rs 2 lakh in UPI scam", "UPI fraud",
+             "Fraudsters used fraud.pay@ybl.", {"contacts": scam("fraud.pay@ybl")}, {"is_scam": True}),
+            ("raw/b/s2.md", "2026-12-04", "Thane woman cheated via fake KYC call", "UPI fraud cases",
+             "The money went to FRAUD.PAY@ybl.", {"contacts": scam("FRAUD.PAY@ybl")}, {"is_scam": True}),
+        ]:
+            write(base, rel, title, text + FILLER, **meta)
+            entries[rel] = entry(rel, title, topic, date=date, summary=text, **extra)
+        idx.update(base, entries)
+        aid = newsindex.article_node_id
+        got = sorted((x["article_id"] == aid("raw/b/l2.md") and "l2" or x["article_id"] == aid("raw/b/s2.md") and "s2",
+                      x["type"], x["why"]) for x in idx.links_of([aid("raw/b/l1.md"), aid("raw/b/s1.md")]))
+        check("links by rule: same circular, rule moved on, same scam identifier", got,
+              [("l2", "rule moved on", "proposed -> in force"), ("l2", "same circular", "RBI/2026-27/88"),
+               ("s2", "same scam identifier", "fraud.pay@ybl")])
+        cand_raw = lambda rel: [c["raw"] for c in idx.link_candidates(aid(rel))]
+        check("link candidates: earlier only, by topic and shared names",
+              ("raw/b/l1.md" in cand_raw("raw/b/l2.md"), "raw/b/l0.md" in cand_raw("raw/b/l2.md"),
+               "raw/b/l2.md" in cand_raw("raw/b/l3.md")), (True, False, True))
+
+        def fake_links(url, model, num_ctx, system, user, think=False):
+            n = next((i for i in range(1, 9) if f"[{i}] 2026-12-01 | RBI finalises" in user), None)
+            return {"links": [{"n": n, "type": "reaction to", "why": "HDFC acts on the final rules"},
+                              {"n": 99, "type": "reaction to", "why": "no such article"}] if n else []}
+
+        wiki_update.ask_links = fake_links
+        store = EntryStore(base / "test_entries.db")
+        for e in entries.values():
+            e["links_checked"] = True
+        entries["raw/b/l3.md"].pop("links_checked")
+        with contextlib.redirect_stdout(io.StringIO()):
+            stats = wiki_update.link_articles(idx, entries, store, "http://x", "m", {"num_ctx": 8192})
+        check("model links: judged once, unknown numbers dropped",
+              (stats, entries["raw/b/l3.md"]["links"]),
+              ({"checked": 1, "links": 1, "calls": 1, "days": {"2026-12-01", "2026-12-06"}},
+               [{"raw": "raw/b/l2.md", "type": "reaction to", "why": "HDFC acts on the final rules"}]))
+        idx.update(base, entries)       # links live on in a rebuilt index
+        check("model links: kept in the index and the tree",
+              ([x["type"] for x in idx.links_of([aid("raw/b/l3.md")]) if x["article_id"] == aid("raw/b/l3.md")],
+               any(l["type"] == "reaction to" for d in idx.build_tree()["root"]["children"]
+                   for t in d["children"] for st in t["children"] for a in st["children"]
+                   if a["id"] == aid("raw/b/l3.md") for l in a["links"])),
+              (["reaction to"], True))
+        check("links page", "**reaction to**" in wiki_update.links_page(idx), True)
+
+        # ---- the tree as year / month / day files ----
+        tdir = base / "tree"
+        files = wiki_update.pageindex_files(idx)
+        for rel, data in files.items():
+            (tdir / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tdir / rel).write_text(json.dumps(data), encoding="utf-8")
+        tdir = tdir / "pageindex"
+        check("tree files: year, month and day like raw/",
+              all(f"pageindex/{x}" in files for x in ("index.json", "2026/index.json", "2026/11/index.json",
+                                                      "2026/12/index.json", "2026/12/06.json", "2026/11/20.json")),
+              True)
+        check("tree files: only the touched day (and its month, year, root) rebuilt",
+              sorted(wiki_update.pageindex_files(idx, {"2026-12-06"})),
+              ["pageindex/2026/12/06.json", "pageindex/2026/12/index.json", "pageindex/2026/index.json",
+               "pageindex/index.json"])
+        outline = json.loads((tdir / "2026/12/index.json").read_text(encoding="utf-8"))["node"]
+        sms = next(t for d in outline["children"] if d["title"] == "Policy & Regulation"
+                   for t in d["children"] if t["title"] == "SMS alert rules")
+        check("month outline: a topic lists its days", (sms["days"], sms["files"]),
+              (["2026-12-01", "2026-12-10"], ["2026/12/01.json", "2026/12/10.json"]))
+        opened = []
+        base_load = wiki_query.make_loader(tdir, None)
+
+        def spy(node):
+            opened.append(node.get("file") or ",".join(node.get("files") or []))
+            return base_load(node)
+
+        top = json.loads((tdir / "index.json").read_text(encoding="utf-8"))["node"]
+        got = wiki_query.navigate_tree(top, "SMS alerts", lambda q, p, kids, n: [k["id"] for k in kids[:n]],
+                                       max_articles=1, load=spy)
+        check("no dates: newest month first, older months left closed",
+              (got[0]["date"][:7], "2026/11/index.json" in opened), ("2026-12", False))
+        got = wiki_query.navigate_tree(top, "SMS alerts", lambda q, p, kids, n: [k["id"] for k in kids[:n]],
+                                       max_articles=40, max_calls=40, load=spy)
+        check("no dates: older months opened only when more is needed",
+              ("2026/11/index.json" in opened, got[0]["date"] >= got[-1]["date"]), (True, True))
+        one_day = wiki_query.make_loader(tdir, ("2026-12-01", "2026-12-01"))(sms)
+        check("loading a topic opens only the days asked about",
+              [a["raw"] for st in one_day for a in st["children"]], ["raw/b/l2.md"])
+        check("model links: saved row by row", store.all()["raw/b/l3.md"]["links"][0]["type"], "reaction to")
+
+        # ---- topics: the right ones offered, duplicates merged ----
+        counts = __import__("collections").Counter(e["topic"] for e in entries.values())
+        offered = wiki_update.relevant_topics(idx, finder, counts, [], "HDFC Bank changes SMS alert rules",
+                                              "HDFC Bank said ...", limit=5)
+        check("topics offered by shared names and words (not just the newest)",
+              "SMS alert rules" in offered and "Bank SMS alerts" in offered, True)
+
+        def fake_merges(url, model, num_ctx, system, user, think=False):
+            merges = []
+            if 'Topic "UPI fraud cases"' in user and 'candidate "UPI fraud"' in user:
+                merges.append({"topic": "UPI fraud cases", "into": "UPI fraud"})
+            merges.append({"topic": "Bank SMS alerts", "into": "Not a candidate"})
+            return {"merges": merges}
+
+        wiki_update.ask_merges = fake_merges
+        before = {rel: dict(e) for rel, e in entries.items()}
+        with contextlib.redirect_stdout(io.StringIO()):
+            ms = wiki_update.merge_topics(idx, entries, store, "http://x", "m", {"num_ctx": 8192})
+        check("topic merge: only real candidates, smaller into bigger",
+              (ms["merged"], entries["raw/b/s2.md"]["topic"], store.resolve_topic("UPI fraud cases")),
+              (1, "UPI fraud", "UPI fraud"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            again = wiki_update.merge_topics(idx, entries, store, "http://x", "m", {"num_ctx": 8192})
+        check("topic merge: each topic checked once", again["checked"], 0)
+        check("topic merge: the model's later use of the old name lands on the merged topic",
+              wiki_update.make_entry("raw/x.md", {"title": "x"}, {**{k: "" for k in wiki_update.SCHEMA["properties"]},
+                                     "topic": "upi fraud cases"}, set(counts), store.resolve_topic)["topic"],
+              "UPI fraud")
+        entries.update(before)
+        store.close()
+        cands, _, _ = wiki_query.gather(idx, None, "HDFC Bank SMS alerts", None, None, use_tree=False, enough=1)
+        check("query: graph and links first, no keyword search when they find enough",
+              (any("keyword search" in r for c in cands.values() for r in c["reasons"]),
+               any(r.startswith("linked article") for c in cands.values() for r in c["reasons"])), (False, True))
+        cands, _, _ = wiki_query.gather(idx, None, "small payments alerts", None, None, use_tree=False, enough=8)
+        check("query: keyword search only as a fallback",
+              all(r == "keyword search (fallback)" for c in cands.values() for r in c["reasons"]) and bool(cands), True)
+        for rel in [r for r in entries if r.startswith("raw/b/")]:
+            del entries[rel]
+        idx.update(base, entries)
+        idx.close()
+
+        # Tree for the query tool, as wiki_update writes it.
+        wiki = base / "wiki"
+        wiki.mkdir()
+        idx = newsindex.NewsIndex(base / "news_index.db", finder)
+        for rel, data in wiki_update.pageindex_files(idx).items():
+            (wiki / rel).parent.mkdir(parents=True, exist_ok=True)
+            (wiki / rel).write_text(json.dumps(data), encoding="utf-8")
+        idx.close()
+
+        # ---- the full question flow with a fake model ----
+        calls = []
+
+        class Resp:
+            def __init__(self, text):
+                self.text = text
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"message": {"content": self.text}}
+
+        def fake_post(url, timeout, json):
+            user = json["messages"][1]["content"]
+            if json.get("format"):
+                calls.append("choose")
+                if len(calls) == 1:
+                    return Resp("not json")              # a bad reply is retried
+                ids = [o["id"] for o in __import__("json").loads(user[user.index("["):])]
+                return Resp(__import__("json").dumps({"selected_ids": ["made-up", *ids[:2]]}))
+            calls.append("answer")
+            fake_post.prompt = user
+            return Resp("RBI fined Paytm Payments Bank [1].")
+
+        wiki_query.requests.post = fake_post
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = wiki_query.main(["--output-dir", tmp, "--max-articles", "2",
+                                  "Why did RBI fine Paytm Payments Bank?"])
+        text = out.getvalue()
+        check("query: answered", rc, 0)
+        check("query: month file of the tree opened and walked", "PageIndex tree" in text, True)
+        check("query: at most 8 model calls (+1 retry)", len(calls) <= 9 and calls[-1] == "answer", True)
+        check("query: right article first, cited as [1]",
+              "[1] 2026-12-07 - RBI fines Paytm Payments Bank" in text, True)
+        check("query: graph fact given to the model",
+              "- RBI penalised Paytm Payments Bank (fined) [1]" in fake_post.prompt,
+              True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = wiki_query.main(["--output-dir", tmp, "Navi news in March 2001"])
+        check("query: nothing in that period or before it", rc, 1)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = wiki_query.main(["--output-dir", tmp, "--from", "2026-12-09", "--to", "2026-12-09",
+                                  "Why did RBI fine Paytm Payments Bank?"])
+        text = out.getvalue()
+        check("query: nothing on the date asked -> most recent earlier articles, and the answer says so",
+              (rc, "looking at earlier articles" in text, "RBI fines Paytm Payments Bank" in text,
+               "Nothing about this was found for 2026-12-09" in fake_post.prompt), (0, True, True, True))
+
+        # ---- the old JSON records move into wiki_entries.db once ----
+        old = base / ".wiki_entries.json"
+        old.write_text(json.dumps({"raw/a/x.md": {"topic": "t"}}), encoding="utf-8")
+        st = EntryStore(base / "moved.db")
+        check("records moved from .wiki_entries.json",
+              (st.import_json(old), st.all(), old.exists(), (base / ".wiki_entries.json.imported").exists()),
+              (1, {"raw/a/x.md": {"topic": "t"}}, False, True))
+        st.close()
+
+        # ---- one wiki update at a time ----
+        with run_lock(base / ".wiki_update.lock"):
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    second = wiki_update.main(["--output-dir", tmp])
+            except AlreadyRunning:
+                second = "raised"
+        check("wiki update refused while another runs", second, 3)
+
+    print("ALL TESTS PASSED" if OK else "SOME TESTS FAILED")
+    return 0 if OK else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

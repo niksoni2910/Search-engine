@@ -1,9 +1,9 @@
 """
 Finance / NPCI news crawler.
 
-  python crawl.py                 normal run (schedule this hourly)
+  python crawl.py                 normal run (schedule every three hours)
   python crawl.py --dry-run       show what would be fetched, save nothing
-  python crawl.py --tiers tier1   run these tiers now, even if not due
+  python crawl.py --tiers hot,all run all keyword queries now
   python crawl.py --sources searxng   use only these sources this run
                                   (google, searxng, feeds; comma-separated)
   python crawl.py --check-feeds   test every feed in settings.yml
@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT))
 from crawler import config as config_mod  # noqa: E402
 from crawler import discover, pipeline  # noqa: E402
 from crawler.store import Store  # noqa: E402
+from crawler.runlock import AlreadyRunning, run_lock  # noqa: E402
 
 
 def setup_logging(log_dir: Path, verbose: bool) -> None:
@@ -43,7 +44,8 @@ def setup_logging(log_dir: Path, verbose: bool) -> None:
     root.setLevel(logging.DEBUG if verbose else logging.INFO)
     root.addHandler(fh)
     root.addHandler(sh)
-    for noisy in ("urllib3", "trafilatura", "charset_normalizer", "htmldate", "courlan"):
+    # httpx/httpcore: the Google News decoder logs every request at INFO.
+    for noisy in ("urllib3", "trafilatura", "charset_normalizer", "htmldate", "courlan", "httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
@@ -82,7 +84,7 @@ def check_searxng(cfg) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Finance / NPCI news crawler")
     ap.add_argument("--dry-run", action="store_true", help="discover and list links, save nothing")
-    ap.add_argument("--tiers", help="comma list to run now: tier1,tier2,impact,npci_matrix,impact_global,global,tier3,hindi")
+    ap.add_argument("--tiers", help="comma list of pools to run now: hot,all,hindi")
     ap.add_argument("--sources", help="only these sources this run: google,searxng,feeds")
     ap.add_argument("--check-feeds", action="store_true", help="test the feeds in settings.yml")
     ap.add_argument("--check-searxng", action="store_true", help="test the connection to SearXNG")
@@ -102,12 +104,6 @@ def main() -> int:
         return check_feeds(cfg)
     if args.check_searxng:
         return check_searxng(cfg)
-    if args.refresh_contacts:
-        pipeline.refresh_contacts(cfg)
-        return 0
-    if args.refetch_partial:
-        pipeline.refetch_partial(cfg)
-        return 0
     if args.stats:
         for status, n in sorted(Store(cfg.path("data_dir") / "crawler.db").stats().items()):
             print(f"  {status:<10} {n}")
@@ -121,7 +117,19 @@ def main() -> int:
         if bad:
             print(f"Unknown source(s): {', '.join(sorted(bad))}. Use google, searxng, feeds.")
             return 2
-    pipeline.run(cfg, force_tiers=force, dry_run=args.dry_run, sources=sources)
+    # One crawler at a time: a manual run during a scheduled one would share
+    # the database and the article folders.
+    try:
+        with run_lock(cfg.path("data_dir") / "crawler.lock"):
+            if args.refresh_contacts:
+                pipeline.refresh_contacts(cfg)
+            elif args.refetch_partial:
+                pipeline.refetch_partial(cfg)
+            else:
+                pipeline.run(cfg, force_tiers=force, dry_run=args.dry_run, sources=sources)
+    except AlreadyRunning as e:
+        logging.getLogger("crawler").warning("not started: %s", e)
+        return 3
     return 0
 
 

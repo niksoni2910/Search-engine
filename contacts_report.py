@@ -1,6 +1,6 @@
 """Markdown report of the saved articles that mention contacts.
 
-    python contacts_report.py              today's articles
+    python contacts_report.py              today's articles (IST)
     python contacts_report.py 2026-12-08   one day
     python contacts_report.py --all        every saved article
 
@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from crawler import contacts  # noqa: E402
+from crawler.save import IST  # noqa: E402
 
 LABEL = {"scam_reported": "Scam reported", "official": "Official", "private": "Private"}
 ORDER = {"scam_reported": 0, "official": 1, "private": 2}
@@ -49,7 +50,8 @@ def cell(text: str) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("day", nargs="?", default=f"{dt.date.today()}", help="YYYY-MM-DD (default today)")
+    ap.add_argument("day", nargs="?", default=dt.datetime.now(IST).date().isoformat(),
+                    help="YYYY-MM-DD (default today in IST)")
     ap.add_argument("--all", action="store_true", help="every saved article")
     ap.add_argument("--output-dir", type=Path, help="override output_dir from settings.yml")
     args = ap.parse_args()

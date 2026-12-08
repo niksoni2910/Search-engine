@@ -5,64 +5,64 @@
 
 # Where articles are saved. Point this at your llmwiki workspace folder
 # when you set it up, e.g. "C:/Users/AI/llmwiki/workspace/news".
-# Articles land in <output_dir>/raw/<YYYY>/<MM>/<DD>/<slug>.md
+# New articles land in <output_dir>/raw/<YYYY>/<MM>/<DD>/<HH>/<slug>.md (IST)
 output_dir: "./wiki_inbox"
 data_dir: "./data"          # SQLite database of seen articles
 log_dir: "./logs"
 
 # ---------------------------------------------------------------------
-# How often each keyword tier is searched. Schedule the crawler hourly;
-# each run works out which tiers are due. Long tiers are rotated:
-# each run searches the next `queries_per_run` terms of that tier.
+# Two logical pools, both searched in full on every run:
+#   hot: NPCI core groups (about 68 terms) plus 8 official-site queries.
+#   all: every other keyword plus the generated product x news-angle matrix
+#        (about 2,239 terms).
+# Each search looks back to when that same query last ran, with the overlap
+# and minimum window configured under filter.
 # ---------------------------------------------------------------------
 # edition = which Google News edition to search:
 #   en-IN (India, English), en-US (international), en-GB (UK), hi-IN (Hindi)
-# when = how far back each search looks. It must be at least as long as
-# one full rotation of the tier, or stories can slip through between
-# turns:  rotation hours = (terms / queries_per_run) x every_hours
-#   tier1:           68 terms, 36 per run, every 1 h ->   2 h -> when 1d
-#   tier2:          410 terms, 70 per run, every 3 h ->  18 h -> when 1d
-#   impact:         544 terms, 90 per run, every 3 h ->  21 h -> when 1d
-#   npci_matrix:    641 terms, 80 per run, every 3 h ->  27 h -> when 2d
-#   impact_global:  168 terms, 50 per run, every 3 h ->  12 h -> when 1d
-#   global:         187 terms, 60 per run, every 3 h ->  12 h -> when 1d
-#   tier3:          340 terms, 60 per run, every 6 h ->  36 h -> when 2d
-# Checked with a 72-hour simulation: about 4,000 searches a day, at most
-# ~200 in one run, every tier finishes its rotation inside its look-back.
-# If you add many terms, raise queries_per_run or when to match.
+# `international_groups` use the international Google News edition.
 tiers:
-  tier1:         { every_hours: 1, queries_per_run: 36, edition: en-IN, when: 1d }
-  tier2:         { every_hours: 3, queries_per_run: 70, edition: en-IN, when: 1d }
-  impact:        { every_hours: 3, queries_per_run: 90, edition: en-IN, when: 1d }
-  npci_matrix:   { every_hours: 3, queries_per_run: 80, edition: en-IN, when: 2d }
-  impact_global: { every_hours: 3, queries_per_run: 50, edition: en-US, when: 1d }
-  global:        { every_hours: 3, queries_per_run: 60, edition: en-US, when: 1d }
-  tier3:         { every_hours: 6, queries_per_run: 60, edition: en-IN, when: 2d }
+  hot: { edition: en-IN }
+  all: { edition: en-IN }
+search:
+  # Searched in full on every run (NPCI itself, core UPI, rails, leaders).
+  hot_groups:
+    - npci_entity
+    - upi_core
+    - rails
+    - regulator_core
+    - npci_leadership
+  international_groups:
+    - global_card_networks_and_wallets
+    - global_payment_companies
+    - foreign_payment_systems_and_partners
+    - global_bodies_and_initiatives
+    - global_events_affecting_india_payments
+    - markets_and_macro
+    - central_banks_and_institutions
+    - global_regulation
+    - global_payments
+    - global_banking_and_fintech
 
 # English only for now. Set true to also search the Hindi terms.
 hindi:
   enabled: false
-  every_hours: 6
+  # When enabled, Hindi terms are searched in every crawler run too.
 
 # ---------------------------------------------------------------------
 # Discovery source 1: Google News RSS search feeds (works with no setup)
 # ---------------------------------------------------------------------
 google_news:
   enabled: true
-  when: "1d"                # default look-back; tiers can override it
   delay_sec: 2.5            # pause between feed requests
-  # Most Google News searches in one run. When several tiers are due at
-  # once, lower-priority ones wait for the next run (tier1 always runs).
-  # Priority: tier1, tier2, impact, npci_matrix, impact_global, global, tier3.
-  max_queries_per_run: 220
-  # Extra queries run with tier1 (every hour). "site:" limits a query
-  # to one website.
+  # Every active keyword is searched on each run; there is no query-count cap.
+  # India-focused official queries run with the hot list, every run.
   extra_queries:
     - "site:npci.org.in"
     - "site:rbi.org.in payments"
     - "site:pib.gov.in UPI"
     - "site:pib.gov.in FASTag"
-  # Extra queries run with the global tier (international edition).
+  # Global official queries also run every run (international edition).
   global_extra_queries:
     - "site:federalreserve.gov"
     - "site:ecb.europa.eu"
@@ -80,15 +80,16 @@ searxng:
   enabled: true
   base_url: "http://localhost:8080"
   categories: news
-  time_range: day           # day, month or year
+  time_range: day           # results often have no date; a wider range brings in old stories
   # Engines to ask. Check which ones return results with:
-  #   run_crawler.bat --dry-run --tiers tier1 --sources searxng
+  #   run_crawler.bat --dry-run --tiers hot --sources searxng
   # (log line "searxng engines that returned results"); drop any that
   # only ever show up under "engines not answering".
-  engines: "bing news,brave.news,qwant news"
-  # Run all crawler search tiers through SearXNG as well. This adds several
-  # seconds per query; Hindi remains off until hindi.enabled is set to true.
-  tiers: [tier1, tier2, impact, npci_matrix, impact_global, global, tier3, hindi]
+  # qwant news removed: it answers "Suspended: access denied" to SearXNG.
+  engines: "bing news,brave.news"
+  # Keep SearXNG on the hot list to avoid blocking its engines. Google News
+  # searches the complete keyword pool on every run.
+  tiers: [hot]
   delay_sec: 4
 
 # ---------------------------------------------------------------------
@@ -96,8 +97,9 @@ searxng:
 # keep_all: true  -> save every new item (skip the keyword check);
 #                    used for official sources where everything matters
 # keep_all: false -> save only items that pass the keyword / weak-word rules
-# tier:            label for items that match no keyword (tier3 = India,
-#                  global = worldwide); keyword matches set their own tier
+# tier:            label for items that match no keyword
+# needs_title_keyword: true -> skip items whose headline has no keyword
+#                  (for catch-all feeds; saves download slots)
 # Check that these URLs work with:  run_crawler.bat --check-feeds
 # ---------------------------------------------------------------------
 feeds:
@@ -105,45 +107,52 @@ feeds:
   - name: "RBI press releases"
     url: "https://rbi.org.in/pressreleases_rss.xml"
     keep_all: true
-    tier: tier3
+    tier: all
   - name: "RBI notifications"
     url: "https://rbi.org.in/notifications_rss.xml"
     keep_all: true
-    tier: tier3
+    tier: all
   - name: "RBI publications"
     url: "https://www.rbi.org.in/Publication_rss.xml"
     keep_all: true
-    tier: tier3
+    tier: all
   - name: "RBI speeches"
     url: "https://www.rbi.org.in/speeches_rss.xml"
     keep_all: true
-    tier: tier3
+    tier: all
   - name: "SEBI press releases, circulars, orders"
     url: "https://www.sebi.gov.in/sebirss.xml"
     keep_all: false         # many routine orders; keep only keyword matches
-    tier: tier3
+    tier: all
   # --- Official: global ---
   - name: "Federal Reserve press releases"
     url: "https://www.federalreserve.gov/feeds/press_all.xml"
     keep_all: true
-    tier: global
+    tier: all
+    global: true
   - name: "ECB press releases"
     url: "https://www.ecb.europa.eu/rss/press.html"
     keep_all: true
-    tier: global
+    tier: all
+    global: true
   # --- Catch-all: Google News Business sections (filtered) ---
   - name: "Google News Business - India"
     url: "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-IN&gl=IN&ceid=IN:en"
     keep_all: false
-    tier: tier3
+    needs_title_keyword: true   # catch-all: only headlines with a keyword
+    tier: all
   - name: "Google News Business - US"
     url: "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-US&gl=US&ceid=US:en"
     keep_all: false
-    tier: global
+    needs_title_keyword: true   # catch-all: only headlines with a keyword
+    tier: all
+    global: true
   - name: "Google News Business - UK"
     url: "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-GB&gl=GB&ceid=GB:en"
     keep_all: false
-    tier: global
+    needs_title_keyword: true   # catch-all: only headlines with a keyword
+    tier: all
+    global: true
 
 # ---------------------------------------------------------------------
 # Fetching article pages
@@ -154,14 +163,22 @@ fetch:
   timeout_sec: 20
   per_domain_delay_sec: 3   # pause between two requests to the same site
   respect_robots_txt: true
-  max_articles_per_run: 150 # cap on pages fetched in one run
+  workers: 6                # pages downloaded at the same time (different sites)
+  google_decode_workers: 1  # Google News links decoded one at a time (2 got "429 Too Many Requests")
+  google_retry_waits_sec: [20, 60]  # after a 429, wait and try the same link again
   max_attempts: 2           # retry a failed page once on a later run
 
 # ---------------------------------------------------------------------
 # Filtering
 # ---------------------------------------------------------------------
 filter:
-  max_age_days: 3           # drop stories older than this
+  # Every active query runs on each crawl. It looks back to the last time
+  # that same query ran (minus overlap), but at least window_hours.
+  # Feeds and SearXNG look back to the previous crawl. If the PC was off,
+  # the next run covers the gap up to max_age_days.
+  window_hours: 3
+  overlap_minutes: 30       # small overlap, so stories Google lists late aren't missed
+  max_age_days: 3           # absolute limit, whatever the window
   weak_terms_needed: 2      # no keyword? keep if words from this many
                             # different weak_terms lines appear
   min_words: 150            # fewer words -> saved as status "partial"
@@ -188,7 +205,7 @@ contacts:
 #   url        where Ollama is running
 #   num_ctx    context window in tokens; larger needs more memory
 #   max_chars  most article text sent to the model
-#   max_files  articles per run
+#   max_files  most articles per run; 0 = every new article (nothing waits for the next run)
 #   think      reasoning before answering; false (default) turns it off
 # ---------------------------------------------------------------------
 wiki:
@@ -206,4 +223,4 @@ wiki:
       url: "http://localhost:11434"
       num_ctx: 65536
       max_chars: 60000
-      max_files: 200
+      max_files: 0              # 0 = all new articles in one run

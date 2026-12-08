@@ -1,26 +1,19 @@
 # =====================================================================
 # Search keywords for the finance / NPCI news crawler. ENGLISH ONLY.
-# Every tier term is used as a search query (Google News RSS and/or
-# SearXNG) AND as a keyword when deciding whether an article is relevant.
-# "A + B" means: search for "A B"; an article matches if it contains both
-# A and B anywhere (e.g. "HDFC Bank + payments").
+# All searchable keywords are in one `all` tier and rotate under the
+# shared per-run query budget in config/settings.yml. Groups organize
+# coverage and preserve impact-area classification.
+# "A + B" means search for both terms anywhere in the article.
 #
-# Coverage (searches run in rotation, see config/settings.yml):
-#   tier1          NPCI core + every group company       58 terms, every hour
-#   tier2          NPCI in depth + full product catalogue 416 terms, rotated every 3 hours
-#   impact         What affects NPCI's business in India  431 terms, rotated every 3 hours
-#   impact_global  What affects it from abroad            168 terms, rotated every 3 hours
-#   tier3          Indian finance, all areas              345 terms, rotated every 6 hours
-#   global         Worldwide finance                      187 terms, rotated every 3 hours
-# plus catch-all Business-news feeds (India, US, UK) and official feeds
-# (RBI, SEBI, Federal Reserve, ECB), filtered with the match rules below.
+# Search terms include generated NPCI product x news-angle queries,
+# plus catch-all Business and official feeds filtered by the rules below.
 # Last reviewed: Dec 2026
 # =====================================================================
 
 # ---------------------------------------------------------------------
-# TIER 1 — NPCI core (searched every hour)
+# NPCI CORE
 # ---------------------------------------------------------------------
-tier1:
+all:
 
   npci_entity:
     - "NPCI"
@@ -102,9 +95,8 @@ tier1:
 
 
 # ---------------------------------------------------------------------
-# TIER 2 — NPCI in depth: every product, feature, rule, risk, partner
+# NPCI PRODUCTS, FEATURES AND PARTNERS
 # ---------------------------------------------------------------------
-tier2:
 
   upi_products_features:
     - "UPI Lite"
@@ -226,7 +218,7 @@ tier2:
     - "barrier-less tolling"
     - "NHAI toll"
     - "IHMCL"
-    - "toll plaza"
+    - "toll plaza FASTag"           # plain "toll plaza" brought crime and crash stories
     - "FASTag parking"
     - "FASTag fuel payment"
     - "toll collection data"
@@ -241,7 +233,7 @@ tier2:
     - "Rajmargyatra"
     - "national highway toll"
     - "electronic toll collection India"
-    - "NETC"
+    - "NETC toll"                   # plain "NETC" brought US Navy (NETC) stories
     - "toll plaza cash payment"
     - "FASTag annual pass sales"
     - "FASTag fraud"
@@ -562,10 +554,9 @@ tier2:
 
 
 # ---------------------------------------------------------------------
-# TIER 3 — Indian finance: banking, credit, markets, economy, tax,
+# INDIAN FINANCE
 # insurance, pensions, fintech, regulation, corporate finance
 # ---------------------------------------------------------------------
-tier3:
 
   banking:
     - "Indian banks"
@@ -795,8 +786,8 @@ tier3:
     - "QR code payments"
     - "mobile wallet"
     - "card payments"
-    - "credit card"
-    - "debit card"
+    - "credit card India"           # plain searches brought US local card-crime stories
+    - "debit card India"
     - "interchange fees"
     - "payment orchestration"
     - "recurring payments"
@@ -951,14 +942,13 @@ tier3:
     - "digital payments report"
 
 # ---------------------------------------------------------------------
-# IMPACT — news that affects NPCI's business without necessarily naming
+# IMPACT: INDIA — news that affects NPCI's business without necessarily naming
 # NPCI: rules, competitors, partner banks and apps, tech and security,
 # demand, legal, tolling policy, expansion abroad, government schemes,
 # Indian financial laws (central and state), court rulings, financial
 # crime and enforcement, and scam types.
 # Saved articles get impact_areas: [...] from these group names.
 # ---------------------------------------------------------------------
-impact:
 
   regulation_and_policy:
     - "digital payments policy India"
@@ -1564,21 +1554,9 @@ impact:
 
 
 # ---------------------------------------------------------------------
-# NPCI MATRIX — every NPCI product/entity combined with every news angle
-# ("UPI fraud", "FASTag new rules", "NBBL partnership", ...). The crawler
-# builds the searches from these two lists and skips any combination that
-# is already a term in another tier. Tier "npci_matrix" in settings.yml.
+# IMPACT: INTERNATIONAL - companies, systems and events outside India
+# that can affect NPCI's business.
 # ---------------------------------------------------------------------
-matrix:
-  subjects: ["UPI", "UPI Lite", "UPI AutoPay", "UPI 123PAY", "UPI Circle", "UPI international", "UPI QR", "UPI credit line", "RuPay", "RuPay credit card", "RuPay debit card", "NCMC", "FASTag", "NETC", "IMPS", "NACH", "e-mandate", "AePS", "Bharat Connect", "BBPS", "BHIM", "e-RUPI", "NFS ATM", "UPI ATM", "cheque clearing", "Aadhaar Pay", "Banking Connect", "eKYC Setu", "NPCI", "NIPL", "NBBL", "NBSL", "NTSL"]
-  angles: ["fraud", "scam", "outage", "new rules", "guidelines", "limit", "charges", "launch", "new feature", "RBI", "court", "data", "record", "decline", "ban", "deadline", "partnership", "security", "complaint", "refund"]
-
-# ---------------------------------------------------------------------
-# IMPACT GLOBAL — companies, payment systems, bodies and events outside
-# India that can affect NPCI's business (competition, partners for NIPL,
-# rules abroad, global shocks). International Google News edition.
-# ---------------------------------------------------------------------
-impact_global:
 
   global_card_networks_and_wallets:
     - "Visa + payments"
@@ -1759,9 +1737,8 @@ impact_global:
     - "Middle East conflict oil India"
 
 # ---------------------------------------------------------------------
-# GLOBAL — worldwide finance (international Google News edition)
+# GLOBAL FINANCE - worldwide markets, institutions, regulation and payments.
 # ---------------------------------------------------------------------
-global:
 
   markets_and_macro:
     - "global markets"
@@ -1961,6 +1938,47 @@ global:
     - "shadow banking"
 
 # ---------------------------------------------------------------------
+# NPCI MATRIX - every NPCI product/entity combined with every news angle.
+# Generated combinations join the shared `all` tier and skip terms already
+# present in another keyword group.
+# ---------------------------------------------------------------------
+matrix:
+  subjects: ["UPI", "UPI Lite", "UPI AutoPay", "UPI 123PAY", "UPI Circle", "UPI international", "UPI QR", "UPI credit line", "RuPay", "RuPay credit card", "RuPay debit card", "NCMC", "FASTag", "NETC", "IMPS", "NACH", "e-mandate", "AePS", "Bharat Connect", "BBPS", "BHIM", "e-RUPI", "NFS ATM", "UPI ATM", "cheque clearing", "Aadhaar Pay", "Banking Connect", "eKYC Setu", "NPCI", "NIPL", "NBBL", "NBSL", "NTSL"]
+  angles: ["fraud", "scam", "outage", "new rules", "guidelines", "limit", "charges", "launch", "new feature", "RBI", "court", "data", "record", "decline", "ban", "deadline", "partnership", "security", "complaint", "refund"]
+
+# Impact category names used to tag matching articles.
+impact_groups:
+  - regulation_and_policy
+  - competition_and_alternatives
+  - partners_banks_and_apps
+  - technology_and_security
+  - demand_drivers
+  - legal_and_governance
+  - fastag_and_tolling_policy
+  - international_expansion
+  - government_programmes
+  - ecosystem_companies_india
+  - laws_and_legislation
+  - courts_and_rulings
+  - state_and_local_rules
+  - financial_crime_and_enforcement
+  - scam_types
+  - market_structure_and_pricing
+  - atm_and_cash_ecosystem
+  - fraud_infrastructure
+  - data_privacy_and_telecom
+  - regulators_and_officials
+  - industry_leaders
+  - member_banks
+  - bank_and_fintech_upi_apps
+  - payment_infrastructure_vendors
+  - global_card_networks_and_wallets
+  - global_payment_companies
+  - foreign_payment_systems_and_partners
+  - global_bodies_and_initiatives
+  - global_events_affecting_india_payments
+
+# ---------------------------------------------------------------------
 # NPCI business lines: words that tie an article to each line. Saved
 # articles list the lines they touch in npci_business_lines: [...].
 # ---------------------------------------------------------------------
@@ -1992,7 +2010,7 @@ entities:
 
 # ---------------------------------------------------------------------
 # Match-only words: count as a keyword hit but are NOT searched on
-# their own (too broad as searches). Matched as tier1-level hits.
+# their own (too broad as searches). Retained for relevance matching; these terms are not searched.
 # ---------------------------------------------------------------------
 match_only:
   - "UPI"
@@ -2036,6 +2054,7 @@ match_only:
   - "payment systems"
   - "credit card"
   - "debit card"
+  - "toll plaza"
   - "UPI ID"
   - "National Payments Corporation"
   - "Reserve Bank of India"
@@ -2118,6 +2137,9 @@ context_required:
   "CTS":    ["cheque", "clearing", "bank"]
   "NFS":    ["ATM", "switch", "NPCI"]
   "Nexus":  ["BIS", "payments", "UPI"]
+  "NETC":   ["FASTag", "toll", "NHAI", "IHMCL", "NPCI", "vehicle", "highway"]   # vs US Navy Education and Training Command
+  "toll plaza": ["FASTag", "toll fee", "toll fees", "toll rate", "toll rates", "toll tax", "toll charges",
+                 "toll collection", "NHAI", "IHMCL", "cashless", "MLFF", "ANPR", "annual pass", "user fee", "NETC"]   # vs crime/accident stories that only happen at a toll plaza
 
 negative_keywords:
   - "box office collection"
@@ -2133,6 +2155,26 @@ negative_keywords:
   - "horoscope"
   - "cricket score"
   - "recipe"
+
+# ---------------------------------------------------------------------
+# Headlines that are never news for this archive. Regular expressions,
+# case-insensitive, checked on the headline before anything is downloaded.
+# Use single quotes so backslashes stay as written.
+# ---------------------------------------------------------------------
+junk_titles:
+  - '^Table \d+\s*:'                  # RBI statistics tables ("Table 178: ...")
+  - '^Notes on Tables$'
+  - 'Remittance Advice'                 # SEBI recovery notices (they also carry PAN numbers)
+  - 'Recovery Certificate'
+  - '\bIPO Allotment Status\b'
+  - '\bIPO\b.*\bGMP\b|\bGMP\b.*\bIPO\b'   # IPO date/price/GMP listings
+  - '\b(recruitment|vacancies|vacancy)\b.*\b(20\d\d|apply|notification|posts?)\b'
+  - '\b(admit card|answer key|exam date|syllabus)\b'
+  - '\bGrade [AB]\b.*\b(salary|pay scale)\b'
+  - '\be-?visa\b|\btourist visa\b|\bvisa[- ]free\b|\bvisa fee'   # travel visas, not the card network
+
+# A headline matching junk_titles is kept anyway if it names one of these.
+junk_titles_unless: ["NPCI", "UPI", "RuPay", "FASTag", "NETC", "BHIM", "IMPS", "NACH", "AePS", "BBPS", "Bharat Connect", "e-RUPI"]
 
 # ---------------------------------------------------------------------
 # Sites never fetched or saved

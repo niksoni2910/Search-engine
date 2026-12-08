@@ -7,8 +7,9 @@ from pathlib import Path
 
 import yaml
 
-# Order = priority when the per-run search budget is tight.
-TIERS = ("tier1", "tier2", "impact", "npci_matrix", "impact_global", "global", "tier3")
+# "hot": the NPCI core groups listed in settings.yml (search.hot_groups).
+# "all": every other keyword plus generated matrix queries.
+TIERS = ("hot", "all")
 
 
 @dataclass
@@ -26,10 +27,7 @@ class Config:
     def matrix_terms(self) -> list[str]:
         """subject x angle combinations, minus any already used in another tier."""
         m = self.keywords.get("matrix") or {}
-        other = set()
-        for tier in TIERS:
-            if tier != "npci_matrix":
-                other |= {t.lower() for t in self.tier_terms(tier)}
+        other = {term.lower() for term in self._group_terms()}
         out = []
         for subject in m.get("subjects") or []:
             for angle in m.get("angles") or []:
@@ -38,22 +36,45 @@ class Config:
                     out.append(term)
         return _unique(out)
 
-    def tier_terms(self, tier: str) -> list[str]:
-        """All search terms of one tier, in file order, with {month}/{year} filled."""
-        if tier == "npci_matrix":
-            if not hasattr(self, "_matrix_cache"):
-                self._matrix_cache = self.matrix_terms()
-            return self._matrix_cache
-        groups = self.keywords.get(tier) or {}
+    def _group_terms(self) -> list[str]:
         terms: list[str] = []
-        for group in groups.values():
-            if isinstance(group, dict):  # e.g. watchlist_companies: {enabled, terms}
+        for group in (self.keywords.get("all") or {}).values():
+            if isinstance(group, dict):
                 if not group.get("enabled", False):
                     continue
                 group = group.get("terms") or []
-            for t in group or []:
-                terms.append(fill_date(str(t)))
+            terms.extend(fill_date(str(term)) for term in group or [])
         return _unique(terms)
+
+    @property
+    def hot_groups(self) -> set[str]:
+        return set((self.settings.get("search") or {}).get("hot_groups") or [])
+
+    def hot_terms(self) -> list[str]:
+        terms: list[str] = []
+        for name, group in (self.keywords.get("all") or {}).items():
+            if name not in self.hot_groups:
+                continue
+            if isinstance(group, dict):
+                if not group.get("enabled", False):
+                    continue
+                group = group.get("terms") or []
+            terms.extend(fill_date(str(term)) for term in group or [])
+        return _unique(terms)
+
+    def tier_terms(self, tier: str) -> list[str]:
+        """Return the full keyword set for a pool, including generated matrix queries."""
+        if tier == "hot":
+            if not hasattr(self, "_hot_terms_cache"):
+                self._hot_terms_cache = self.hot_terms()
+            return self._hot_terms_cache
+        if tier != "all":
+            return []
+        if not hasattr(self, "_all_terms_cache"):
+            hot = {t.lower() for t in self.tier_terms("hot")}
+            self._all_terms_cache = [t for t in _unique(self._group_terms() + self.matrix_terms())
+                                     if t.lower() not in hot]
+        return self._all_terms_cache
 
     def all_terms(self) -> list[str]:
         """Every keyword (all tiers + Hindi), used for relevance matching."""
@@ -74,23 +95,31 @@ class Config:
             for t in self.tier_terms(tier):
                 out.setdefault(t.lower(), tier)
         for t in self.match_only:
-            out.setdefault(t.lower(), "tier1")
+            out.setdefault(t.lower(), "all")
         return out
 
     def term_groups(self) -> dict[str, set[tuple[str, str]]]:
-        """lower(term) -> {(tier, group), ...} for every tier term."""
+        """lower(term) -> {(tier, group), ...} for each keyword group."""
+        if hasattr(self, "_term_groups_cache"):
+            return self._term_groups_cache
         out: dict[str, set[tuple[str, str]]] = {}
-        for t in self.tier_terms("npci_matrix"):
-            out.setdefault(t.lower(), set()).add(("npci_matrix", "matrix"))
-        for tier in TIERS:
-            for group, terms in (self.keywords.get(tier) or {}).items():
-                if isinstance(terms, dict):
-                    if not terms.get("enabled", False):
-                        continue
-                    terms = terms.get("terms") or []
-                for t in terms or []:
-                    out.setdefault(fill_date(str(t)).lower(), set()).add((tier, group))
-        return out
+        for group, terms in (self.keywords.get("all") or {}).items():
+            if isinstance(terms, dict):
+                if not terms.get("enabled", False):
+                    continue
+                terms = terms.get("terms") or []
+            tier = "hot" if group in self.hot_groups else "all"
+            for term in terms or []:
+                out.setdefault(fill_date(str(term)).lower(), set()).add((tier, group))
+        for term in self.matrix_terms():
+            out.setdefault(term.lower(), set()).add(("all", "matrix"))
+        self._term_groups_cache = out
+        return self._term_groups_cache
+
+    def edition_for_term(self, term: str, default: str) -> str:
+        groups = self.term_groups().get(term.lower(), set())
+        international = set((self.settings.get("search") or {}).get("international_groups") or [])
+        return "en-US" if any(group in international for _, group in groups) else default
 
     def tag_map(self, key: str) -> dict[str, list[str]]:
         """A name -> [words] mapping from keywords.yml (business_lines, entities)."""
