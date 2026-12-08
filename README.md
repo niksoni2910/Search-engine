@@ -10,7 +10,7 @@ DEDUPE    skip links already seen; skip near-identical headlines
 FETCH     download the page (polite: robots.txt, per-site delay)
 EXTRACT   pull out the article text with trafilatura
 FILTER    keyword match, context rules, junk words, age
-CONTACTS  phone numbers, emails, UPI IDs, scam websites (private ones masked)
+CONTACTS  phone numbers, emails, UPI IDs, scam websites (full values retained)
 SAVE      wiki_inbox/raw/YYYY/MM/DD/<slug>.md with front matter
 ```
 
@@ -133,7 +133,7 @@ impact_areas: [technology_and_security]
 contacts:
 - {type: phone, value: 1800-120-1740, category: official, context: "Users can call the UPI helpline 1800-120-1740."}
 - {type: phone, value: '9876543210', category: scam_reported, context: "Fraudsters posing as bank staff called from 9876543210."}
-- {type: phone, value: 98XXXXXX33, category: private}
+- {type: phone, value: '98111 22233', category: private}
 found_via: google_news
 query: NPCI
 status: full          # or "partial": headline/summary only (paywall, video, blocked)
@@ -175,7 +175,7 @@ around it:
 |---|---|---|
 | `official` | Helplines (1930, 1800 numbers), grievance and nodal officers, press and investor contacts, regulator addresses | in full, with the sentence it came from |
 | `scam_reported` | Numbers, emails, UPI IDs and websites that the story says were used in a scam | in full, with the sentence |
-| `private` | Anyone else: victims, accused, people quoted | masked (`98XXXXXX10`, `r***@gmail.com`), no sentence |
+| `private` | Anyone else: victims, accused, people quoted | full value, without surrounding sentence |
 
 Websites are kept only when the story is about a scam or an official
 channel. Money amounts, Aadhaar-style and card-style numbers, and the
@@ -186,12 +186,13 @@ Every `wiki_update` run also builds:
 
 - `wiki\contacts\official-contacts.md` and `.csv`
 - `wiki\contacts\scam-identifiers.md` and `.csv`
+- `wiki\contacts\private-contacts.md` and `.csv`
 
 There is one row per identifier, with how many articles mention it,
-first and last seen, the latest sentence and the sources. Articles
-saved before this feature are scanned too. Scam identifiers are what the
-press reported, not verified, so check them before blocking or acting
-on any. Turn contacts off with `contacts.enabled: false` in
+first and last seen, the latest sentence (except private contacts) and the
+sources. Articles saved before this feature are scanned too. Scam
+identifiers are what the press reported, not verified, so check them before
+blocking or acting on any. Turn contacts off with `contacts.enabled: false` in
 `config\settings.yml`.
 
 Company and IPO contact blocks ("Company Contact Details", "Phone: ...")
@@ -228,6 +229,11 @@ After that, every run sends the same keywords to both sources and
 removes duplicates before downloading. If SearXNG is down, the run logs
 a warning and continues with Google News only. Docker Desktop restarts
 SearXNG by itself when it starts.
+
+The current `searxng.tiers` setting covers all crawler search tiers.
+Scheduled runs still follow the normal query rotation and search budget;
+forcing all tiers in one run adds a four-second pause between SearXNG
+queries and can take considerably longer.
 
 | `--check-searxng` says | Fix |
 |---|---|

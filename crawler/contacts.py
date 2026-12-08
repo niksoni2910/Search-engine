@@ -7,8 +7,7 @@ Each item is labelled from the words around it:
   scam_reported  identifiers the story says were used in a scam or fraud
                  -> kept in full
   private        anything else, such as a person named in the story
-                 -> masked (98XXXXXX10, r***@gmail.com); the full value
-                 is never stored
+                 -> kept in full, without surrounding context
 
 Websites are only kept when the text around them is about a scam or an
 official channel; a website on its own is not a contact.
@@ -105,14 +104,6 @@ def _phone_key(s: str) -> str:
     return d.lstrip("0") if not d.startswith("18") else d
 
 
-def mask(kind: str, value: str) -> str:
-    if kind == "phone":
-        d = _digits(value)
-        return d[:2] + "X" * max(len(d) - 4, 1) + d[-2:]
-    local, _, domain = value.partition("@")
-    return f"{local[:1]}***@{domain}"
-
-
 def _context(text: str, start: int, end: int, size: int = WINDOW) -> str:
     """Words around a match, trimmed to the sentence where possible."""
     a, b = max(0, start - size), min(len(text), end + size)
@@ -174,8 +165,8 @@ def extract(text: str, source_domain: str = "") -> list[dict]:
     """Contacts found in the text, in order of first appearance.
 
     Each item: {type, value, category, context?}. `type` is phone, email,
-    upi_id or website. Private items are masked and carry no context, so
-    the person's details are not kept next to their name.
+    upi_id or website. Private items retain their full value but carry no
+    context, so the person's details are not kept next to their name.
     """
     if not text:
         return []
@@ -231,7 +222,7 @@ def extract(text: str, source_domain: str = "") -> list[dict]:
             continue
         seen.add(key)
         if cat == "private":
-            out.append({"type": kind, "value": mask(kind, value), "category": "private"})
+            out.append({"type": kind, "value": value, "category": "private"})
         else:
             out.append({"type": kind, "value": value, "category": cat, "context": ctx[:300]})
     return out

@@ -90,7 +90,7 @@ def main() -> int:
         got = {(c["category"], c["value"]) for c in meta.get("contacts") or []}
         ok &= check("contacts in front matter", got, {("official", "1800-120-1740"),
                                                        ("scam_reported", "9876543210"),
-                                                       ("private", "98XXXXXX33")})
+                                                       ("private", "98111 22233")})
 
         contact_cases = [
             ("helpline", "Report it on the cyber crime helpline 1930.", {("official", "phone", "1930")}),
@@ -98,8 +98,8 @@ def main() -> int:
             ("obfuscated email", "Write to cgm [at] rbi [dot] org [dot] in.", {("official", "email", "cgm@rbi.org.in")}),
             ("scam UPI ID and site", "The fraudsters asked victims to pay refund.sbi@ybl and sent a link to sbi-kyc.xyz.",
              {("scam_reported", "upi_id", "refund.sbi@ybl"), ("scam_reported", "website", "sbi-kyc.xyz")}),
-            ("private masked", "Ravi (ravi.k@gmail.com, 9123456789) spoke to us.",
-             {("private", "email", "r***@gmail.com"), ("private", "phone", "91XXXXXX89")}),
+            ("private unmasked", "Ravi (ravi.k@gmail.com, 9123456789) spoke to us.",
+             {("private", "email", "ravi.k@gmail.com"), ("private", "phone", "9123456789")}),
             ("amounts and IDs ignored", "Rs 24,77,221 crore; 20,345 million; order 202612345678; card 4111 1111 1111 1111.", set()),
             ("publisher address dropped", "Subscribe at newsletter@livemint.com.", set()),
             ("company contact block", "Company Contact Details\nAcme Tapes Ltd\nPhone: 9435107382\n"

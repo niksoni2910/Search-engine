@@ -103,7 +103,7 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
         n_before = len(cands)
         sx_tiers = set(sx.get("tiers") or ["tier1", "tier2", "tier3", "global", "hindi"])
         for q, tier, lang, _when in queries:
-            if q.startswith("site:") or tier not in sx_tiers:
+            if tier not in sx_tiers:
                 continue
             try:
                 got = discover.from_searxng(q, sx, ua, tier, lang)

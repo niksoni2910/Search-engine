@@ -76,6 +76,6 @@ Finish by listing the pages you created or updated.
 
 Articles may carry `contacts:` in the front matter. `official` and
 `scam_reported` items can be quoted on topic pages with their source.
-`private` items are masked on purpose: never try to recover or guess the
-real value, and don't copy private details from the article text into
-the wiki.
+`private` items are stored in full but without surrounding context.
+Include them only when directly relevant to the article, and do not infer
+or guess contact details not present in the source.

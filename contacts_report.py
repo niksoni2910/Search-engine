@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from crawler import contacts  # noqa: E402
 
-LABEL = {"scam_reported": "Scam reported", "official": "Official", "private": "Private (masked)"}
+LABEL = {"scam_reported": "Scam reported", "official": "Official", "private": "Private"}
 ORDER = {"scam_reported": 0, "official": 1, "private": 2}
 
 
@@ -86,7 +86,7 @@ def main() -> int:
     out = [f"# Articles with contacts: {tag}", "",
            f"{len(items)} articles mention contacts: {total} in total "
            f"({by_cat['official']} official, {by_cat['scam_reported']} scam reported, "
-           f"{by_cat['private']} private and masked). Newest first.", "",
+           f"{by_cat['private']} private). Newest first.", "",
            "Scam identifiers are what the press reported, not verified.", "", "## Contents", ""]
     out += [f"{n}. [{i['title']}](#article-{n}) ({len(i['contacts'])})" for n, i in enumerate(items, 1)]
     for n, i in enumerate(items, 1):

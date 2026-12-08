@@ -32,7 +32,7 @@ def main() -> None:
         save_article(base, {"title": "fresh", "source": "Example", "url": "https://ex.com/fresh", "published": now,
                             "status": "partial", "contacts": [
                                 {"type": "phone", "value": "9876543210", "category": "scam_reported", "context": "x"},
-                                {"type": "phone", "value": "98XXXXXX33", "category": "private"}]}, "two")
+                                {"type": "phone", "value": "9876543233", "category": "private"}]}, "two")
 
         assert len(list(base.glob("raw/????/??/??/*.md"))) == 5, "expected year/month/day folders"
 
@@ -49,15 +49,20 @@ def main() -> None:
         page = topics[0].read_text(encoding="utf-8")
         assert page.count("- **") == 4 and "(headline only)" in page
 
-        # Contacts: scam number seen in two articles -> one row; private ones only counted.
+        # Scam numbers are grouped; private contacts are listed separately in full.
         scam = (base / "wiki" / "contacts" / "scam-identifiers.md").read_text(encoding="utf-8")
-        assert scam.count("`9876543210`") == 1 and "| 2 |" in scam and "2 contact details of private" in scam, scam
-        assert "9123456789" not in scam and "98XXXXXX33" not in scam
+        assert scam.count("`9876543210`") == 1 and "| 2 |" in scam, scam
+        private = (base / "wiki" / "contacts" / "private-contacts.md").read_text(encoding="utf-8")
+        assert "`9123456789`" in private and "`9876543233`" in private, private
+        assert "98XXXXXX33" not in private
+        private_rows = (base / "wiki" / "contacts" / "private-contacts.csv").read_text(encoding="utf-8")
+        assert "9123456789,phone,1," in private_rows and "9876543233,phone,1," in private_rows
         official = (base / "wiki" / "contacts" / "official-contacts.md").read_text(encoding="utf-8")
         assert "`1800-120-1740`" in official
         rows = (base / "wiki" / "contacts" / "scam-identifiers.csv").read_text(encoding="utf-8").splitlines()
         assert rows[0].startswith("identifier,") and rows[1].startswith("9876543210,phone,2,")
         assert "contacts/official-contacts.md" in (base / "wiki" / "index.md").read_text(encoding="utf-8")
+        assert "contacts/private-contacts.md" in (base / "wiki" / "index.md").read_text(encoding="utf-8")
         assert (base / "wiki" / "companies" / "npci.md").exists()
 
         # Run again: only the failed article is retried, nothing is duplicated.

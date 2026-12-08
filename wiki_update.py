@@ -167,7 +167,10 @@ CONTACT_PAGES = (("official", "contacts/official-contacts", "Official contacts",
                   "mentioned in the news."),
                  ("scam_reported", "contacts/scam-identifiers", "Scam identifiers",
                   "Phone numbers, emails, UPI IDs and websites that a news story says were "
-                  "used in a scam. Reported by the press, not verified."))
+                  "used in a scam. Reported by the press, not verified."),
+                 ("private", "contacts/private-contacts", "Private contacts",
+                  "Contact details categorized as private from article text. Values are listed "
+                  "without surrounding context."))
 
 
 def gather_contacts(base: Path, rels: list[str]) -> tuple[list[dict], int]:
@@ -185,7 +188,6 @@ def gather_contacts(base: Path, rels: list[str]) -> tuple[list[dict], int]:
         for c in items or []:
             if c.get("category") == "private":
                 private += 1
-                continue
             rows.append({**c, "raw": rel, "url": str(meta.get("url") or ""),
                          "source": clean(str(meta.get("source") or "unknown")),
                          "title": clean(str(meta.get("title") or Path(rel).stem)),
@@ -206,7 +208,7 @@ def group_contacts(rows: list[dict], category: str) -> list[dict]:
     return sorted(groups.values(), key=lambda g: (g["last"], len(g["seen"])), reverse=True)
 
 
-def contact_files(rows: list[dict], private: int) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
+def contact_files(rows: list[dict]) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
     pages, csvs = {}, {}
     for category, path, title, intro in CONTACT_PAGES:
         groups = group_contacts(rows, category)
@@ -217,9 +219,6 @@ def contact_files(rows: list[dict], private: int) -> tuple[dict[str, tuple[str, 
             srcs = "; ".join(links(c, "../") for c in g["seen"][:3])
             table.append(f"| `{clean(g['value'])}` | {g['type']} | {len(g['seen'])} | {g['first']} | "
                          f"{g['last']} | {clean(g['context'])} | {srcs} |")
-        if category == "scam_reported" and private:
-            table += ["", f"_{private} contact details of private individuals were found and masked; "
-                          "they are not listed._"]
         pages[f"{path}.md"] = (title, "\n".join(table))
         buf = io.StringIO()
         w = csv.writer(buf, lineterminator="\n")  # Windows adds \r itself when saving
@@ -273,7 +272,7 @@ def build_pages(entries: list[dict], contact_pages: dict | None = None) -> dict[
 
 
 def write_wiki(wiki: Path, entries: list[dict], contacts: tuple[list[dict], int] = ([], 0)) -> int:
-    contact_pages, csvs = contact_files(*contacts)
+    contact_pages, csvs = contact_files(contacts[0])
     pages = build_pages(entries, contact_pages)
     for rel in pages:
         path = wiki / rel
@@ -363,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
             f.write(f"- {dt.datetime.now():%Y-%m-%d %H:%M} {model}: "
                     f"{saved} added, {failed} failed, {pages} pages\n")
     print(f"{saved} added, {failed} failed, {len(new) - saved} remain; "
-          f"{len(contacts[0])} contacts listed, {contacts[1]} private ones masked")
+          f"{len(contacts[0])} contacts listed, {contacts[1]} private")
     return 1 if failed else 0
 
 
