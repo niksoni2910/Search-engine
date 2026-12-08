@@ -10,6 +10,7 @@ DEDUPE    skip links already seen; skip near-identical headlines
 FETCH     download the page (polite: robots.txt, per-site delay)
 EXTRACT   pull out the article text with trafilatura
 FILTER    keyword match, context rules, junk words, age
+CONTACTS  phone numbers, emails, UPI IDs, scam websites (private ones masked)
 SAVE      wiki_inbox/raw/YYYY/MM/DD/<slug>.md with front matter
 ```
 
@@ -104,11 +105,11 @@ hour takes about 10-20 minutes; a busy hour up to about 30.
 | `config\keywords.yml` | Search terms, context rules, junk words, trusted sites. Edit freely. |
 | `config\settings.yml` | Schedule per tier, feeds, SearXNG, fetch and filter settings, output folder |
 | `crawl.py` | Entry point |
-| `crawler\` | Code: `discover`, `store` (dedupe database), `fetch`, `relevance`, `save`, `pipeline` |
+| `crawler\` | Code: `discover`, `store` (dedupe database), `fetch`, `relevance`, `contacts`, `save`, `pipeline` |
 | `prompts\daily_wiki_update.md` | Prompt for the Claude version, `wiki_update_claude.py` |
 | `wiki_update.py`, `prompts\local_article.md` | Builds the wiki with a local Ollama model (section 6) |
 | `searxng\` | Docker setup for SearXNG; `start_searxng.bat`, `update_searxng.bat`, `stop_searxng.bat`. `settings.example.yml` is the template; the real `settings.yml` (secret key) stays out of git |
-| `tests\test_offline.py`, `run_tests.bat` | Offline self-test with fake pages: run it after editing keywords or settings |
+| `tests\`, `run_tests.bat` | Offline self-tests with fake pages and a fake model: run after editing keywords, settings or code |
 | `push_to_github.bat` | Uploads the project to your GitHub repository (section 10) |
 | `data\crawler.db` | SQLite memory of every link handled. Delete it to start fresh. |
 
@@ -129,6 +130,10 @@ npci_mentioned: true
 npci_entities: [NPCI]
 npci_business_lines: [UPI]
 impact_areas: [technology_and_security]
+contacts:
+- {type: phone, value: 1800-120-1740, category: official, context: "Users can call the UPI helpline 1800-120-1740."}
+- {type: phone, value: '9876543210', category: scam_reported, context: "Fraudsters posing as bank staff called from 9876543210."}
+- {type: phone, value: 98XXXXXX33, category: private}
 found_via: google_news
 query: NPCI
 status: full          # or "partial": headline/summary only (paywall, video, blocked)
@@ -146,7 +151,7 @@ words: 640
 2. In `config\settings.yml`, set `output_dir` to a folder inside llmwiki's
    workspace, e.g. `C:/Users/AI/llmwiki/workspace/news`.
 3. Install [Ollama](https://ollama.com), then once:
-   `ollama pull qwen3.5:9b`
+   `ollama pull qwen3.6:35b` on the Windows PC (`ollama pull qwen3.5:9b` on the Mac)
 4. After a crawl, run `run_wiki_update.bat` on Windows, or
    `python3 wiki_update.py` on a Mac. A local model reads each new article,
    one at a time, and the script builds the pages in `<output_dir>\wiki\`.
@@ -159,6 +164,48 @@ words: 640
    - A failed article is retried on the next run.
    - Pages are rebuilt from `<output_dir>\.wiki_entries.json` every run,
      so don't edit them by hand.
+
+### Contacts (phone numbers, emails, UPI IDs, websites)
+
+The crawler looks for contact details in every article and saves them
+in the front matter as `contacts:`. Each one gets a label from the words
+around it:
+
+| Label | What | Stored as |
+|---|---|---|
+| `official` | Helplines (1930, 1800 numbers), grievance and nodal officers, press and investor contacts, regulator addresses | in full, with the sentence it came from |
+| `scam_reported` | Numbers, emails, UPI IDs and websites that the story says were used in a scam | in full, with the sentence |
+| `private` | Anyone else: victims, accused, people quoted | masked (`98XXXXXX10`, `r***@gmail.com`), no sentence |
+
+Websites are kept only when the story is about a scam or an official
+channel. Money amounts, Aadhaar-style and card-style numbers, and the
+news site's own addresses are ignored. Obfuscated addresses such as
+`cgm [at] rbi [dot] org [dot] in` are read correctly.
+
+Every `wiki_update` run also builds:
+
+- `wiki\contacts\official-contacts.md` and `.csv`
+- `wiki\contacts\scam-identifiers.md` and `.csv`
+
+There is one row per identifier, with how many articles mention it,
+first and last seen, the latest sentence and the sources. Articles
+saved before this feature are scanned too. Scam identifiers are what the
+press reported, not verified, so check them before blocking or acting
+on any. Turn contacts off with `contacts.enabled: false` in
+`config\settings.yml`.
+
+Company and IPO contact blocks ("Company Contact Details", "Phone: ...")
+count as official. Example IDs in how-to articles (`username@oksbi`) and
+links to other news stories are ignored.
+
+```
+.\run_contacts_report.bat              report of today's articles that have contacts
+.\run_contacts_report.bat 2026-12-08   one day   (--all for everything)
+.\run_crawler.bat --refresh-contacts   re-check saved articles after a rule change
+```
+
+The report is `<output_dir>\articles_with_contacts_<day>.md`: a contents
+list, then each article with a contacts table and its full text.
 
 `wiki_update_claude.py` is the earlier version that uses the `claude` CLI.
 Use one or the other on a given wiki folder.

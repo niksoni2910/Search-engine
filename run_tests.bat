@@ -1,4 +1,5 @@
 @echo off
 cd /d "%~dp0"
 if not exist .venv\Scripts\python.exe (echo Run setup.bat first.& exit /b 1)
-.venv\Scripts\python.exe tests\test_offline.py
+.venv\Scripts\python.exe tests\test_offline.py || exit /b 1
+.venv\Scripts\python.exe tests\test_wiki_offline.py

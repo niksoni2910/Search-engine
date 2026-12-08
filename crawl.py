@@ -88,6 +88,8 @@ def main() -> int:
     ap.add_argument("--check-searxng", action="store_true", help="test the connection to SearXNG")
     ap.add_argument("--refetch-partial", action="store_true",
                     help="retry articles saved as headline-only because the Google link wasn't decoded")
+    ap.add_argument("--refresh-contacts", action="store_true",
+                    help="update the contacts: field of every saved article with the current rules")
     ap.add_argument("--stats", action="store_true", help="show counts from the database")
     ap.add_argument("--config", help="folder holding settings.yml and keywords.yml")
     ap.add_argument("-v", "--verbose", action="store_true", help="more detail in the log")
@@ -100,6 +102,9 @@ def main() -> int:
         return check_feeds(cfg)
     if args.check_searxng:
         return check_searxng(cfg)
+    if args.refresh_contacts:
+        pipeline.refresh_contacts(cfg)
+        return 0
     if args.refetch_partial:
         pipeline.refetch_partial(cfg)
         return 0

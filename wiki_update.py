@@ -13,7 +13,9 @@ repeated run never duplicates an entry. Don't edit wiki pages by hand.
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
+import io
 import json
 import os
 import platform
@@ -27,6 +29,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from crawler import config as config_mod  # noqa: E402
+from crawler import contacts as contacts_mod  # noqa: E402
 
 PROMPT_FILE = ROOT / "prompts" / "local_article.md"
 MARKER = "<!-- built by wiki_update.py: edits will be overwritten -->"
@@ -158,9 +161,79 @@ def bullet(e: dict, up: str = "", with_topic: bool = False) -> str:
             f"({links(e, up)})")
 
 
-def build_pages(entries: list[dict]) -> dict[str, str]:
+# ---------- contacts ----------
+CONTACT_PAGES = (("official", "contacts/official-contacts", "Official contacts",
+                  "Helplines, grievance and nodal officers, press and investor contacts "
+                  "mentioned in the news."),
+                 ("scam_reported", "contacts/scam-identifiers", "Scam identifiers",
+                  "Phone numbers, emails, UPI IDs and websites that a news story says were "
+                  "used in a scam. Reported by the press, not verified."))
+
+
+def gather_contacts(base: Path, rels: list[str]) -> tuple[list[dict], int]:
+    """Contacts from every article: the crawler's `contacts:` front matter, or
+    found in the text for articles saved before contacts were added."""
+    rows, private = [], 0
+    for rel in rels:
+        try:
+            meta, body = read_article(base / rel)
+        except (ValueError, OSError, yaml.YAMLError):
+            continue
+        items = meta.get("contacts")
+        if items is None:
+            items = contacts_mod.extract(body, str(meta.get("source_domain") or ""))
+        for c in items or []:
+            if c.get("category") == "private":
+                private += 1
+                continue
+            rows.append({**c, "raw": rel, "url": str(meta.get("url") or ""),
+                         "source": clean(str(meta.get("source") or "unknown")),
+                         "title": clean(str(meta.get("title") or Path(rel).stem)),
+                         "date": str(meta.get("published") or "-".join(Path(rel).parts[1:-1]))[:10]})
+    return rows, private
+
+
+def group_contacts(rows: list[dict], category: str) -> list[dict]:
+    """One record per identifier, newest sighting first."""
+    groups: dict[str, dict] = {}
+    for c in sorted((c for c in rows if c["category"] == category),
+                    key=lambda c: (c["date"], c["raw"]), reverse=True):
+        key = f"{c['type']}:{c['value'].lower()}"
+        g = groups.setdefault(key, {"value": c["value"], "type": c["type"], "context": c.get("context", ""),
+                                    "first": c["date"], "last": c["date"], "seen": []})
+        g["first"] = min(g["first"], c["date"])
+        g["seen"].append(c)
+    return sorted(groups.values(), key=lambda g: (g["last"], len(g["seen"])), reverse=True)
+
+
+def contact_files(rows: list[dict], private: int) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
+    pages, csvs = {}, {}
+    for category, path, title, intro in CONTACT_PAGES:
+        groups = group_contacts(rows, category)
+        table = [intro, "", f"{len(groups)} identifiers. Spreadsheet: [{Path(path).name}.csv](<{Path(path).name}.csv>)", "",
+                 "| Identifier | Type | Articles | First seen | Last seen | Latest context | Sources |",
+                 "|---|---|---|---|---|---|---|"]
+        for g in groups:
+            srcs = "; ".join(links(c, "../") for c in g["seen"][:3])
+            table.append(f"| `{clean(g['value'])}` | {g['type']} | {len(g['seen'])} | {g['first']} | "
+                         f"{g['last']} | {clean(g['context'])} | {srcs} |")
+        if category == "scam_reported" and private:
+            table += ["", f"_{private} contact details of private individuals were found and masked; "
+                          "they are not listed._"]
+        pages[f"{path}.md"] = (title, "\n".join(table))
+        buf = io.StringIO()
+        w = csv.writer(buf, lineterminator="\n")  # Windows adds \r itself when saving
+        w.writerow(["identifier", "type", "articles", "first_seen", "last_seen", "latest_context", "article_urls"])
+        for g in groups:
+            w.writerow([g["value"], g["type"], len(g["seen"]), g["first"], g["last"], g["context"],
+                        " ".join(dict.fromkeys(c["url"] for c in g["seen"] if c["url"]))])
+        csvs[f"{path}.csv"] = buf.getvalue()
+    return pages, csvs
+
+
+def build_pages(entries: list[dict], contact_pages: dict | None = None) -> dict[str, str]:
     newest = sorted(entries, key=lambda e: (e["date"], e["raw"]), reverse=True)
-    pages: dict[str, tuple[str, str]] = {}
+    pages: dict[str, tuple[str, str]] = dict(contact_pages or {})
 
     topics: dict[str, list[dict]] = {}
     for e in newest:
@@ -199,13 +272,16 @@ def build_pages(entries: list[dict]) -> dict[str, str]:
             for path, (title, body) in pages.items()}
 
 
-def write_wiki(wiki: Path, entries: list[dict]) -> int:
-    pages = build_pages(entries)
+def write_wiki(wiki: Path, entries: list[dict], contacts: tuple[list[dict], int] = ([], 0)) -> int:
+    contact_pages, csvs = contact_files(*contacts)
+    pages = build_pages(entries, contact_pages)
     for rel in pages:
         path = wiki / rel
         if path.exists() and not path.read_text(encoding="utf-8").startswith(MARKER):
             raise RuntimeError(f"{path} was not built by this script; move it away first")
     for rel, text in pages.items():
+        write_atomic(wiki / rel, text)
+    for rel, text in csvs.items():
         write_atomic(wiki / rel, text)
     return len(pages)
 
@@ -230,10 +306,18 @@ def main(argv: list[str] | None = None) -> int:
     base = args.output_dir or cfg.path("output_dir")
     entries_file = base / ".wiki_entries.json"
     entries = json.loads(entries_file.read_text(encoding="utf-8")) if entries_file.exists() else {}
+    # An article re-fetched with --refetch-partial is saved under a new name;
+    # forget the entry of the file it replaced.
+    gone = [rel for rel in entries if not (base / rel).exists()]
+    for rel in gone:
+        del entries[rel]
+    if gone and not args.dry_run:
+        print(f"{len(gone)} wiki entries dropped (their article file was replaced or removed)")
+        write_atomic(entries_file, json.dumps(entries, ensure_ascii=False, indent=1))
     old_state = base / ".wiki_state.json"      # articles already handled by the Claude version
     done = set(json.loads(old_state.read_text())) if old_state.exists() else set()
 
-    found = (p.relative_to(base).as_posix() for p in (base / "raw").rglob("*.md"))
+    found = sorted(p.relative_to(base).as_posix() for p in (base / "raw").rglob("*.md"))
     new = sorted(r for r in found if r not in entries and r not in {d.replace("\\", "/") for d in done})
     print(f"{len(new)} new articles")
     batch = new[:max_files]
@@ -272,12 +356,14 @@ def main(argv: list[str] | None = None) -> int:
         saved += 1
         print(f"[{i}/{len(batch)}] {rel} -> {entries[rel]['topic']}", flush=True)
 
-    if entries:
-        pages = write_wiki(base / "wiki", list(entries.values()))
+    contacts = gather_contacts(base, found)
+    if entries or contacts[0]:
+        pages = write_wiki(base / "wiki", list(entries.values()), contacts)
         with open(base / "wiki" / "log.md", "a", encoding="utf-8") as f:
             f.write(f"- {dt.datetime.now():%Y-%m-%d %H:%M} {model}: "
                     f"{saved} added, {failed} failed, {pages} pages\n")
-    print(f"{saved} added, {failed} failed, {len(new) - saved} remain")
+    print(f"{saved} added, {failed} failed, {len(new) - saved} remain; "
+          f"{len(contacts[0])} contacts listed, {contacts[1]} private ones masked")
     return 1 if failed else 0
 
 

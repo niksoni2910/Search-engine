@@ -169,6 +169,18 @@ filter:
   similarity_window_days: 3
 
 # ---------------------------------------------------------------------
+# Contacts found in articles (phone numbers, emails, UPI IDs, websites).
+# Saved as `contacts:` in each article's front matter, labelled:
+#   official       helplines, grievance/nodal officers, press contacts
+#   scam_reported  identifiers a story says were used in a scam
+#   private        anyone else (victims, accused, people quoted): masked,
+#                  e.g. 98XXXXXX10, so no one's real number is stored
+# wiki_update.py lists the first two in wiki/contacts/ (pages and CSV).
+# ---------------------------------------------------------------------
+contacts:
+  enabled: true
+
+# ---------------------------------------------------------------------
 # Local model for wiki_update.py (Ollama)
 # profile: auto picks mac_16gb on a Mac and rtx_5080 otherwise.
 # Override for one run:  python wiki_update.py --profile rtx_5080
@@ -188,9 +200,9 @@ wiki:
       num_ctx: 8192
       max_chars: 12000
       max_files: 40
-    rtx_5080:   # 32 GB RAM, RTX 5080 16 GB
-      model: "gpt-oss:20b"      # fallback if replies fail: "qwen3.5:9b"
-      think: "low"              # gpt-oss takes low/medium/high, not off
+    rtx_5080:   # Windows PC, 32 GB GPU
+      model: "qwen3.6:35b"      # Qwen3.6-35B-A3B, 23 GB; earlier: "gpt-oss:20b" (think: "low")
+      think: false              # true = reasons before answering: better judgement, slower
       url: "http://localhost:11434"
       num_ctx: 65536
       max_chars: 60000

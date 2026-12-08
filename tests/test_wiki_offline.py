@@ -24,8 +24,17 @@ def main() -> None:
         for name, status in (("one", "full"), ("two", "partial"), ("bad", "full")):
             save_article(base, {"title": name, "source": "Example", "url": f"https://ex.com/{name}",
                                 "published": now, "status": status, "npci_entities": ["NPCI"]}, name)
+        # An older article without a `contacts:` field: found in the text instead.
+        save_article(base, {"title": "legacy", "source": "Example", "url": "https://ex.com/legacy",
+                            "published": now, "status": "full"},
+                     "Fraudsters called from 9876543210. Helpline 1800-120-1740. Ravi (9123456789) spoke.")
+        # A newer one with the crawler's field.
+        save_article(base, {"title": "fresh", "source": "Example", "url": "https://ex.com/fresh", "published": now,
+                            "status": "partial", "contacts": [
+                                {"type": "phone", "value": "9876543210", "category": "scam_reported", "context": "x"},
+                                {"type": "phone", "value": "98XXXXXX33", "category": "private"}]}, "two")
 
-        assert len(list(base.glob("raw/????/??/??/*.md"))) == 3, "expected year/month/day folders"
+        assert len(list(base.glob("raw/????/??/??/*.md"))) == 5, "expected year/month/day folders"
 
         def fake(url, model, num_ctx, system, user, think):
             if "# bad" in user:
@@ -38,7 +47,17 @@ def main() -> None:
         topics = list((base / "wiki" / "topics").glob("*.md"))
         assert [p.name for p in topics] == ["upi-fraud.md"], topics
         page = topics[0].read_text(encoding="utf-8")
-        assert page.count("- **") == 2 and "(headline only)" in page
+        assert page.count("- **") == 4 and "(headline only)" in page
+
+        # Contacts: scam number seen in two articles -> one row; private ones only counted.
+        scam = (base / "wiki" / "contacts" / "scam-identifiers.md").read_text(encoding="utf-8")
+        assert scam.count("`9876543210`") == 1 and "| 2 |" in scam and "2 contact details of private" in scam, scam
+        assert "9123456789" not in scam and "98XXXXXX33" not in scam
+        official = (base / "wiki" / "contacts" / "official-contacts.md").read_text(encoding="utf-8")
+        assert "`1800-120-1740`" in official
+        rows = (base / "wiki" / "contacts" / "scam-identifiers.csv").read_text(encoding="utf-8").splitlines()
+        assert rows[0].startswith("identifier,") and rows[1].startswith("9876543210,phone,2,")
+        assert "contacts/official-contacts.md" in (base / "wiki" / "index.md").read_text(encoding="utf-8")
         assert (base / "wiki" / "companies" / "npci.md").exists()
 
         # Run again: only the failed article is retried, nothing is duplicated.
@@ -46,7 +65,13 @@ def main() -> None:
         wiki_update.ask_model = lambda *a: seen.append(a[4]) or GOOD
         assert wiki_update.main(args) == 0
         assert len(seen) == 1 and "# bad" in seen[0]
-        assert topics[0].read_text(encoding="utf-8").count("- **") == 3
+        assert topics[0].read_text(encoding="utf-8").count("- **") == 5
+
+        # A re-fetched article replaces its old file: the old entry disappears.
+        old = next(base.glob("raw/????/??/??/fresh-*.md"))
+        old.unlink()
+        assert wiki_update.main(args) == 0
+        assert topics[0].read_text(encoding="utf-8").count("- **") == 4
 
         # A hand-written page is never overwritten.
         (base / "wiki" / "index.md").write_text("mine", encoding="utf-8")

@@ -7,7 +7,7 @@ import time
 from collections import Counter
 from urllib.parse import urlsplit
 
-from . import discover
+from . import contacts, discover
 from .config import TIERS, Config
 from .fetch import Fetcher
 from .relevance import Relevance
@@ -74,7 +74,12 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
     gn = s.get("google_news", {})
     if use("google", gn.get("enabled", True)):
         n_before = len(cands)
-        for q, tier, lang, when in queries:
+        started = time.time()
+        for i, (q, tier, lang, when) in enumerate(queries, 1):
+            if i % 25 == 0:  # long runs are silent otherwise
+                left = (time.time() - started) / i * (len(queries) - i)
+                log.info("google news: %d/%d searches, %d links so far, about %d min left",
+                         i, len(queries), len(cands) - n_before, round(left / 60))
             try:
                 got = discover.from_google_news(q, ua, when, lang, tier)
                 cands += got
@@ -303,6 +308,7 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts):
     if host.endswith("news.google.com") and c.source_host:
         host = c.source_host  # undecoded Google link: report the real publisher
     published = c.published.isoformat() if c.published else (page.get("date") or None)
+    found = contacts.extract(body_for_match, host) if cfg.settings.get("contacts", {}).get("enabled", True) else []
     meta = {
         "title": title,
         "source": c.source_name or page.get("sitename") or host,
@@ -319,6 +325,7 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts):
         "npci_business_lines": rel.business_lines(body_for_match),
         "impact_areas": rel.impact_areas(body_for_match),
         "tier": rel.best_tier(matched) or c.tier,
+        "contacts": found or None,
         "found_via": c.found_via,
         "query": c.query,
         "status": status,
@@ -402,4 +409,32 @@ def refetch_partial(cfg: Config, only_undecoded: bool = True) -> Counter:
             counts["unchanged"] += 1
     store.db.commit()
     log.info("re-fetch finished: %s", dict(counts))
+    return counts
+
+
+def refresh_contacts(cfg: Config) -> Counter:
+    """Re-read every saved article and update its `contacts:` field with the
+    current rules. Only that field changes; the article text is untouched."""
+    import yaml
+    counts: Counter = Counter()
+    raw = cfg.path("output_dir") / "raw"
+    for path in sorted(raw.rglob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        parts = text.split("---\n", 2) if text.startswith("---\n") else None
+        if not parts or len(parts) < 3:
+            counts["skipped"] += 1
+            continue
+        meta = yaml.safe_load(parts[1]) or {}
+        found = contacts.extract(parts[2], str(meta.get("source_domain") or ""))
+        if (meta.get("contacts") or []) == found:
+            counts["unchanged"] += 1
+            continue
+        if found:
+            meta["contacts"] = found
+        else:
+            meta.pop("contacts", None)
+        front = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, width=1000).strip()
+        path.write_text(f"---\n{front}\n---\n{parts[2]}", encoding="utf-8")
+        counts["updated"] += 1
+    log.info("contacts refreshed: %s", dict(counts))
     return counts

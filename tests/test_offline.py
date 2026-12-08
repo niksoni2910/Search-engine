@@ -15,7 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from crawler import config, pipeline  # noqa: E402
+import yaml  # noqa: E402
+
+from crawler import config, contacts, pipeline  # noqa: E402
 from crawler.discover import Candidate  # noqa: E402
 from crawler.fetch import Fetcher  # noqa: E402
 from crawler.relevance import Relevance  # noqa: E402
@@ -25,7 +27,10 @@ FILLER = " The report gave more details about the change and its effect on users
 NOW = dt.datetime.now(dt.timezone.utc)
 
 PAGES = {
-    "https://ex.com/upi-fraud": "NPCI issued new rules on UPI fraud after a spike in complaints." + FILLER,
+    "https://ex.com/upi-fraud": ("NPCI issued new rules on UPI fraud after a spike in complaints. "
+                                 "Users can call the UPI helpline 1800-120-1740. Police said fraudsters "
+                                 "posing as bank staff called from 9876543210. The victim, Asha (98111 22233), "
+                                 "lost Rs 40,000.") + FILLER,
     "https://ex.com/fastag": "NHAI said FASTag annual pass sales crossed a record this month." + FILLER,
     "https://ex.com/short": "SBI customers faced a UPI payments outage on Monday.",
     "https://ex.com/cricket": "India won the match. Playing XI announced." + FILLER,
@@ -79,6 +84,36 @@ def main() -> int:
         counts = run_pipeline(cfg)
         ok &= check("pipeline", counts, {"filtered": 3, "old": 1, "saved_full": 2, "saved_partial": 1,
                                          "duplicate": 1, "blocked": 1})
+
+        saved = [p for p in (tmp / "out").rglob("*.md") if "npci-issues" in p.name]
+        meta = yaml.safe_load(saved[0].read_text(encoding="utf-8").split("---")[1]) if saved else {}
+        got = {(c["category"], c["value"]) for c in meta.get("contacts") or []}
+        ok &= check("contacts in front matter", got, {("official", "1800-120-1740"),
+                                                       ("scam_reported", "9876543210"),
+                                                       ("private", "98XXXXXX33")})
+
+        contact_cases = [
+            ("helpline", "Report it on the cyber crime helpline 1930.", {("official", "phone", "1930")}),
+            ("press email", "For media queries write to media@npci.org.in.", {("official", "email", "media@npci.org.in")}),
+            ("obfuscated email", "Write to cgm [at] rbi [dot] org [dot] in.", {("official", "email", "cgm@rbi.org.in")}),
+            ("scam UPI ID and site", "The fraudsters asked victims to pay refund.sbi@ybl and sent a link to sbi-kyc.xyz.",
+             {("scam_reported", "upi_id", "refund.sbi@ybl"), ("scam_reported", "website", "sbi-kyc.xyz")}),
+            ("private masked", "Ravi (ravi.k@gmail.com, 9123456789) spoke to us.",
+             {("private", "email", "r***@gmail.com"), ("private", "phone", "91XXXXXX89")}),
+            ("amounts and IDs ignored", "Rs 24,77,221 crore; 20,345 million; order 202612345678; card 4111 1111 1111 1111.", set()),
+            ("publisher address dropped", "Subscribe at newsletter@livemint.com.", set()),
+            ("company contact block", "Company Contact Details\nAcme Tapes Ltd\nPhone: 9435107382\n"
+             "Email: compliances@acmetapes.com\n",
+             {("official", "phone", "9435107382"), ("official", "email", "compliances@acmetapes.com")}),
+            ("regulator site in a fraud story", "Fraud reimbursement rules are set by the regulator (https://www.psr.org).", set()),
+            ("example IDs ignored", "Your UPI ID looks like username@oksbi or yourname@ybl, e.g. mobilenumber@upi.", set()),
+            ("citation links ignored", "Cyber fraud rose (https://www.business-standard.com/industry/banking/"
+             "rbi-cyber-fraud-report-2026-12345.html) and fraudsters used fake sites like sbi-rewards.top/claim.",
+             {("scam_reported", "website", "sbi-rewards.top/claim")}),
+        ]
+        for name, text, want in contact_cases:
+            got = {(c["category"], c["type"], c["value"]) for c in contacts.extract(text, "www.livemint.com")}
+            ok &= check(f"contacts: {name}", got, want)
 
         rel = Relevance(cfg)
         def kept(text):

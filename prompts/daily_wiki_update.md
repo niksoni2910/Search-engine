@@ -71,3 +71,11 @@ Process every raw article added since your last run:
 8. **Never edit or delete files in `raw/`.** They are the evidence.
 
 Finish by listing the pages you created or updated.
+
+## Contacts
+
+Articles may carry `contacts:` in the front matter. `official` and
+`scam_reported` items can be quoted on topic pages with their source.
+`private` items are masked on purpose: never try to recover or guess the
+real value, and don't copy private details from the article text into
+the wiki.

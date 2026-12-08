@@ -1,6 +1,6 @@
 """Feed newly crawled articles to Claude, which updates the LLM wiki.
 
-Run after crawl.py:   python wiki_update.py [--dry-run] [--max-files 40]
+Run after crawl.py:   python wiki_update_claude.py [--dry-run] [--max-files 40]
 
 Layout under output_dir:  raw/YYYY/MM/DD/*.md  (evidence, never edited)
                           wiki/            (pages Claude writes and maintains)
