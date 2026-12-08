@@ -10,7 +10,7 @@ DEDUPE    skip links already seen; skip near-identical headlines
 FETCH     download the page (polite: robots.txt, per-site delay)
 EXTRACT   pull out the article text with trafilatura
 FILTER    keyword match, context rules, junk words, age
-SAVE      wiki_inbox/raw/<date>/<slug>.md with front matter
+SAVE      wiki_inbox/raw/YYYY/MM/DD/<slug>.md with front matter
 ```
 
 ## 1. Setup (once)
@@ -41,7 +41,7 @@ The first real run makes about 200 searches (the rest follow over the next hours
 fetches up to 150 articles, so allow 25-35 minutes. Later hourly runs are
 shorter. Links beyond the 150-article cap are picked up on the next runs.
 
-Articles appear in `wiki_inbox\raw\<YYYY-MM-DD>\`. The log is
+Articles appear in `wiki_inbox\raw\<YYYY>\<MM>\<DD>\`. The log is
 `logs\crawler.log`.
 
 ## 3. Run it every hour
@@ -105,7 +105,8 @@ hour takes about 10-20 minutes; a busy hour up to about 30.
 | `config\settings.yml` | Schedule per tier, feeds, SearXNG, fetch and filter settings, output folder |
 | `crawl.py` | Entry point |
 | `crawler\` | Code: `discover`, `store` (dedupe database), `fetch`, `relevance`, `save`, `pipeline` |
-| `prompts\daily_wiki_update.md` | Prompt for the daily llmwiki update by Claude |
+| `prompts\daily_wiki_update.md` | Prompt for the Claude version, `wiki_update_claude.py` |
+| `wiki_update.py`, `prompts\local_article.md` | Builds the wiki with a local Ollama model (section 6) |
 | `searxng\` | Docker setup for SearXNG; `start_searxng.bat`, `update_searxng.bat`, `stop_searxng.bat`. `settings.example.yml` is the template; the real `settings.yml` (secret key) stays out of git |
 | `tests\test_offline.py`, `run_tests.bat` | Offline self-test with fake pages: run it after editing keywords or settings |
 | `push_to_github.bat` | Uploads the project to your GitHub repository (section 10) |
@@ -144,8 +145,23 @@ words: 640
 1. Set up llmwiki (local mode).
 2. In `config\settings.yml`, set `output_dir` to a folder inside llmwiki's
    workspace, e.g. `C:/Users/AI/llmwiki/workspace/news`.
-3. Create a daily Claude scheduled task using
-   `prompts\daily_wiki_update.md` as its prompt.
+3. Install [Ollama](https://ollama.com), then once:
+   `ollama pull qwen3.5:9b`
+4. After a crawl, run `run_wiki_update.bat` on Windows, or
+   `python3 wiki_update.py` on a Mac. A local model reads each new article,
+   one at a time, and the script builds the pages in `<output_dir>\wiki\`.
+   Nothing in `raw\` is changed, and no article text leaves the computer.
+   - `--dry-run` lists what's new; `--max-files N` caps a run.
+   - Hardware profiles are in the `wiki:` block of `config\settings.yml`:
+     `mac_16gb` and `rtx_5080`. `auto` picks by operating system;
+     `--profile NAME` chooses one for a run.
+   - `--model NAME` picks another Ollama model.
+   - A failed article is retried on the next run.
+   - Pages are rebuilt from `<output_dir>\.wiki_entries.json` every run,
+     so don't edit them by hand.
+
+`wiki_update_claude.py` is the earlier version that uses the `claude` CLI.
+Use one or the other on a given wiki folder.
 
 ## 7. Adding SearXNG (optional second search source)
 

@@ -5,7 +5,7 @@
 
 # Where articles are saved. Point this at your llmwiki workspace folder
 # when you set it up, e.g. "C:/Users/AI/llmwiki/workspace/news".
-# Articles land in <output_dir>/raw/<YYYY-MM-DD>/<slug>.md
+# Articles land in <output_dir>/raw/<YYYY>/<MM>/<DD>/<slug>.md
 output_dir: "./wiki_inbox"
 data_dir: "./data"          # SQLite database of seen articles
 log_dir: "./logs"
@@ -167,3 +167,31 @@ filter:
   min_words: 150            # fewer words -> saved as status "partial"
   title_similarity: 0.85    # titles this similar count as the same story
   similarity_window_days: 3
+
+# ---------------------------------------------------------------------
+# Local model for wiki_update.py (Ollama)
+# profile: auto picks mac_16gb on a Mac and rtx_5080 otherwise.
+# Override for one run:  python wiki_update.py --profile rtx_5080
+#   model      Ollama model name (download once: ollama pull <name>)
+#   url        where Ollama is running
+#   num_ctx    context window in tokens; larger needs more memory
+#   max_chars  most article text sent to the model
+#   max_files  articles per run
+#   think      reasoning before answering; false (default) turns it off
+# ---------------------------------------------------------------------
+wiki:
+  profile: auto
+  profiles:
+    mac_16gb:   # MacBook Air M4, 16 GB unified memory
+      model: "qwen3.5:9b"
+      url: "http://localhost:11434"
+      num_ctx: 8192
+      max_chars: 12000
+      max_files: 40
+    rtx_5080:   # 32 GB RAM, RTX 5080 16 GB
+      model: "gpt-oss:20b"      # fallback if replies fail: "qwen3.5:9b"
+      think: "low"              # gpt-oss takes low/medium/high, not off
+      url: "http://localhost:11434"
+      num_ctx: 65536
+      max_chars: 60000
+      max_files: 200

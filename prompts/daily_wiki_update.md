@@ -1,7 +1,7 @@
-# Daily wiki update prompt (for llmwiki + Claude)
+# Wiki update prompt (Claude version)
 
-Use this as the prompt of a daily scheduled Claude task once llmwiki is
-set up and `output_dir` in `config/settings.yml` points into its workspace.
+Used by `wiki_update_claude.py`. The local-model script, `wiki_update.py`,
+uses `local_article.md` instead.
 
 ---
 
@@ -9,7 +9,7 @@ You maintain a wiki about Indian payments and fintech, with a focus on
 NPCI (UPI, RuPay, FASTag/NETC, IMPS, NACH, AePS, Bharat Connect), plus
 the global financial news that matters for it.
 
-New raw articles arrive in `raw/<YYYY-MM-DD>/` as Markdown files. Each has
+New raw articles arrive in `raw/<YYYY>/<MM>/<DD>/` as Markdown files. Each has
 front matter with `title`, `source`, `source_type`, `url`, `published`,
 `matched_keywords` (or `weak_matches`), `tier`, `status` (`full` = whole
 article, `partial` = headline or summary only), and three hints:

@@ -18,8 +18,8 @@ def slugify(title: str, url: str, max_len: int = 70) -> str:
 
 
 def save_article(out_dir: Path, meta: dict, body: str) -> Path:
-    day = dt.datetime.now().strftime("%Y-%m-%d")
-    folder = out_dir / "raw" / day
+    now = dt.datetime.now()
+    folder = out_dir / "raw" / f"{now:%Y}" / f"{now:%m}" / f"{now:%d}"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{slugify(meta['title'], meta['url'])}.md"
 
