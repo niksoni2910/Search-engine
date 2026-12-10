@@ -175,6 +175,7 @@ def main() -> int:
 
         route_cfg = config.load(ROOT)
         route_cfg.settings["google_news"]["delay_sec"] = 0
+        route_cfg.settings["google_news"]["run_with_searxng"] = False
         route_cfg.settings["searxng"]["delay_sec"] = 0
         route_cfg.settings["searxng"]["workers"] = 2
         route_cfg.settings["searxng"]["tiers"] = ["hot", "all"]
@@ -234,6 +235,33 @@ def main() -> int:
         ok &= check("Google handles all pools when SearXNG is unavailable",
                     fallback_queries, [("primary", "hot"), ("other", "all")])
 
+        # When run_with_searxng is true, both Google News and SearXNG run in parallel (capped separately).
+        parallel_cfg = config.load(ROOT)
+        parallel_cfg.settings["google_news"]["delay_sec"] = 0
+        parallel_cfg.settings["google_news"]["run_with_searxng"] = True
+        parallel_cfg.settings["google_news"]["max_queries_per_run"] = 1
+        parallel_cfg.settings["searxng"]["delay_sec"] = 0
+        parallel_cfg.settings["searxng"]["workers"] = 2
+        parallel_cfg.settings["searxng"]["tiers"] = ["hot", "all"]
+        parallel_cfg.settings["searxng"]["max_queries_per_run"] = 1
+        parallel_cfg.settings["feeds"] = []
+        parallel_google = []
+        parallel_searxng = []
+        pipeline.discover.from_google_news = lambda q, ua, when, edition, tier: parallel_google.append(
+            (q, tier)) or []
+        pipeline.discover.searxng_check = lambda *a: (True, "OK", 1)
+        pipeline.discover.from_searxng = lambda q, cfg, ua, tier, lang: parallel_searxng.append(
+            (q, tier)) or []
+        try:
+            REAL_DISCOVER_ALL(parallel_cfg, Store(tmp / "parallel.db"), route_queries, "test")
+        finally:
+            pipeline.discover.from_google_news = original_google
+            pipeline.discover.searxng_check = original_searxng_check
+            pipeline.discover.from_searxng = original_searxng
+        ok &= check("parallel mode runs both Google and SearXNG up to max_queries_per_run",
+                    (parallel_google, parallel_searxng),
+                    ([("primary", "hot")], [("primary", "hot")]))
+
         # Parallel downloads still keep the pause between two requests to one site.
         import time
         f = Fetcher({"user_agent": "test", "per_domain_delay_sec": 0.2})
@@ -260,7 +288,7 @@ def main() -> int:
         ok &= check("second run refused while one is running", (second, lock.exists()), ("refused", False))
 
         # Catch-all feed items need a keyword in the headline; undated links
-        # whose page turns out to be old are dropped.
+        # whose page turns out to be old, or has no date at all, are dropped.
         cfg2 = config.load(ROOT)
         cfg2.settings["output_dir"] = str(tmp / "out2")
         cfg2.settings["data_dir"] = str(tmp / "data2")
@@ -269,14 +297,15 @@ def main() -> int:
         section_hit = cand("https://ex.com/biz-upi", "UPI payments hit a record")
         section_hit.extra["needs_title_keyword"] = True
         undated = cand("https://ex.com/undated", "UPI payments outage", published=None)
-        pipeline.discover_all = lambda *a, **k: [section, section_hit, undated]
+        no_date = cand("https://ex.com/nodate", "UPI payments outage again", published=None)
+        pipeline.discover_all = lambda *a, **k: [section, section_hit, undated, no_date]
         old_day = (NOW - dt.timedelta(days=20)).date().isoformat()
         Fetcher.fetch = lambda self, url: {"ok": True, "final_url": url, "title": "",
                                            "text": "UPI payments news." + FILLER,
                                            "date": old_day if url.endswith("undated") else ""}
         got = dict(pipeline.run(cfg2, force_tiers=["all"], sources={"google"}))
         ok &= check("section feed + undated old page", got,
-                    {"skipped_no_keyword": 1, "saved_full": 1, "old": 1})
+                    {"skipped_no_keyword": 1, "saved_full": 1, "old": 1, "no_date": 1})
 
         # Junk headlines and non-English pages are skipped before download;
         # "NETC" / "toll plaza" alone need FASTag-type context.
@@ -342,6 +371,47 @@ def main() -> int:
         got2 = dict(pipeline.run(cfg5, force_tiers=["all"], sources={"google"}))
         ok &= check("all candidate articles are fetched without a cap",
                     (got1.get("saved_full"), got1.get("deferred"), got2.get("saved_full")), (2, None, None))
+
+        # Versions: a saved article is never overwritten. Changed text on a later
+        # visit is saved as an extra "-v2" file; unchanged text saves nothing.
+        cfg6 = config.load(ROOT)
+        cfg6.settings["output_dir"] = str(tmp / "out6")
+        cfg6.settings["data_dir"] = str(tmp / "data6")
+        cfg6.settings["versions"] = {"enabled": True, "recheck_hours": 0, "recheck_days": 3,
+                                     "max_per_run": 10, "similarity_below": 0.95}
+        story = cand("https://ex.com/story", "UPI payments rule explained")
+        pipeline.discover_all = lambda *a, **k: [story]
+        page = {"text": "NPCI explained the new UPI payments rule." + FILLER}
+        Fetcher.fetch = lambda self, url: {"ok": True, "final_url": url, "title": "", "text": page["text"]}
+
+        def files():
+            return sorted(p.name for p in (tmp / "out6").rglob("*.md"))
+
+        got = dict(pipeline.run(cfg6, force_tiers=["all"], sources={"google"}))
+        ok &= check("version 1 saved", (got.get("saved_full"), len(files())), (1, 1))
+        first = next((tmp / "out6").rglob("*.md"))
+        first_bytes = first.read_bytes()
+
+        got = dict(pipeline.run(cfg6, force_tiers=["all"], sources={"google"}))
+        ok &= check("same text again: no new file", (got.get("recheck_unchanged"), len(files())), (1, 1))
+
+        page["text"] = ("NPCI explained the new UPI payments rule." + FILLER
+                        + " The regulator added a new limit and a deadline for banks to comply." * 12)
+        got = dict(pipeline.run(cfg6, force_tiers=["all"], sources={"google"}))
+        ok &= check("changed text: new version saved", (got.get("new_versions"), len(files())), (1, 2))
+        ok &= check("old version file untouched", first.read_bytes(), first_bytes)
+        newest = next(p for p in (tmp / "out6").rglob("*-v2.md"))
+        meta2 = yaml.safe_load(newest.read_text(encoding="utf-8").split("---")[1])
+        ok &= check("new version points back to the old one",
+                    (meta2["version"], meta2["previous_version"].endswith(first.name)), (2, True))
+
+        got = dict(pipeline.run(cfg6, force_tiers=["all"], sources={"google"}))
+        ok &= check("new text seen again: no third file", (got.get("recheck_unchanged"), len(files())), (1, 2))
+
+        cfg6.settings["versions"]["enabled"] = False
+        page["text"] = "Something entirely different about UPI payments." + FILLER * 2
+        got = dict(pipeline.run(cfg6, force_tiers=["all"], sources={"google"}))
+        ok &= check("versions switched off: article skipped", (got.get("already_seen"), len(files())), (1, 2))
 
         print("ALL TESTS PASSED" if ok else "SOME TESTS FAILED")
         return 0 if ok else 1

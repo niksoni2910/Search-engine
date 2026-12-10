@@ -33,7 +33,8 @@ run_crawler.bat                  real run
 run_crawler.bat --stats          how many links were saved / filtered / failed
 run_crawler.bat --check-searxng  test SearXNG (see section 7)
 run_crawler.bat --refetch-partial  retry articles saved headline-only because
-                                 their Google News link wasn't decoded
+                                 their Google News link wasn't decoded; the full text is saved
+                                 as a new version and the old file is kept
 run_crawler.bat --dry-run --tiers hot --sources searxng
                                  try one source on its own (google, searxng, feeds)
 run_full_update.bat              crawl, then update wiki pages, index and PageIndex
@@ -174,6 +175,31 @@ words: 640
 
 <article text>
 ```
+
+### Run everything with one command
+
+```
+python run_all.py          (Mac: python3 run_all.py)
+```
+
+It creates `.venv` and installs the requirements on the first run, starts
+SearXNG (if Docker is running) and Ollama (if it isn't already), runs the
+crawler, then the wiki update. Options: `--dry-run`, `--no-searxng`,
+`--no-wiki`, `--wiki-only`. A failed step stops the later ones. Ollama is
+left running afterwards.
+
+### Article versions
+
+A saved article is never overwritten or deleted. When a known article shows
+up again, the crawler downloads it (at most once per `versions.recheck_hours`,
+for `versions.recheck_days` after it was first seen, and no more than
+`versions.max_per_run` per run). If the text has changed by more than
+`1 - versions.similarity_below`, the new text is saved as an extra file in the
+folder of the day it was found, named `<name>-v2.md`, with `version: 2` and
+`previous_version: <path of the older file>` in its front matter. The older
+file stays exactly as it was. An article with no date on the link or on its page
+is dropped (`no_date` in the run summary). Set `versions.enabled: false` to
+stop re-checking.
 
 ## 6. Connecting to llmwiki
 

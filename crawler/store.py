@@ -77,6 +77,11 @@ class Store:
             );
             """
         )
+        # Older databases: add the columns that track article versions.
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(links)")}
+        for name, kind in (("last_checked", "TEXT"), ("version", "INTEGER DEFAULT 1")):
+            if name not in cols:
+                self.db.execute(f"ALTER TABLE links ADD COLUMN {name} {kind}")
         self.db.commit()
 
     # ---------------- links ----------------
@@ -104,6 +109,32 @@ class Store:
                  saved_path=excluded.saved_path, updated=excluded.updated""",
             (h, clean_url(url), title, norm_title(title), status, reason, attempts, saved_path, ts, ts),
         )
+        self.db.commit()
+
+    def recheck_due(self, url: str, hours: float, days: float) -> dict | None:
+        """A saved article that is worth downloading again: first seen less than
+        `days` ago and not looked at for `hours`."""
+        row = self.db.execute(
+            "SELECT status, saved_path, COALESCE(version, 1), first_seen, COALESCE(last_checked, updated) "
+            "FROM links WHERE url_hash=?", (url_hash(url),)).fetchone()
+        if not row or row[0] not in ("saved", "partial") or not row[1]:
+            return None
+        now = dt.datetime.now(dt.timezone.utc)
+        if now - dt.datetime.fromisoformat(row[3]) > dt.timedelta(days=days):
+            return None
+        if now - dt.datetime.fromisoformat(row[4]) < dt.timedelta(hours=hours):
+            return None
+        return {"saved_path": row[1], "version": row[2]}
+
+    def mark_checked(self, saved_path: str) -> None:
+        self.db.execute("UPDATE links SET last_checked=? WHERE saved_path=?", (now_iso(), saved_path))
+        self.db.commit()
+
+    def new_version(self, old_path: str, new_path: str, version: int) -> None:
+        """Point the article's records at its newest file. The older file stays on disk."""
+        self.db.execute(
+            "UPDATE links SET saved_path=?, version=?, status='saved', last_checked=?, updated=? WHERE saved_path=?",
+            (new_path, version, now_iso(), now_iso(), old_path))
         self.db.commit()
 
     def similar_title(self, title: str, threshold: float, window_days: int) -> str | None:

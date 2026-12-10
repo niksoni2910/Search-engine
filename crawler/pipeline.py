@@ -7,8 +7,10 @@ import logging
 import math
 import threading
 import time
+import difflib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import contacts, discover
@@ -111,6 +113,9 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
     sx_enabled = use("searxng", sx.get("enabled", False))
     sx_tiers = set(sx.get("tiers") or ["all", "hindi"])
     sx_queries = [query for query in queries if query[1] in sx_tiers]
+    sx_limit = int(sx.get("max_queries_per_run") or 0)
+    if sx_limit > 0:
+        sx_queries = sx_queries[:sx_limit]
 
     if not sx_enabled and sources is None:
         log.info("searxng: off (set searxng.enabled: true in settings.yml to use it)")
@@ -128,16 +133,20 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
         sx_batches = [sx_queries[i:i + batch_size] for i in range(0, len(sx_queries), batch_size)]
 
     google_queries = queries
-    if google_enabled and sx_enabled:
+    if google_enabled and sx_enabled and not gn.get("run_with_searxng", False):
         google_queries = [query for query in queries if query[1] not in sx_tiers]
-        if google_queries:
-            log.info("search routing: Google News %d queries and SearXNG %d queries; running in parallel",
-                     len(google_queries), len(sx_queries))
-        else:
-            log.info("search routing: SearXNG handles all %d queries with %d workers; Google News is fallback",
-                     len(sx_queries), sx_workers)
     elif not google_enabled:
         google_queries = []
+    gn_limit = int(gn.get("max_queries_per_run") or 0)
+    if gn_limit > 0:
+        google_queries = google_queries[:gn_limit]
+
+    if google_queries and sx_enabled and sx_queries:
+        log.info("search routing: Google News %d queries and SearXNG %d queries (%d workers); running in parallel",
+                 len(google_queries), len(sx_queries), sx_workers)
+    elif sx_enabled and sx_queries:
+        log.info("search routing: SearXNG handles all %d queries with %d workers; Google News is fallback",
+                 len(sx_queries), sx_workers)
 
     def search_google() -> tuple[list[discover.Candidate], list[str]]:
         found: list[discover.Candidate] = []
@@ -282,9 +291,18 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
 
     # ---------- cheap checks before fetching anything ----------
     todo = []
+    vcfg = s.get("versions", {})
+    rechecks = []   # known articles to download again, in case a new version came out
     for c in cands:
         if store.is_done(c.url, max_attempts):
-            counts["already_seen"] += 1
+            prev = None
+            if vcfg.get("enabled", True) and len(rechecks) < int(vcfg.get("max_per_run", 100)):
+                prev = store.recheck_due(c.url, float(vcfg.get("recheck_hours", 12)), float(vcfg.get("recheck_days", 3)))
+            if prev:
+                c.extra["recheck"] = prev
+                rechecks.append(c)
+            else:
+                counts["already_seen"] += 1
             continue
         if rel.too_old(c.published, c.extra.get("since")):
             counts["old"] += 1
@@ -341,9 +359,12 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
             mark = "+" if c.extra.get("title_hit") else "?"
             log.info("[dry-run] %s %s  (%s)", mark, c.title, c.source_name or c.source_host or c.found_via)
         counts["would_fetch"] = len(todo)
+        counts["would_recheck"] = len(rechecks)
         log.info("[dry-run] '+' = headline has a keyword; '?' = decided after reading the article")
         log.info("[dry-run] summary: %s", dict(counts))
         return counts
+
+    todo += rechecks
 
     # ---------- fetch, extract, filter, save ----------
     # Downloads run in parallel threads (still polite per site); checking
@@ -358,11 +379,17 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
                 left = (time.time() - started) / i * (len(todo) - i)
                 log.info("articles: %d/%d done, about %d min left", i, len(todo), round(left / 60))
             try:
-                _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, fut.result())
+                if c.extra.get("recheck"):
+                    _recheck(c, fut.result(), cfg, store, rel, fcfg, out_dir, counts)
+                else:
+                    _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, fut.result())
             except Exception as e:  # never let one bad page stop the run
                 log.exception("unexpected error on %s", c.url)
-                store.record(c.url, "failed", c.title, f"unexpected: {e.__class__.__name__}")
-                counts["failed"] += 1
+                if c.extra.get("recheck"):
+                    counts["recheck_error"] += 1   # the saved article's record stays as it was
+                else:
+                    store.record(c.url, "failed", c.title, f"unexpected: {e.__class__.__name__}")
+                    counts["failed"] += 1
 
     for tier in due:
         store.mark_tier_run(tier)
@@ -377,7 +404,12 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
 def _download(c, cfg, fetcher, decode_gate) -> dict:
     """Network part of one article (runs in a worker thread): decode the
     Google News link, check robots.txt, download and extract the page."""
-    if "news.google.com" in c.url:
+    saved_url = ""
+    if c.extra.get("recheck"):   # the saved file already knows the real address
+        saved_url = str(_read_saved(c.extra["recheck"]["saved_path"])[0].get("url") or "")
+    if saved_url and "news.google.com" not in saved_url:
+        url = saved_url
+    elif "news.google.com" in c.url:
         with decode_gate:
             url = fetcher.resolve_google_news(c.url)
     else:
@@ -429,11 +461,16 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
         return
 
     page = page_override or net["page"] or {"ok": False, "error": "not downloaded"}
-    if not c.published and page.get("date"):
+    if not c.published:
         # Undated search results (often SearXNG): use the page's own date,
         # which usually has no time: count it as the end of that day.
-        page_date = _ist_end_of_day(str(page["date"]))
-        if page_date and rel.too_old(page_date, c.extra.get("since")):
+        # No date anywhere means we can't tell it is new, so it is dropped.
+        page_date = _ist_end_of_day(str(page.get("date") or ""))
+        if page_date is None:
+            _rec(store, original, url, "filtered", c.title, "no date on the article or its page")
+            counts["no_date"] += 1
+            return
+        if rel.too_old(page_date, c.extra.get("since")):
             _rec(store, original, url, "old", c.title, f"page dated {page['date']}")
             counts["old"] += 1
             return
@@ -513,6 +550,77 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
     log.info("saved [%s] %s", status, title[:90])
 
 
+def _read_saved(path: str) -> tuple[dict, str]:
+    """Front matter and body of a saved article ({} and "" if it can't be read)."""
+    import yaml
+    try:
+        parts = Path(path).read_text(encoding="utf-8").split("---\n", 2)
+        return (yaml.safe_load(parts[1]) or {}), (parts[2] if len(parts) == 3 else "")
+    except (OSError, IndexError, yaml.YAMLError):
+        return {}, ""
+
+
+def _recheck(c, net, cfg, store, rel, fcfg, out_dir, counts, force=False):
+    """A saved article was seen again. If its text has changed, save the new
+    version as an extra file ("-v2"). The old file is never changed or deleted,
+    and a failed or unreadable download never changes the article's record."""
+    prev = c.extra["recheck"]
+    old_path = prev["saved_path"]
+    meta, old_body = _read_saved(old_path)
+    page = net.get("page") or {}
+    text = page.get("text", "") if page.get("ok") else ""
+    words = rel.word_count(text)
+    if not meta or words < fcfg.get("min_words", 150):
+        store.mark_checked(old_path)
+        counts["recheck_unreadable"] += 1
+        return
+    if not force:
+        threshold = float(cfg.settings.get("versions", {}).get("similarity_below", 0.95))
+        same = difflib.SequenceMatcher(None, old_body.split()[:3000], text.split()[:3000], autojunk=False).ratio()
+        if same >= threshold:
+            store.mark_checked(old_path)
+            counts["recheck_unchanged"] += 1
+            return
+    published = meta.get("published") or page.get("date")
+    if not published:   # an article without a date is never kept
+        store.mark_checked(old_path)
+        counts["no_date"] += 1
+        return
+
+    title = str(meta.get("title") or c.title)
+    host = str(meta.get("source_domain") or "")
+    body_for_match = " ".join([title, text])
+    matched = rel.matched(body_for_match)
+    if matched and rel.context_problem(body_for_match, matched):
+        matched = []
+    weak = rel.weak_hits(body_for_match)
+    version = int(prev["version"]) + 1
+    try:
+        previous = Path(old_path).relative_to(out_dir).as_posix()
+    except ValueError:
+        previous = str(old_path)
+    meta.update({
+        "published": published,
+        "fetched": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "matched_keywords": matched[:10],
+        "weak_matches": weak[:10] if not matched else None,
+        "npci_mentioned": rel.npci_mentioned(body_for_match),
+        "npci_entities": rel.npci_entities(body_for_match),
+        "npci_business_lines": rel.business_lines(body_for_match),
+        "impact_areas": rel.impact_areas(body_for_match),
+        "contacts": (contacts.extract(body_for_match, host)
+                     if cfg.settings.get("contacts", {}).get("enabled", True) else None) or None,
+        "status": "full",
+        "words": words,
+        "version": version,
+        "previous_version": previous,
+    })
+    path = save_article(out_dir, meta, text, version=version)
+    store.new_version(old_path, str(path), version)
+    counts["new_versions"] += 1
+    log.info("new version %d saved: %s", version, title[:90])
+
+
 def _rec(store, original, url, status, title, reason, saved_path=""):
     for u in {original, url}:
         store.record(u, status, title, reason, saved_path)
@@ -522,8 +630,8 @@ def refetch_partial(cfg: Config, only_undecoded: bool = True) -> Counter:
     """Try again for articles saved as headline-only ("partial").
 
     By default only those whose Google News link could not be decoded
-    (the bug fixed in Dec 2026). The old file is replaced if the article
-    can now be read in full.
+    (the bug fixed in Dec 2026). If the article can now be read in full, the
+    full text is saved as a new version; the headline-only file is kept.
     """
     import yaml
     from pathlib import Path
@@ -571,18 +679,13 @@ def refetch_partial(cfg: Config, only_undecoded: bool = True) -> Counter:
             query=meta.get("query", ""),
             tier=meta.get("tier", ""),
         )
-        # Forget the old attempt (both link forms) and the old file, then retry.
-        store.db.execute("DELETE FROM links WHERE saved_path=?", (saved_path,))
-        store.db.commit()
-        path.unlink()
-        before = counts.copy()
+        c.extra["recheck"] = {"saved_path": saved_path, "version": int(meta.get("version") or 1)}
         try:
-            _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts)
+            net = _download(c, cfg, fetcher, threading.Semaphore(1))
+            _recheck(c, net, cfg, store, rel, fcfg, out_dir, counts, force=True)
         except Exception:
             log.exception("unexpected error re-fetching %s", c.url)
-            counts["failed"] += 1
-        if counts == before:
-            counts["unchanged"] += 1
+            counts["recheck_error"] += 1
     store.db.commit()
     log.info("re-fetch finished: %s", dict(counts))
     return counts

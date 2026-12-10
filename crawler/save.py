@@ -19,11 +19,16 @@ def slugify(title: str, url: str, max_len: int = 70) -> str:
     return f"{text or 'article'}-{short}"
 
 
-def save_article(out_dir: Path, meta: dict, body: str) -> Path:
+def save_article(out_dir: Path, meta: dict, body: str, version: int = 1) -> Path:
     now = dt.datetime.now(IST)
     folder = out_dir / "raw" / f"{now:%Y}" / f"{now:%m}" / f"{now:%d}" / f"{now:%H}"
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{slugify(meta['title'], meta['url'])}.md"
+    name = slugify(meta["title"], meta["url"]) + (f"-v{version}" if version > 1 else "")
+    path = folder / f"{name}.md"
+    extra = 1
+    while path.exists():   # never overwrite an earlier file
+        extra += 1
+        path = folder / f"{name}-{extra}.md"
 
     meta = {k: v for k, v in meta.items() if v is not None and v != "" and v != []}
     front = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, width=1000).strip()

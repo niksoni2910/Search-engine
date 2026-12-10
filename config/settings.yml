@@ -55,7 +55,9 @@ hindi:
 # ---------------------------------------------------------------------
 google_news:
   enabled: true
+  run_with_searxng: true    # true = search Google News in parallel with SearXNG; false = fallback only
   delay_sec: 2.5            # pause between feed requests
+  max_queries_per_run: 0    # cap keyword searches per run (0 = no limit)
   # Used for all pools only when SearXNG is unavailable.
   # Official queries are included with hot and run through SearXNG normally.
   extra_queries:
@@ -79,7 +81,7 @@ google_news:
 # ---------------------------------------------------------------------
 searxng:
   enabled: true
-  base_url: "http://localhost:8080"
+  base_url: "http://localhost:8888"
   categories: news
   time_range: day           # results often have no date; a wider range brings in old stories
   # Engines to ask. Check which ones return results with:
@@ -90,7 +92,8 @@ searxng:
   engines: "bing news,brave.news"
   # All keyword pools run through SearXNG. Requests are paced per worker.
   tiers: [hot, all]
-  workers: 2                 # concurrent keyword requests
+  max_queries_per_run: 0    # cap keyword searches per run (0 = no limit)
+  workers: 4                 # concurrent keyword requests
   delay_sec: 3               # pause after each request per worker
 
 # ---------------------------------------------------------------------
@@ -168,6 +171,19 @@ fetch:
   google_decode_workers: 1  # Google News links decoded one at a time (2 got "429 Too Many Requests")
   google_retry_waits_sec: [20, 60]  # after a 429, wait and try the same link again
   max_attempts: 2           # retry a failed page once on a later run
+
+# ---------------------------------------------------------------------
+# Article versions. A saved article is never overwritten. When it shows up
+# again, the crawler downloads it (at most once per recheck_hours, for
+# recheck_days after it was first seen) and, if the text changed, saves the
+# new version as an extra file ("-v2") that points back to the old one.
+# ---------------------------------------------------------------------
+versions:
+  enabled: true
+  recheck_hours: 12
+  recheck_days: 3
+  max_per_run: 100          # at most this many re-downloads in one run
+  similarity_below: 0.95    # text this different (or more) counts as a new version
 
 # ---------------------------------------------------------------------
 # Filtering
