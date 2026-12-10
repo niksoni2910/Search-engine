@@ -101,58 +101,108 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
     """sources: None = use whatever settings.yml enables; otherwise a set of
     'google', 'searxng', 'feeds' that overrides the enabled flags."""
     s = cfg.settings
-    cands: list[discover.Candidate] = []
 
     def use(name: str, enabled: bool) -> bool:
         return enabled if sources is None else name in sources
 
     gn = s.get("google_news", {})
-    if use("google", gn.get("enabled", True)):
-        n_before = len(cands)
+    google_enabled = use("google", gn.get("enabled", True))
+    sx = dict(s.get("searxng", {}))
+    sx_enabled = use("searxng", sx.get("enabled", False))
+    sx_tiers = set(sx.get("tiers") or ["all", "hindi"])
+    sx_queries = [query for query in queries if query[1] in sx_tiers]
+
+    if not sx_enabled and sources is None:
+        log.info("searxng: off (set searxng.enabled: true in settings.yml to use it)")
+    elif sx_enabled and sx_queries:
+        ok, msg, _ = discover.searxng_check(sx, ua)
+        if not ok:
+            log.warning("SearXNG skipped this run: %s", msg)
+            sx_enabled = False
+            sx_queries = []
+
+    sx_workers = min(max(1, int(sx.get("workers", 1))), len(sx_queries)) if sx_enabled and sx_queries else 0
+    sx_batches = []
+    if sx_workers:
+        batch_size = math.ceil(len(sx_queries) / sx_workers)
+        sx_batches = [sx_queries[i:i + batch_size] for i in range(0, len(sx_queries), batch_size)]
+
+    google_queries = queries
+    if google_enabled and sx_enabled:
+        google_queries = [query for query in queries if query[1] not in sx_tiers]
+        if google_queries:
+            log.info("search routing: Google News %d queries and SearXNG %d queries; running in parallel",
+                     len(google_queries), len(sx_queries))
+        else:
+            log.info("search routing: SearXNG handles all %d queries with %d workers; Google News is fallback",
+                     len(sx_queries), sx_workers)
+    elif not google_enabled:
+        google_queries = []
+
+    def search_google() -> tuple[list[discover.Candidate], list[str]]:
+        found: list[discover.Candidate] = []
+        searched: list[str] = []
         started = time.time()
-        for i, (q, tier, lang, when, since) in enumerate(queries, 1):
+        for i, (q, tier, lang, when, since) in enumerate(google_queries, 1):
             if i % 25 == 0:  # long runs are silent otherwise
-                left = (time.time() - started) / i * (len(queries) - i)
+                left = (time.time() - started) / i * (len(google_queries) - i)
                 log.info("google news: %d/%d searches, %d links so far, about %d min left",
-                         i, len(queries), len(cands) - n_before, round(left / 60))
+                         i, len(google_queries), len(found), round(left / 60))
             try:
                 got = discover.from_google_news(q, ua, when, lang, tier)
                 for g in got:
                     g.extra["since"] = since
-                store.searched(f"{lang}|{q}")
-                cands += got
+                searched.append(f"{lang}|{q}")
+                found += got
                 log.debug("google news %-40s -> %d", q, len(got))
             except Exception as e:
                 log.warning("google news query failed [%s]: %s", q, e)
             time.sleep(gn.get("delay_sec", 2))
-        log.info("google news found %d links", len(cands) - n_before)
+        log.info("google news found %d links", len(found))
+        return found, searched
 
-    sx = dict(s.get("searxng", {}))
-    sx["enabled"] = use("searxng", sx.get("enabled", False))
-    if not sx["enabled"]:
-        if sources is None:
-            log.info("searxng: off (set searxng.enabled: true in settings.yml to use it)")
-    elif queries:
-        ok, msg, _ = discover.searxng_check(sx, ua)
-        if not ok:
-            log.warning("SearXNG skipped this run: %s", msg)
-            sx = {}
-    if sx.get("enabled"):
-        n_before = len(cands)
-        sx_tiers = set(sx.get("tiers") or ["all", "hindi"])
-        for q, tier, lang, _, since in queries:
-            if tier not in sx_tiers:
-                continue
+    sx_completed = 0
+    sx_started = time.time()
+    sx_progress_lock = threading.Lock()
+
+    def search_searxng(batch) -> list[discover.Candidate]:
+        nonlocal sx_completed
+        found: list[discover.Candidate] = []
+        for q, tier, lang, _, since in batch:
             try:
                 got = discover.from_searxng(q, sx, ua, tier, lang)
                 for g in got:
                     g.extra["since"] = since
-                cands += got
+                found += got
                 log.debug("searxng %-40s -> %d", q, len(got))
             except Exception as e:
                 log.warning("searxng query failed [%s]: %s", q, e)
+            with sx_progress_lock:
+                sx_completed += 1
+                if sx_completed % 25 == 0 or sx_completed == len(sx_queries):
+                    left = (time.time() - sx_started) / sx_completed * (len(sx_queries) - sx_completed)
+                    log.info("searxng: %d/%d searches, about %d min left",
+                             sx_completed, len(sx_queries), round(left / 60))
             time.sleep(sx.get("delay_sec", 4))
-        log.info("searxng found %d links", len(cands) - n_before)
+        return found
+
+    cands: list[discover.Candidate] = []
+    max_workers = max(1, sx_workers + int(bool(google_queries)))
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        google_future = pool.submit(search_google) if google_queries else None
+        searxng_futures = [pool.submit(search_searxng, batch) for batch in sx_batches]
+        google_candidates: list[discover.Candidate] = []
+        searxng_candidates: list[discover.Candidate] = []
+        if google_future:
+            google_candidates, searched = google_future.result()
+            for key in searched:
+                store.searched(key)
+        for future in searxng_futures:
+            searxng_candidates.extend(future.result())
+    cands.extend(searxng_candidates)
+    cands.extend(google_candidates)
+    if sx_queries and sx_enabled:
+        log.info("searxng found %d links", len(searxng_candidates))
         if discover.SEARXNG_ENGINE_HITS:
             log.info(
                 "searxng engines that returned results: %s",

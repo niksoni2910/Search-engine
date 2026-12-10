@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import shutil
 import sys
+import threading
 import tempfile
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from crawler.discover import Candidate  # noqa: E402
 from crawler.fetch import Fetcher  # noqa: E402
 
 REAL_RESOLVE = Fetcher.resolve_google_news
+REAL_DISCOVER_ALL = pipeline.discover_all
 from crawler.relevance import Relevance  # noqa: E402
 from crawler.store import Store  # noqa: E402
 
@@ -171,8 +173,68 @@ def main() -> int:
         again, _ = pipeline.pick_queries(cfg, store, None)
         ok &= check("a search looks back to its last run (10 h + 30 min overlap)", again[0][3], "11h")
 
+        route_cfg = config.load(ROOT)
+        route_cfg.settings["google_news"]["delay_sec"] = 0
+        route_cfg.settings["searxng"]["delay_sec"] = 0
+        route_cfg.settings["searxng"]["workers"] = 2
+        route_cfg.settings["searxng"]["tiers"] = ["hot", "all"]
+        route_cfg.settings["feeds"] = []
+        route_store = Store(tmp / "route.db")
+        route_queries = [("primary", "hot", "en-IN", "3h", NOW),
+                         ("other", "all", "en-IN", "3h", NOW)]
+        barrier = threading.Barrier(2)
+        route_lock = threading.Lock()
+        routed = []
+        crossed = []
+
+        def meet_source(source, query, tier):
+            with route_lock:
+                routed.append((source, query, tier))
+            try:
+                barrier.wait(timeout=3)
+            except threading.BrokenBarrierError:
+                pass
+            else:
+                crossed.append(query)
+            return [cand("https://ex.com/shared", "UPI payments story", tier=tier)]
+
+        original_google = pipeline.discover.from_google_news
+        original_searxng_check = pipeline.discover.searxng_check
+        original_searxng = pipeline.discover.from_searxng
+        google_queries_seen = []
+        pipeline.discover.from_google_news = lambda q, ua, when, edition, tier: google_queries_seen.append(q) or []
+        pipeline.discover.searxng_check = lambda *a: (True, "OK", 1)
+        pipeline.discover.from_searxng = lambda q, cfg, ua, tier, lang: meet_source("searxng", q, tier)
+        try:
+            route_result = REAL_DISCOVER_ALL(route_cfg, route_store, route_queries, "test")
+        finally:
+            pipeline.discover.from_google_news = original_google
+            pipeline.discover.searxng_check = original_searxng_check
+            pipeline.discover.from_searxng = original_searxng
+        got_routes = {
+            source: sorted((query, tier) for found_source, query, tier in routed if found_source == source)
+            for source in ("google", "searxng")
+        }
+        ok &= check("all keywords use SearXNG; Google stays idle while it is healthy",
+                    (got_routes, google_queries_seen),
+                    ({"google": [], "searxng": [("other", "all"), ("primary", "hot")]}, []))
+        ok &= check("two SearXNG query workers run concurrently", set(crossed), {"primary", "other"})
+        ok &= check("primary-tier SearXNG result wins a duplicate",
+                    [item.tier for item in route_result], ["hot"])
+
+        fallback_queries = []
+        pipeline.discover.from_google_news = lambda q, ua, when, edition, tier: fallback_queries.append(
+            (q, tier)) or []
+        pipeline.discover.searxng_check = lambda *a: (False, "unavailable", 0)
+        try:
+            REAL_DISCOVER_ALL(route_cfg, route_store, route_queries, "test")
+        finally:
+            pipeline.discover.from_google_news = original_google
+            pipeline.discover.searxng_check = original_searxng_check
+        ok &= check("Google handles all pools when SearXNG is unavailable",
+                    fallback_queries, [("primary", "hot"), ("other", "all")])
+
         # Parallel downloads still keep the pause between two requests to one site.
-        import threading
         import time
         f = Fetcher({"user_agent": "test", "per_domain_delay_sec": 0.2})
         stamps = []

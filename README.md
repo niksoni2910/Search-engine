@@ -5,7 +5,7 @@ downloads the articles, keeps only relevant ones, and saves each as a
 Markdown file ready for llmwiki.
 
 ```
-DISCOVER  Google News RSS searches + fixed RSS feeds (+ SearXNG, optional)
+DISCOVER  SearXNG keyword searches (Google News RSS fallback) + fixed RSS feeds
 DEDUPE    skip links already seen; skip near-identical headlines
 FETCH     download the page (polite: robots.txt, per-site delay)
 EXTRACT   pull out the article text with trafilatura
@@ -40,9 +40,11 @@ run_full_update.bat              crawl, then update wiki pages, index and PageIn
 run_wiki_query.bat "question"    ask the archive (section 6)
 ```
 
-Each run searches all 2,307 keywords plus 8 official-site queries through
-Google News. At the configured 2.5-second delay, searches alone take about
-1 hour 36 minutes. Every eligible new article is downloaded; there is no
+Each run sends all 2,307 keywords plus 8 official-site queries through
+SearXNG, using two concurrent query workers with a 3-second delay per
+worker. This targets about two hours, though engine response times can
+make it longer. Google News keyword searches are the fallback if SearXNG
+is unavailable. Every eligible new article is downloaded; there is no
 per-run article cap. Downloads use six workers and remain polite to each
 site (at least 3 seconds between requests to the same site).
 Only one crawler runs at a time: a second one started meanwhile stops with
@@ -85,20 +87,20 @@ Keywords in `config\keywords.yml` are searched in two pools:
 | `hot` | NPCI itself, core UPI, the rails, RBI payments, NPCI leaders (the groups in `search.hot_groups`, 68 terms) plus 8 `site:` queries | all of it | since that query last ran |
 | `all` | every other group plus the product × news-angle matrix (2,239 terms) | all of it | since that query last ran |
 
-**Only new news.** Every keyword is searched every run. Each Google search
-asks for stories since that same query last ran (Google's `when:` with
-hours), with a 30-minute overlap and a 3-hour minimum
-(`filter.window_hours`). Links already handled are skipped. Feeds and
-SearXNG results look back to the previous crawl. If the PC was off, the
-next run covers the gap, up to `filter.max_age_days`. A page dated only by
-day (no time) counts as the end of that day. There is no per-run download
-cap; any links already queued by an older capped run are still picked up.
+**Only new news.** Every keyword is searched every run. Search results are
+checked against the time that query last ran, with a 30-minute overlap and
+a 3-hour minimum (`filter.window_hours`). If Google News is used as the
+fallback, its RSS query also uses Google's `when:` operator. Links already
+handled are skipped. Feeds use the previous crawl as their look-back. If
+the PC was off, the next run covers the gap, up to `filter.max_age_days`.
+A page dated only by day (no time) counts as the end of that day. There is
+no per-run download cap; any links already queued by an older capped run
+are still picked up.
 
-The international groups (`search.international_groups`) use the US Google
-News edition, the rest India. SearXNG remains limited to the `hot` pool to
-avoid getting its engines blocked; Google News searches the complete pool.
-Search results without a date are checked against the page's own date after
-download, so old stories aren't saved as new.
+If Google News is used as fallback, international groups use its US
+edition and the rest use India. SearXNG searches both pools with the
+configured language. Search results without a date are checked against
+the page's own date after download, so old stories aren't saved as new.
 
 **`A + B` terms** (e.g. `HDFC Bank + payments`) are searched as "A B" and
 match an article containing both A and B anywhere.
@@ -355,7 +357,7 @@ list, then each article with a contacts table and its full text.
 `wiki_update_claude.py` is the earlier version that uses the `claude` CLI.
 Use one or the other on a given wiki folder.
 
-## 7. Adding SearXNG (optional second search source)
+## 7. SearXNG for keyword search
 
 The `searxng\` folder holds a ready Docker setup: JSON output on, the
 limiter off, and reachable only from this PC (127.0.0.1:8080).
@@ -365,19 +367,21 @@ limiter off, and reachable only from this PC (127.0.0.1:8080).
 3. Open http://localhost:8080 and try a search to see that it works.
 4. Run `run_crawler.bat --check-searxng`. It should print `OK` and a
    result count.
-5. In `config\settings.yml`, set `searxng.enabled: true`.
+5. In `config\settings.yml`, keep `searxng.enabled: true`.
 6. Run `run_crawler.bat --dry-run`. The log shows
-   `google news found N links` and `searxng found N links`.
+   `searxng found N links`. Google News keyword searches run only if
+   SearXNG is unavailable.
 
-Every run sends all keywords to Google News; SearXNG remains configured
-for the `hot` pool only to reduce the chance of its engines blocking
-requests. Results from both sources are deduplicated before downloading.
-If SearXNG is down, the run logs a warning and continues with Google News
-only. Docker Desktop restarts SearXNG by itself when it starts.
+Every run sends both keyword pools to SearXNG, using two concurrent
+workers with a 3-second delay per worker. This targets about two hours
+for the current list; actual timing depends on engine response times.
+Results are deduplicated before downloading. If SearXNG is down, the run
+logs a warning and sends both pools to Google News. Docker Desktop
+restarts SearXNG by itself when it starts.
 
-The `searxng.tiers` setting is `[hot]`. The normal crawler run searches
-both keyword pools completely; use `--tiers hot,all` to force the complete
-keyword set in a manual run.
+The `searxng.tiers` setting is `[hot, all]`. The normal crawler run
+searches both keyword pools completely; use `--tiers hot,all` to force
+the complete keyword set in a manual run.
 
 | `--check-searxng` says | Fix |
 |---|---|

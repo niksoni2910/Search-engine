@@ -4,6 +4,7 @@ from __future__ import annotations
 import calendar
 import datetime as dt
 import logging
+import threading
 from collections import Counter
 from dataclasses import dataclass, field
 from urllib.parse import quote_plus, urlsplit
@@ -18,6 +19,7 @@ log = logging.getLogger(__name__)
 SEARXNG_PROBLEMS: Counter = Counter()
 # Results per engine during this run, e.g. {"yahoo news": 40}.
 SEARXNG_ENGINE_HITS: Counter = Counter()
+SEARXNG_COUNTERS_LOCK = threading.Lock()
 
 
 @dataclass
@@ -229,11 +231,13 @@ def from_searxng(term: str, cfg: dict, user_agent: str, tier: str, lang: str = "
     data = r.json()
     for item in data.get("unresponsive_engines") or []:
         if isinstance(item, (list, tuple)) and len(item) > 1:
-            SEARXNG_PROBLEMS[f"{item[0]} ({item[1]})"] += 1
+            with SEARXNG_COUNTERS_LOCK:
+                SEARXNG_PROBLEMS[f"{item[0]} ({item[1]})"] += 1
     out = []
     for item in data.get("results", []):
         for eng in item.get("engines") or [item.get("engine") or "unknown"]:
-            SEARXNG_ENGINE_HITS[eng] += 1
+            with SEARXNG_COUNTERS_LOCK:
+                SEARXNG_ENGINE_HITS[eng] += 1
         published = None
         if item.get("publishedDate"):
             try:

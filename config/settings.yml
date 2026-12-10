@@ -15,6 +15,7 @@ log_dir: "./logs"
 #   hot: NPCI core groups (about 68 terms) plus 8 official-site queries.
 #   all: every other keyword plus the generated product x news-angle matrix
 #        (about 2,239 terms).
+# Both pools use SearXNG; Google News is the fallback if SearXNG is unavailable.
 # Each search looks back to when that same query last ran, with the overlap
 # and minimum window configured under filter.
 # ---------------------------------------------------------------------
@@ -50,13 +51,13 @@ hindi:
   # When enabled, Hindi terms are searched in every crawler run too.
 
 # ---------------------------------------------------------------------
-# Discovery source 1: Google News RSS search feeds (works with no setup)
+# Discovery source 1: Google News RSS search feeds (fallback if SearXNG is down)
 # ---------------------------------------------------------------------
 google_news:
   enabled: true
   delay_sec: 2.5            # pause between feed requests
-  # Every active keyword is searched on each run; there is no query-count cap.
-  # India-focused official queries run with the hot list, every run.
+  # Used for all pools only when SearXNG is unavailable.
+  # Official queries are included with hot and run through SearXNG normally.
   extra_queries:
     - "site:npci.org.in"
     - "site:rbi.org.in payments"
@@ -70,11 +71,11 @@ google_news:
     - "site:imf.org"
 
 # ---------------------------------------------------------------------
-# Discovery source 2: your own SearXNG (optional)
+# Discovery source 2: your own SearXNG (primary keyword search source)
 # Start it with start_searxng.bat, test with
 #   run_crawler.bat --check-searxng
-# then set enabled: true. If SearXNG is down during a run, the crawler
-# logs a warning and carries on with Google News only.
+# If SearXNG is down during a run, the crawler logs a warning and
+# sends the full keyword list to Google News instead.
 # ---------------------------------------------------------------------
 searxng:
   enabled: true
@@ -87,10 +88,10 @@ searxng:
   # only ever show up under "engines not answering".
   # qwant news removed: it answers "Suspended: access denied" to SearXNG.
   engines: "bing news,brave.news"
-  # Keep SearXNG on the hot list to avoid blocking its engines. Google News
-  # searches the complete keyword pool on every run.
-  tiers: [hot]
-  delay_sec: 4
+  # All keyword pools run through SearXNG. Requests are paced per worker.
+  tiers: [hot, all]
+  workers: 2                 # concurrent keyword requests
+  delay_sec: 3               # pause after each request per worker
 
 # ---------------------------------------------------------------------
 # Discovery source 3: fixed RSS feeds, read on every run.
