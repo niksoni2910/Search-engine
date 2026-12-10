@@ -87,8 +87,9 @@ LINK_SCHEMA = {
 MERGE_SCHEMA = {
     "type": "object",
     "properties": {"merges": {"type": "array", "items": {
-        "type": "object", "properties": {"topic": {"type": "string"}, "into": {"type": "string"}},
-        "required": ["topic", "into"]}}},
+        "type": "object", "properties": {"topic": {"type": "string"}, "into": {"type": "string"},
+                                         "same_subject": {"type": "string"}},
+        "required": ["topic", "into", "same_subject"]}}},
     "required": ["merges"],
 }
 
@@ -122,15 +123,23 @@ def ask_model(url: str, model: str, num_ctx: int, system: str, user: str,
 
 
 def _short_call(url: str, model: str, num_ctx: int, system: str, user: str, think, schema: dict) -> dict:
-    res = requests.post(f"{url}/api/chat", timeout=300, json={
+    body = {
         "model": model,
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": user}],
         "format": schema,
         "stream": False,
         "think": think,
-        "options": {"temperature": 0.1, "num_ctx": min(num_ctx, 16384), "num_predict": 3000 if think else 800},
-    })
+        # Same num_ctx as ask_model: a different value makes Ollama reload the model, which costs
+        # time and is where the CUDA runner has crashed (flash-attention init on reload).
+        "options": {"temperature": 0.1, "num_ctx": num_ctx, "num_predict": 3000 if think else 800},
+    }
+    res = requests.post(f"{url}/api/chat", timeout=300, json=body)
+    if res.status_code >= 500:
+        # A crashed runner is restarted by Ollama on the next request: retry once.
+        print(f"Ollama error, retrying once: {res.text.strip()[:300]}", file=sys.stderr)
+        time.sleep(10)
+        res = requests.post(f"{url}/api/chat", timeout=300, json=body)
     res.raise_for_status()
     return json.loads(res.json()["message"]["content"])
 
@@ -237,6 +246,14 @@ def relevant_topics(idx, finder, counts: Counter, newest: list[str], title: str,
     return list(dict.fromkeys(t for t in picked if t and t in counts))[:limit]
 
 
+def _names_subject(subject: str, topic: str, headlines: list[str]) -> bool:
+    """True if every word of the shared subject the model named appears in the
+    topic's name or headlines. A merge whose "same subject" is absent from one
+    side (Walmart into Snowflake) is the model guessing."""
+    want = newsindex._tokens(subject)
+    return bool(want) and want <= newsindex._tokens(" ".join([topic, *headlines]))
+
+
 def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, profile: dict) -> dict:
     """Topics not checked yet are compared with existing topics that share
     uncommon names or words with them; the model says which are the same
@@ -274,6 +291,7 @@ def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, pr
         (plan.append((t, cands)) if cands else done.append(t))
     system = f"{MERGE_PROMPT_FILE.read_text(encoding='utf-8')}\nSchema:\n{json.dumps(MERGE_SCHEMA)}"
     mapping: dict[str, str] = {}
+    subjects: dict[str, str] = {}
 
     def final(topic: str) -> str:
         seen = set()
@@ -301,8 +319,11 @@ def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, pr
         for m in reply.get("merges") or []:
             if not isinstance(m, dict):
                 continue
-            t, into = m.get("topic"), m.get("into")
+            t, into, subject = m.get("topic"), m.get("into"), str(m.get("same_subject") or "")
             if t not in allowed or into not in allowed[t]:
+                continue
+            if not _names_subject(subject, t, titles[t]) or not _names_subject(subject, into, titles[into]):
+                print(f'  not merged: "{t}" / "{into}" (shared subject "{subject}" not named in both)')
                 continue
             a, b = final(t), final(into)
             if a == b:
@@ -310,10 +331,13 @@ def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, pr
             if counts[a] > counts[b] or (counts[a] == counts[b] and b in new and a not in new):
                 a, b = b, a                 # the smaller topic goes into the bigger one
             mapping[a] = b
-            print(f'  topic "{a}" merged into "{b}"')
+            subjects[a] = subject
+            print(f'  topic "{a}" merged into "{b}" ({subject})')
         done += [t for t, _ in batch]
     for old in mapping:
         store.add_alias(old, final(old))
+        store.log_merge(old, final(old), subjects[old],
+                        [rel for rel, e in entries.items() if e["topic"] == old])
     changed = {}
     for rel, e in entries.items():
         if e["topic"] in mapping:
@@ -786,6 +810,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="don't link articles to earlier ones this run (done on a later run)")
     ap.add_argument("--skip-topic-check", action="store_true",
                     help="don't check new topics for duplicates this run (done on a later run)")
+    ap.add_argument("--list-merges", action="store_true", help="list topic merges that can be undone, do nothing")
+    ap.add_argument("--undo-merge", action="append", metavar="TOPIC", default=[],
+                    help="put a merged topic's articles back under it (repeatable); "
+                         "the topic is then not merged again")
     ap.add_argument("--url", help="Ollama address (overrides the profile)")
     ap.add_argument("--output-dir", type=Path, help="override output_dir from settings.yml")
     args = ap.parse_args(argv)
@@ -830,6 +858,13 @@ def _run(args, cfg, profile: dict, model: str, url: str, max_files: int, base: P
     if gone and not args.dry_run:
         print(f"{len(gone)} wiki entries dropped (their article file was replaced or removed)")
         store.delete(gone)
+    if args.list_merges:
+        for m in store.merges():
+            print(f'{m["at"]}  "{m["topic"]}" -> "{m["into"]}"  ({len(m["raws"])} articles; {m["subject"]})')
+        return 0
+    for topic in ([] if args.dry_run else args.undo_merge):
+        n = store.undo_merge(topic, entries)
+        print(f'undo merge "{topic}": ' + (f"{n} articles moved back" if n else "no such merge"))
     old_state = base / ".wiki_state.json"      # articles already handled by the Claude version
     done = set(json.loads(old_state.read_text())) if old_state.exists() else set()
     done = {d.replace("\\", "/") for d in done}
@@ -914,8 +949,17 @@ def _summarise(args, profile, model, url, max_files, base, store, entries, batch
             user = (f"Existing topics: {json.dumps(topics)}\n\n"
                     f"Article details (keyword hints, may be wrong): {json.dumps(hints, default=str)}\n\n"
                     f"<article>\n{body[:profile['max_chars']]}\n</article>")
-            reply = check(ask_model(url, model, profile['num_ctx'], system, user,
-                                    profile.get('think', False)))
+            try:
+                reply = ask_model(url, model, profile['num_ctx'], system, user, profile.get('think', False))
+            except requests.HTTPError as ex:
+                # A crashed runner (e.g. a CUDA init failure) is restarted by Ollama on the
+                # next request, so a server error gets one retry before the run stops.
+                if ex.response is None or ex.response.status_code < 500:
+                    raise
+                print(f"Ollama error, retrying once: {ex.response.text.strip()}", file=sys.stderr)
+                time.sleep(10)
+                reply = ask_model(url, model, profile['num_ctx'], system, user, profile.get('think', False))
+            reply = check(reply)
         except requests.ConnectionError:
             print(f"cannot reach Ollama at {url}; is it running?", file=sys.stderr)
             failed += 1

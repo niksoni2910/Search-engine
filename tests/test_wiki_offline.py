@@ -191,6 +191,49 @@ def main() -> None:
         assert wiki_update.main(["--output-dir", tmp, "--max-files", "2"]) == 0
         assert len(stored(base)) == 6
 
+    # Topic merges: the shared subject must be named on both sides; merges are
+    # logged and can be undone, after which the topic is not merged again.
+    assert wiki_update._names_subject("SpiceJet", "SpiceJet share suspension", [])
+    assert not wiki_update._names_subject("Walmart", "Snowflake Inc", ["Snowflake growth"])
+    assert not wiki_update._names_subject("", "SpiceJet", [])
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        now = dt.datetime.now(dt.timezone.utc).isoformat()
+        titles = {"sj1": "SpiceJet", "sj2": "SpiceJet", "sj3": "SpiceJet share suspension",
+                  "wm": "Walmart stock", "sf": "Snowflake stock"}
+        for name, title in titles.items():
+            save_article(base, {"title": f"{title} {name}", "source": "Example", "url": f"https://ex.com/{name}",
+                                "published": now, "status": "full"}, name)
+        topic_of = {"SpiceJet": "SpiceJet", "SpiceJet share suspension": "SpiceJet share suspension",
+                    "Walmart stock": "Walmart stock", "Snowflake stock": "Snowflake stock"}
+
+        def by_title(url, model, num_ctx, system, user, think):
+            title = next(t for t in sorted(topic_of, key=len, reverse=True) if f'"title": "{t}' in user)
+            return dict(GOOD, topic=topic_of[title])
+
+        wiki_update.ask_model = by_title
+        wiki_update.ask_merges = lambda *a, **k: {"merges": [
+            {"topic": "SpiceJet share suspension", "into": "SpiceJet", "same_subject": "SpiceJet"},
+            {"topic": "Walmart stock", "into": "Snowflake stock", "same_subject": "Walmart"}]}
+        assert wiki_update.main(["--output-dir", tmp]) == 0
+        topics_now = {e["title"]: e["topic"] for e in stored(base).values()}
+        assert topics_now["SpiceJet share suspension sj3"] == "SpiceJet", topics_now
+        assert topics_now["Walmart stock wm"] == "Walmart stock", "merge without a shared subject"
+        store = EntryStore(base / "wiki_entries.db")
+        merges = store.merges()
+        store.close()
+        assert [(m["topic"], m["into"], len(m["raws"])) for m in merges] == \
+            [("SpiceJet share suspension", "SpiceJet", 1)], merges
+        assert wiki_update.main(["--output-dir", tmp, "--undo-merge", "spicejet share suspension"]) == 0
+        topics_now = {e["title"]: e["topic"] for e in stored(base).values()}
+        assert topics_now["SpiceJet share suspension sj3"] == "SpiceJet share suspension", topics_now
+        assert (base / "wiki" / "topics" / "spicejet-share-suspension.md").exists()
+        store = EntryStore(base / "wiki_entries.db")
+        assert store.merges() == [] and store.resolve_topic("SpiceJet share suspension") == "SpiceJet share suspension"
+        assert "SpiceJet share suspension" in store.reviewed()
+        store.close()
+    wiki_update.ask_merges = lambda *a, **k: {"merges": []}
+
     settings = wiki_update.config_mod.load(ROOT).settings
     for name in ("mac_16gb", "rtx_5080"):
         used, profile = wiki_update.load_profile(settings, name)

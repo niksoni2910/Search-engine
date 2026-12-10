@@ -284,8 +284,8 @@ def main() -> int:
         def fake_merges(url, model, num_ctx, system, user, think=False):
             merges = []
             if 'Topic "UPI fraud cases"' in user and 'candidate "UPI fraud"' in user:
-                merges.append({"topic": "UPI fraud cases", "into": "UPI fraud"})
-            merges.append({"topic": "Bank SMS alerts", "into": "Not a candidate"})
+                merges.append({"topic": "UPI fraud cases", "into": "UPI fraud", "same_subject": "UPI fraud"})
+            merges.append({"topic": "Bank SMS alerts", "into": "Not a candidate", "same_subject": "SMS alerts"})
             return {"merges": merges}
 
         wiki_update.ask_merges = fake_merges
