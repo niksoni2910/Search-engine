@@ -8,3 +8,6 @@ __pycache__/
 searxng/core-config/settings.yml
 # local SearXNG data
 searxng/data/
+# eval: copies of crawled articles and per-run results stay local
+eval/articles/
+eval/results/

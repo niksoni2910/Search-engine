@@ -1,0 +1,365 @@
+# Topic pairs for the duplicate-check test. same: true = one wiki page should hold both,
+# false = must not merge, null = unsure (not scored). Seeded from the merges of 2026-12-10,
+# labelled by hand. Add pairs (missed duplicates especially) as you find them.
+- topic: AMINA Tokenised Bonds
+  into: ADB Infrastructure Bonds
+  same: false
+  topic_headlines:
+  - AMINA Bank Lets Eligible Clients Hold Tokenised Bond-Backed Funds
+  into_headlines:
+  - ADB approves credit support for India's infrastructure bond market
+  - ADB approves $500 million credit-enhancement support for India's infrastructure bonds
+- topic: Antam Gold Prices
+  into: Gold Price Prediction 2027
+  same: false
+  topic_headlines:
+  - Harga emas Antam 10 Desember 2026 naik Rp 20.000, buyback menguat dan selisih harga tembus Rp 255.000
+  into_headlines:
+  - 'Today’s Gold Rate in India December 10: Gold prices up in Coimbatore, Nagpur, Visakhapatnam, Surat, Jaipur'
+  - Gold recovery to build through 2027
+- topic: Argentina Debt Risk
+  into: Fed Interest Rate Decision
+  same: false
+  topic_headlines:
+  - Is Javier Milei Making Argentina Great Again?
+  - Argentina Debt Risk Tops 900 as Fed Hikes
+  into_headlines:
+  - '‘Let Our Country Grow’: Donald Trump Rebukes Fed After Rate Increase'
+  - 'Stock market today: Major indexes fall after Fed raises interest rates, points to more hikes in 2027'
+- topic: Arun Khurana SEBI Probe
+  into: Jane Street SEBI Case
+  same: false
+  topic_headlines:
+  - SAT Rejects Arun Khurana’s Demand for 1.7 TB SEBI Email Data in IndusInd Bank Probe
+  into_headlines:
+  - Partial relief for Jane Street as SAT orders Sebi to share more trading data in defence
+  - Jane Street Case / SAT Says SEBI Can Withhold Documents Not Relied Upon In Interim Order
+- topic: Asian Markets Fed Rate Hike
+  into: Fed Interest Rate Decision
+  same: false
+  topic_headlines:
+  - Dollar strengthens after Fed rate hike, yen weakness fuels intervention concerns
+  - Asian markets mixed as investors assess Fed rate hike, Nvidia’s delayed financial disclosures
+  into_headlines:
+  - '‘Let Our Country Grow’: Donald Trump Rebukes Fed After Rate Increase'
+  - 'Stock market today: Major indexes fall after Fed raises interest rates, points to more hikes in 2027'
+- topic: Assam Investment Fraud
+  into: Yes Bank Money Laundering Case
+  same: false
+  topic_headlines:
+  - 'Rs 63-crore investment fraud: ED traces money from Assam depositors to properties and luxury assets'
+  into_headlines:
+  - How ED Uncovered Rs 1,413 Crore Money Laundering In Yes Bank Case
+  - ED attaches Rs 1,414 cr assets linked to businessman Valia in Yes Bank money laundering case
+- topic: Binance Quantum Fears
+  into: Coinbase Quantum Security
+  same: false
+  topic_headlines:
+  - Binance pushes back against quantum fears as CZ questions crypto market panic
+  into_headlines:
+  - Coinbase Global Calls Quantum Security ‘Code Red’ as It Plans for 2027 Growth
+- topic: Bitcoin SV Price
+  into: Bitcoin Price
+  same: false
+  topic_headlines:
+  - Bitcoin SV Price (BSV INR)
+  into_headlines:
+  - Bitcoin Price (BTC - USD)
+- topic: Elevate Campuses Ltd IPO
+  into: India IPO Market
+  same: false
+  topic_headlines:
+  - Elevate Campuses Ltd IPO
+  into_headlines:
+  - India IPO market set for third straight record year, bankers see stronger 2027
+  - IPO - Upcoming & Current IPO List
+- topic: EU Parcel Tax Proposal
+  into: Hong Kong Crypto Tax Breaks
+  same: false
+  topic_headlines:
+  - EU proposes new tax on small parcels, adding to fees on online imports
+  into_headlines:
+  - Hong Kong expands tax breaks to Bitcoin and Ethereum investments
+- topic: EU Sanctions on Russia
+  into: UN Sanctions ICC
+  same: false
+  topic_headlines:
+  - Bulgaria and Denmark hold up new EU sanctions package against Russia
+  into_headlines:
+  - Statement by Independent UN Experts on the International Day against Unilateral Coercive Measures (Statement)
+- topic: EUR/USD Exchange Rate
+  into: Rupee Exchange Rate
+  same: false
+  topic_headlines:
+  - EUR/USD - Euro US Dollar
+  into_headlines:
+  - Rupee rises 12 paise to 92.46 against US dollar in early trade
+  - Rupee gains 12 paise to 92.46 against US dollar after Fed rate hike
+- topic: FOMC Interest Rate Decision
+  into: Fed Interest Rate Decision
+  same: true
+  topic_headlines:
+  - U.S. Federal Open Market Committee (FOMC) Member Thomas Barkin Speaks
+  - 'December FOMC Meeting: Unanimous Rate Hike, 2027 Year-End Interest Rate Forecast at 4.6%'
+  into_headlines:
+  - '‘Let Our Country Grow’: Donald Trump Rebukes Fed After Rate Increase'
+  - 'Stock market today: Major indexes fall after Fed raises interest rates, points to more hikes in 2027'
+- topic: Gold Market Outlook 2027
+  into: Gold Price Prediction 2027
+  same: null
+  note: both are 2027 gold forecasts, but the other topic also holds daily gold rates
+  topic_headlines:
+  - 'Gold Market Outlook 2027: WGC Predicts Potential Recovery or Price Dip'
+  into_headlines:
+  - 'Today’s Gold Rate in India December 10: Gold prices up in Coimbatore, Nagpur, Visakhapatnam, Surat, Jaipur'
+  - Gold recovery to build through 2027
+- topic: Hong Kong Crypto Tax Break
+  into: Hong Kong Crypto Tax Breaks
+  same: true
+  topic_headlines:
+  - Hong Kong's Crypto Tax Break Pays Fund Managers, Not Coin Holders
+  into_headlines:
+  - Hong Kong expands tax breaks to Bitcoin and Ethereum investments
+- topic: Illegal land case ED arrest
+  into: Yes Bank Money Laundering Case
+  same: false
+  topic_headlines:
+  - 'Illegal land case: ED arrests man over money laundering charges in Uttarakhand'
+  into_headlines:
+  - How ED Uncovered Rs 1,413 Crore Money Laundering In Yes Bank Case
+  - ED attaches Rs 1,414 cr assets linked to businessman Valia in Yes Bank money laundering case
+- topic: Insurance Awareness Committee
+  into: Insurance Claim Disputes
+  same: false
+  topic_headlines:
+  - Insurance Awareness Committee (IAC-Life) and Network18, launch Educational Series to Make Life Insurance More Relatable
+  into_headlines:
+  - Health or life insurance claim rejected? Misrepresentation, exclusion—grievance platform lists top reasons for disputes
+- topic: IPO Dashboard
+  into: India IPO Market
+  same: null
+  note: a listing page, not news
+  topic_headlines:
+  - IPO Dashboard
+  into_headlines:
+  - India IPO market set for third straight record year, bankers see stronger 2027
+  - IPO - Upcoming & Current IPO List
+- topic: Navi Nifty 50 Index Fund
+  into: Nippon India ETF Nifty 50 BeES
+  same: false
+  topic_headlines:
+  - Navi Nifty 50 Index Fund Regular-Growth
+  into_headlines:
+  - Nippon India ETF Nifty 50 BeES
+- topic: Payments Regulatory Board
+  into: RBI PRB Digital Payment Review
+  same: true
+  topic_headlines:
+  - Second Meeting of Payments Regulatory Board
+  into_headlines:
+  - RBI Payments Regulatory Board reviews digital payment security measures, cross-border payment developments
+  - RBI Board Reviews Digital Payment Security Measures
+- topic: PhonePe Acquisition of Flipkart Finance
+  into: PhonePe Profitability
+  same: false
+  topic_headlines:
+  - PhonePe To Buy Flipkart Finance In ₹56.7 Crore Deal, RBI Nod Pending Ahead Of IPO
+  into_headlines:
+  - PhonePe turns profitable in H1 FY27, clocks Rs 201 cr profit after winding down Pincode
+- topic: RBI AI Supervision
+  into: RBI RAAI Guidance 2026
+  same: null
+  note: related RBI AI speech and guidance, different documents
+  topic_headlines:
+  - A Supervisory Perspective on Innovation, Resilience and Public Trust - Keynote Address by Shri Swaminathan J, Deputy Governor, Reserve Bank of India, at the Microsoft Asia Financial Services AI Innovation
+    and Regulatory Summit in Singapore on November 20, 2026 -
+  into_headlines:
+  - Guidance on Responsible Adoption of Artificial Intelligence (RAAI Guidance) in the Financial Sector, 2026
+- topic: RBI CBDC Podcast
+  into: Digital Euro
+  same: false
+  topic_headlines:
+  - 'RBI Podcast: From Paisa to Policy / Understanding Central Bank Digital Currency -'
+  into_headlines:
+  - You could be paying with digital euros by 2029
+  - The EU gets a step closer to a digital Euro.
+- topic: Remittances
+  into: Pakistan Remittances
+  same: false
+  topic_headlines:
+  - Remittances face bigger challenge beyond money transfer
+  into_headlines:
+  - Pakistani workers' remittances rise 15.6% to $3.7bn in November
+  - Pakistan's remittances rise 14.3% to $18.5b in first five months of FY27
+- topic: SBI Global Asset Management
+  into: SBI Cards and Payment Services
+  same: false
+  topic_headlines:
+  - SBI Paid 68,000 Shareholders in XRP. The Token Was the Least Important Part.
+  into_headlines:
+  - SBI Cards and Payment Services Q1 Results
+- topic: Sensex Today
+  into: Dalal Street Market Performance
+  same: true
+  topic_headlines:
+  - 'Sensex Today / Stock Market Live: Sensex down 210 pts, Nifty slips below 25,850; IT, metals top drag'
+  into_headlines:
+  - 'Stock Market Today: Sensex opens above 84,600, Nifty hovers near 26,000; IT stocks drag'
+  - 'Sensex falls 400 points, Nifty below 25,800: What is weighing on Dalal Street?'
+- topic: SNB Inflation Forecasts
+  into: Swiss National Bank Interest Rate
+  same: null
+  note: same SNB meeting, seen from the currency market
+  topic_headlines:
+  - EUR/CHF and USD/CHF Extend Gains as SNB Inflation Forecasts Undermine Tightening Case
+  into_headlines:
+  - Swiss franc falls after SNB holds rates steady
+  - Swiss central bank keeps rate unchanged at 0%
+- topic: SpiceJet Share Suspension
+  into: SpiceJet
+  same: true
+  topic_headlines:
+  - Want SpiceJet back on its feet, says aviation minister after shares suspended by BSE
+  - SpiceJet stock suspended from trading on BSE; co appeals order before SAT
+  into_headlines:
+  - SpiceJet seeks government-backed funding support as financial strain deepens in India
+  - 'SpiceJet crisis: Why airline’s shareholders can’t sell their shares, and what happens next'
+- topic: 'SpiceJet woes reveal risk in India''s airline ''graveyard'': analysts'
+  into: SpiceJet
+  same: true
+  topic_headlines:
+  - 'SpiceJet woes reveal risk in India''s airline ''graveyard'': analysts'
+  into_headlines:
+  - SpiceJet seeks government-backed funding support as financial strain deepens in India
+  - 'SpiceJet crisis: Why airline’s shareholders can’t sell their shares, and what happens next'
+- topic: Sri Lanka MSME Financing
+  into: Sri Lanka Rupee Exchange Rate
+  same: false
+  topic_headlines:
+  - HNB chief warns tighter bank lending could complicate Sri Lanka’s planned investment and MSME financing drive
+  into_headlines:
+  - Sri Lanka rupee at 333.10/15 to US dollar spot, bond yields steady to higher
+- topic: Stock markets turn negative after initial gains; IT, metal stocks drag
+  into: Dalal Street Market Performance
+  same: true
+  topic_headlines:
+  - Stock markets turn negative after initial gains; IT, metal stocks drag
+  into_headlines:
+  - 'Stock Market Today: Sensex opens above 84,600, Nifty hovers near 26,000; IT stocks drag'
+  - 'Sensex falls 400 points, Nifty below 25,800: What is weighing on Dalal Street?'
+- topic: Swiggy Instamart
+  into: Quick Commerce Economics
+  same: false
+  topic_headlines:
+  - BT ANALYSIS / Why is Swiggy taking a different ride with Instamart in the quick commerce race?
+  into_headlines:
+  - 'Quick Commerce In 2026: A Tale Of Two Balance Sheets'
+- topic: Tata Sons Listing
+  into: Tata Sons vs Tata Trusts
+  same: true
+  topic_headlines:
+  - Why is Tata Sons facing pressure to list?
+  into_headlines:
+  - 'Tata Sons vs Tata Trusts: The rules, leadership rift and battle over a potential IPO'
+- topic: UAE Water Finance
+  into: UAE Construction Finance
+  same: false
+  topic_headlines:
+  - UAE banking sector advances water finance as UN Water Conference mobilises investment to improve lives
+  into_headlines:
+  - 'UAE construction tender price inflation to hit 8% in 2026 amid supply chain disruptions: JLL'
+- topic: US Federal Reserve Interest Rate Decision
+  into: Fed Interest Rate Decision
+  same: true
+  topic_headlines:
+  - US Rate Hike Signals Cautious Start for Indian Markets on Thursday
+  - Treasury yields are little changed after Fed hike as traders await inflation data
+  into_headlines:
+  - '‘Let Our Country Grow’: Donald Trump Rebukes Fed After Rate Increase'
+  - 'Stock market today: Major indexes fall after Fed raises interest rates, points to more hikes in 2027'
+- topic: Vienna Stock Exchange
+  into: European Stock Market Decline
+  same: false
+  topic_headlines:
+  - Vienna Stock Exchange
+  into_headlines:
+  - European stocks slip as hawkish Fed signals weigh on sentiment; Germany inflation eases
+  - European shares slip as hawkish Fed and Nvidia risk sour mood
+- topic: Vista Land Bond Default
+  into: RBI Bond Market Liquidity Reforms
+  same: false
+  topic_headlines:
+  - Vista Land targets Dec. 15 for missed P3.17-B bond payment
+  into_headlines:
+  - 'RBI reforms may boost bond market liquidity, but smaller NBFCs face competition: Industry leaders'
+- topic: Vodafone Idea Share Price
+  into: Dalal Street Market Performance
+  same: false
+  topic_headlines:
+  - Vodafone Idea Share Price
+  into_headlines:
+  - 'Stock Market Today: Sensex opens above 84,600, Nifty hovers near 26,000; IT stocks drag'
+  - 'Sensex falls 400 points, Nifty below 25,800: What is weighing on Dalal Street?'
+- topic: VTB Bank India
+  into: Asset Reconstruction Company (india) Limited
+  same: false
+  topic_headlines:
+  - Alteration in the name of “JSC VTB Bank” to “VTB Bank (Public Joint-Stock Company)” in the Second Schedule to the Reserve Bank of India Act, 1934
+  into_headlines:
+  - Asset Reconstruction Company (india) Limited
+- topic: Walmart Inc
+  into: Snowflake Inc
+  same: false
+  topic_headlines:
+  - Walmart Inc. (WMT)
+  into_headlines:
+  - Snowflake Has 4 Straight Quarters of Accelerating Growth. Here's Why the Stock Is a Buy in the Market Sell-Off.
+- topic: Warsh Defends Fed Inflation Record
+  into: Fed Interest Rate Decision
+  same: null
+  note: same Fed meeting, one speech from it
+  topic_headlines:
+  - 'Stock Market News Dec. 9, 2026: Warsh Defends Fed Inflation Record After Rate Hike'
+  into_headlines:
+  - '‘Let Our Country Grow’: Donald Trump Rebukes Fed After Rate Increase'
+  - 'Stock market today: Major indexes fall after Fed raises interest rates, points to more hikes in 2027'
+- topic: Wolters Kluwer Share Buyback
+  into: ESOP Buyback Legal Issues
+  same: false
+  topic_headlines:
+  - Share Buyback Transaction Details December 3 – December 9, 2026
+  into_headlines:
+  - Why India's ESOP buyback legal playbook needs a rewrite
+- topic: World Bank India Solar Finance
+  into: UAE Construction Finance
+  same: false
+  topic_headlines:
+  - World Bank backs US$1 billion financing for Indian solar, battery storage
+  into_headlines:
+  - 'UAE construction tender price inflation to hit 8% in 2026 amid supply chain disruptions: JLL'
+# Proposed by the model in the live run of 2026-12-10 18:xx (several candidates per topic)
+- topic: Asian Markets Fed Rate Hike
+  into: FOMC Interest Rate Decision
+  same: false
+  topic_headlines:
+  - Dollar strengthens after Fed rate hike, yen weakness fuels intervention concerns
+  - Asian markets mixed as investors assess Fed rate hike, Nvidia’s delayed financial disclosures
+  into_headlines:
+  - U.S. Federal Open Market Committee (FOMC) Member Thomas Barkin Speaks
+  - 'December FOMC Meeting: Unanimous Rate Hike, 2027 Year-End Interest Rate Forecast at 4.6%'
+- topic: Illegal land case ED arrest
+  into: Assam Investment Fraud
+  same: false
+  topic_headlines:
+  - 'Illegal land case: ED arrests man over money laundering charges in Uttarakhand'
+  into_headlines:
+  - 'Rs 63-crore investment fraud: ED traces money from Assam depositors to properties and luxury assets'
+- topic: US Federal Reserve Interest Rate Decision
+  into: FOMC Interest Rate Decision
+  same: true
+  topic_headlines:
+  - US Rate Hike Signals Cautious Start for Indian Markets on Thursday
+  - Treasury yields are little changed after Fed hike as traders await inflation data
+  into_headlines:
+  - U.S. Federal Open Market Committee (FOMC) Member Thomas Barkin Speaks
+  - 'December FOMC Meeting: Unanimous Rate Hike, 2027 Year-End Interest Rate Forecast at 4.6%'

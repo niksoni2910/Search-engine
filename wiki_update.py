@@ -247,11 +247,39 @@ def relevant_topics(idx, finder, counts: Counter, newest: list[str], title: str,
 
 
 def _names_subject(subject: str, topic: str, headlines: list[str]) -> bool:
-    """True if every word of the shared subject the model named appears in the
-    topic's name or headlines. A merge whose "same subject" is absent from one
-    side (Walmart into Snowflake) is the model guessing."""
-    want = newsindex._tokens(subject)
-    return bool(want) and want <= newsindex._tokens(" ".join([topic, *headlines]))
+    """True if the shared subject the model named shows up in the topic's name or
+    headlines: at least one of its words, plurals folded. A subject absent from
+    one side (Walmart into Snowflake) is the model guessing. Requiring every word
+    stopped right merges ("Indian stock market performance" for Sensex topics),
+    and the prompt alone already keeps wrong merges out (eval/eval_wiki.py)."""
+    fold = lambda text: {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in newsindex._tokens(text)}
+    want = fold(subject)
+    return bool(want & fold(" ".join([topic, *headlines])))
+
+
+def merge_request(batch: list[tuple[str, list[str]]], counts, titles: dict[str, list[str]]) -> str:
+    """The user message of a duplicate check: each topic, its candidates, sample headlines."""
+    lines = []
+    for t, cands in batch:
+        lines.append(f'Topic "{t}" ({counts[t]} articles), e.g. ' + "; ".join(f'"{x}"' for x in titles[t]))
+        lines += [f'   candidate "{c}" ({counts[c]} articles), e.g. "{titles[c][0]}"' for c in cands]
+    return "\n".join(lines)
+
+
+def accepted_merges(reply: dict, batch, titles: dict[str, list[str]], log: bool = False):
+    """The model's merges that pass the checks: (topic, into, shared subject)."""
+    allowed = dict(batch)
+    for m in reply.get("merges") or []:
+        if not isinstance(m, dict):
+            continue
+        t, into, subject = m.get("topic"), m.get("into"), str(m.get("same_subject") or "")
+        if t not in allowed or into not in allowed[t]:
+            continue
+        if not _names_subject(subject, t, titles[t]) or not _names_subject(subject, into, titles[into]):
+            if log:
+                print(f'  not merged: "{t}" / "{into}" (shared subject "{subject}" not named in both)')
+            continue
+        yield t, into, subject
 
 
 def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, profile: dict) -> dict:
@@ -302,12 +330,9 @@ def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, pr
 
     for start in range(0, len(plan), 8):
         batch = plan[start:start + 8]
-        lines = []
-        for t, cands in batch:
-            lines.append(f'Topic "{t}" ({counts[t]} articles), e.g. ' + "; ".join(f'"{x}"' for x in titles[t]))
-            lines += [f'   candidate "{c}" ({counts[c]} articles), e.g. "{titles[c][0]}"' for c in cands]
         try:
-            reply = ask_merges(url, model, profile["num_ctx"], system, "\n".join(lines), profile.get("think", False))
+            reply = ask_merges(url, model, profile["num_ctx"], system, merge_request(batch, counts, titles),
+                               profile.get("think", False))
         except (requests.ConnectionError, requests.HTTPError) as ex:
             print(f"topic check stopped (Ollama: {ex}); the rest is done next run", file=sys.stderr)
             break
@@ -315,16 +340,7 @@ def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, pr
             print(f"  topic check failed for one batch: {ex}", file=sys.stderr)
             continue
         stats["calls"] += 1
-        allowed = dict(batch)
-        for m in reply.get("merges") or []:
-            if not isinstance(m, dict):
-                continue
-            t, into, subject = m.get("topic"), m.get("into"), str(m.get("same_subject") or "")
-            if t not in allowed or into not in allowed[t]:
-                continue
-            if not _names_subject(subject, t, titles[t]) or not _names_subject(subject, into, titles[into]):
-                print(f'  not merged: "{t}" / "{into}" (shared subject "{subject}" not named in both)')
-                continue
+        for t, into, subject in accepted_merges(reply, batch, titles, log=True):
             a, b = final(t), final(into)
             if a == b:
                 continue

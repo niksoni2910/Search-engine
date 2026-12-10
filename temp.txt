@@ -1,0 +1,23 @@
+You committed the earlier merge-log work yourself (`75b90a4`, `31b1831`), so that explains it. Only the evaluation script and today's last changes are uncommitted.
+
+The wiki is fixed: the only wrong merge from the live run, "Remittances" into "Pakistan Remittances", is undone with the new `--undo-merge`, and the three merges left are correct. But the merge test showed the duplicate check can't yet both avoid wrong merges and find most real duplicates.
+
+**The finished update run:**
+- Linking checked all 396 articles and found 166 links.
+- The topic check made 4 merges: the two SpiceJet topics into SpiceJet and Tata Sons Listing into Tata Sons vs Tata Trusts are correct; the fourth was "Remittances".
+- The strict check also blocked several correct merges, such as FOMC into the Fed decision and the Hong Kong crypto tax break. Those topics are now marked as checked and won't be looked at again on their own.
+
+**Correction to my last message:** I said the prompt alone keeps wrong merges out. That was wrong, because my test gave each topic only one candidate. In the live run, with several candidates per topic, the model did propose wrong merges (Navi into Nippon Nifty 50, PhonePe acquisition into PhonePe profitability, and others). I added those cases to the test, which now gives each topic all its candidates the way the update does. Over 3 runs:
+
+| Check on the model's shared subject | Precision | Recall |
+|---|---|---|
+| all words must appear (strict) | 100% | 40–60% |
+| any word must appear (current code) | 82–90% | 90% |
+
+**The choice is yours:** the strict rule makes no wrong merges but misses about half the real duplicates. The loose rule catches nearly all of them, but about 1 merge in 10 is wrong. In the test, the wrong ones were "Asian Markets Fed Rate Hike" into the Fed rate decision topics. That is arguably a related story rather than a wrong one; if you relabel it, the loose rule scores 100%. I'd keep the loose rule. Wrong merges are now easy to find with `--list-merges`, which shows the subject the model gave, and to undo with `--undo-merge`. I tried a prompt rule against the market-reaction mistake, but it changed nothing in the test, so I took it out.
+
+**Still open:**
+- The topics wrongly kept apart (FOMC, Hong Kong tax break, Payments Regulatory Board) need clearing from the "already checked" list if you want them merged on the next run.
+- The article test only measures something once you've corrected entries in `eval/articles.yml` and set `checked: true`.
+
+Uncommitted: the evaluation files in `eval/`, the shared merge functions and loosened check in [wiki_update.py](wiki_update.py), and the `.gitignore` lines.
