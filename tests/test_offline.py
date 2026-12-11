@@ -85,9 +85,31 @@ def main() -> int:
         cfg.settings["data_dir"] = str(tmp / "data")
         ok = True
 
-        counts = run_pipeline(cfg)
+        fetched_urls = []
+
+        def tracked_fetch(self, url):
+            fetched_urls.append(url)
+            return {"ok": True, "text": PAGES.get(url, ""), "title": "", "final_url": url}
+
+        def run_tracked(c):
+            pipeline.discover_all = lambda *a, **k: list(CANDS)
+            Fetcher.resolve_google_news = lambda self, url: url
+            Fetcher.allowed = lambda self, url: not url.endswith("/robots")
+            Fetcher.fetch = tracked_fetch
+            return dict(pipeline.run(c, force_tiers=["all"], sources={"google"}))
+
+        counts = run_tracked(cfg)
         ok &= check("pipeline", counts, {"filtered": 3, "old": 1, "saved_full": 2, "saved_partial": 1,
                                          "duplicate": 1, "blocked": 1})
+        ok &= check("duplicate title skipped before downloading",
+                    "https://ex.com/fastag-copy" not in fetched_urls, True)
+
+        # Duplicate against an already-saved story in DB is also skipped before downloading.
+        fetched_urls.clear()
+        pipeline.discover_all = lambda *a, **k: [cand("https://ex.com/fastag-repost", "FASTag annual pass sales hit a record")]
+        repost = dict(pipeline.run(cfg, force_tiers=["all"], sources={"google"}))
+        ok &= check("already-saved title duplicate skipped before download",
+                    (repost, fetched_urls), ({"duplicate": 1}, []))
 
         saved = [p for p in (tmp / "out").rglob("*.md") if "npci-issues" in p.name]
         meta = yaml.safe_load(saved[0].read_text(encoding="utf-8").split("---")[1]) if saved else {}

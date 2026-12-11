@@ -5,7 +5,7 @@
 
 # Where articles are saved. Point this at your llmwiki workspace folder
 # when you set it up, e.g. "C:/Users/AI/llmwiki/workspace/news".
-# New articles land in <output_dir>/raw/<YYYY>/<MM>/<DD>/<HH>/<slug>.md (IST)
+# New articles land in <output_dir>/raw/<domain>/<YYYY>/<MM>/<DD>/<slug>.md (IST)
 output_dir: "./wiki_inbox"
 data_dir: "./data"          # SQLite database of seen articles
 log_dir: "./logs"

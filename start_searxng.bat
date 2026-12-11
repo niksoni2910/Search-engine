@@ -15,5 +15,5 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo SearXNG is starting. Open http://localhost:8080 in a browser to check,
+echo SearXNG is starting. Open http://localhost:8888 in a browser to check,
 echo then run:  run_crawler.bat --check-searxng

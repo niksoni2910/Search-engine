@@ -13,12 +13,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import contacts, discover
+from . import contacts, discover, taxonomy
 from .config import TIERS, Config
 from .fetch import Fetcher
 from .relevance import Relevance
 from .save import save_article
-from .store import Store, clean_url
+from .store import Store, clean_url, norm_title, titles_similar
 
 log = logging.getLogger("crawler")
 
@@ -349,10 +349,36 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
     todo = kept
 
     # Fetch the most promising links first: official feeds, headline already
-    # contains a keyword, NPCI core searches, then newest first.
+    # contains a keyword, direct URLs before Google News redirects, NPCI core
+    # searches, then newest first.
     tier_rank = {"hot": 0, "all": 1, "feed": 2, "hindi": 3}
-    todo.sort(key=lambda c: (not c.keep_all, not c.extra["title_hit"], tier_rank.get(c.tier, 5),
-                             -(c.published.timestamp() if c.published else 0)))
+    todo.sort(key=lambda c: (not c.keep_all, not c.extra["title_hit"], "news.google.com" in c.url,
+                             tier_rank.get(c.tier, 5), -(c.published.timestamp() if c.published else 0)))
+
+    # Deduplicate near-identical headlines before downloading so duplicate URLs
+    # from multiple searches or aggregators don't waste fetch/decode slots.
+    title_sim = float(fcfg.get("title_similarity", 0.85))
+    sim_window = int(fcfg.get("similarity_window_days", 3))
+    deduped_todo = []
+    batch_titles: list[tuple[str, str]] = []
+    for c in todo:
+        dup = store.similar_title(c.title, title_sim, sim_window) if c.title else None
+        if not dup and c.title:
+            nt = norm_title(c.title)
+            if len(nt) >= 20:
+                for other_url, other_nt in batch_titles:
+                    if titles_similar(nt, other_nt, title_sim):
+                        dup = other_url
+                        break
+                if not dup:
+                    batch_titles.append((c.url, nt))
+        if dup:
+            counts["duplicate"] += 1
+            if not dry_run:
+                store.record(c.url, "duplicate", c.title, f"same story as {dup}")
+            continue
+        deduped_todo.append(c)
+    todo = deduped_todo
 
     if dry_run:
         for c in todo:
@@ -519,13 +545,25 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
     host = urlsplit(final_url).netloc
     if host.endswith("news.google.com") and c.source_host:
         host = c.source_host  # undecoded Google link: report the real publisher
+    source_type = cfg.domain_type(host)
     published = c.published.isoformat() if c.published else (page.get("date") or None)
     found = contacts.extract(body_for_match, host) if cfg.settings.get("contacts", {}).get("enabled", True) else []
+    business_lines = rel.business_lines(body_for_match)
+    impact_areas = rel.impact_areas(body_for_match)
+    domain = taxonomy.primary_domain(
+        title=title,
+        business_lines=business_lines,
+        impact_areas=impact_areas,
+        is_global=bool(c.extra.get("global")),
+        source_type=source_type,
+        has_scam_contact=any(item.get("category") == "scam_reported" for item in found),
+    )
     meta = {
         "title": title,
+        "domain": domain,
         "source": c.source_name or page.get("sitename") or host,
         "source_domain": host,
-        "source_type": cfg.domain_type(host),
+        "source_type": source_type,
         "url": final_url,
         "published": published,
         "fetched": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -534,8 +572,8 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
         "weak_matches": weak[:10] if not matched else None,
         "npci_mentioned": rel.npci_mentioned(body_for_match),
         "npci_entities": rel.npci_entities(body_for_match),
-        "npci_business_lines": rel.business_lines(body_for_match),
-        "impact_areas": rel.impact_areas(body_for_match),
+        "npci_business_lines": business_lines,
+        "impact_areas": impact_areas,
         "tier": rel.best_tier(matched) or c.tier,
         "global": True if c.extra.get("global") else None,
         "contacts": found or None,
@@ -599,17 +637,29 @@ def _recheck(c, net, cfg, store, rel, fcfg, out_dir, counts, force=False):
         previous = Path(old_path).relative_to(out_dir).as_posix()
     except ValueError:
         previous = str(old_path)
+    business_lines = rel.business_lines(body_for_match)
+    impact_areas = rel.impact_areas(body_for_match)
+    found_contacts = (contacts.extract(body_for_match, host)
+                      if cfg.settings.get("contacts", {}).get("enabled", True) else None) or None
+    domain = taxonomy.primary_domain(
+        title=title,
+        business_lines=business_lines,
+        impact_areas=impact_areas,
+        is_global=bool(meta.get("global")),
+        source_type=str(meta.get("source_type") or ""),
+        has_scam_contact=any(item.get("category") == "scam_reported" for item in (found_contacts or ())),
+    )
     meta.update({
+        "domain": domain,
         "published": published,
         "fetched": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         "matched_keywords": matched[:10],
         "weak_matches": weak[:10] if not matched else None,
         "npci_mentioned": rel.npci_mentioned(body_for_match),
         "npci_entities": rel.npci_entities(body_for_match),
-        "npci_business_lines": rel.business_lines(body_for_match),
-        "impact_areas": rel.impact_areas(body_for_match),
-        "contacts": (contacts.extract(body_for_match, host)
-                     if cfg.settings.get("contacts", {}).get("enabled", True) else None) or None,
+        "npci_business_lines": business_lines,
+        "impact_areas": impact_areas,
+        "contacts": found_contacts,
         "status": "full",
         "words": words,
         "version": version,

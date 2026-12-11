@@ -11,7 +11,7 @@ FETCH     download the page (polite: robots.txt, per-site delay)
 EXTRACT   pull out the article text with trafilatura
 FILTER    keyword match, context rules, junk words, age
 CONTACTS  phone numbers, emails, UPI IDs, scam websites (full values retained)
-SAVE      wiki_inbox/raw/YYYY/MM/DD/HH/<slug>.md (IST) with front matter
+SAVE      wiki_inbox/raw/<domain>/YYYY/MM/DD/<slug>.md (IST) with front matter
 ```
 
 ## 1. Setup (once)
@@ -54,10 +54,11 @@ hours is treated as left over from a crash). Since article downloads are
 uncapped, an unusually large run can outlast the 3-hour schedule; the next
 scheduled start will be refused rather than overlap it.
 
-New articles appear in `wiki_inbox\raw\<YYYY>\<MM>\<DD>\<HH>\`, with date and
-hour folders based on India Standard Time (IST). Existing articles keep their
-current paths. The log is
-`logs\crawler.log`.
+New articles appear in `wiki_inbox\raw\<domain>\<YYYY>\<MM>\<DD>\`, grouped by
+domain (`payments`, `fraud-and-cybersecurity`, `policy-and-regulation`,
+`companies-and-markets`, `global-finance`, `financial-services-and-technology`)
+with date folders based on India Standard Time (IST). Existing articles keep
+their current paths. The log is `logs\crawler.log`.
 
 ## 3. Run it every three hours
 
@@ -386,11 +387,11 @@ Use one or the other on a given wiki folder.
 ## 7. SearXNG for keyword search
 
 The `searxng\` folder holds a ready Docker setup: JSON output on, the
-limiter off, and reachable only from this PC (127.0.0.1:8080).
+limiter off, and reachable only from this PC (127.0.0.1:8888).
 
 1. Install **Docker Desktop** for Windows (it uses WSL 2) and start it.
 2. Run `start_searxng.bat`. The first start downloads the image.
-3. Open http://localhost:8080 and try a search to see that it works.
+3. Open http://localhost:8888 and try a search to see that it works.
 4. Run `run_crawler.bat --check-searxng`. It should print `OK` and a
    result count.
 5. In `config\settings.yml`, keep `searxng.enabled: true`.

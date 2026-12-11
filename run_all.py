@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -29,8 +30,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 VENV = ROOT / ".venv"
 PY = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-SEARXNG_URL = "http://localhost:8080/"
+DEFAULT_SEARXNG_URL = "http://localhost:8888/"
 OLLAMA_URL = "http://localhost:11434/api/version"
+
+
+def searxng_url() -> str:
+    """Read searxng.base_url from config/settings.yml without requiring PyYAML."""
+    cfg_file = ROOT / "config" / "settings.yml"
+    try:
+        text = cfg_file.read_text(encoding="utf-8")
+    except OSError:
+        return DEFAULT_SEARXNG_URL
+    m = re.search(r"^searxng:\s*(?:\n(?:[ \t]+.*|\s*#.*|\s*))*?\n[ \t]+base_url:\s*[\"']?([^\"'\s#]+)",
+                  text, re.M)
+    return (m.group(1).rstrip("/") + "/") if m else DEFAULT_SEARXNG_URL
 
 
 def say(text: str) -> None:
@@ -82,8 +95,9 @@ def start_searxng() -> None:
     if run([str(PY), "searxng/make_settings.py"]) or run(["docker", "compose", "up", "-d"], ROOT / "searxng"):
         print("Could not start SearXNG (is Docker running?). Continuing without it.")
         return
-    print("Waiting for SearXNG ..." if not answers(SEARXNG_URL) else "SearXNG is up.")
-    if not wait_for(SEARXNG_URL, 40):
+    url = searxng_url()
+    print("Waiting for SearXNG ..." if not answers(url) else "SearXNG is up.")
+    if not wait_for(url, 40):
         print("SearXNG did not answer in 40 s. Continuing; the crawler will check again.")
 
 

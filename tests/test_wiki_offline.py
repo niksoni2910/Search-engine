@@ -45,8 +45,14 @@ def main() -> None:
         with patch("crawler.save.dt.datetime") as mock_datetime:
             mock_datetime.now.return_value = fixed_now
             path = save_article(Path(tmp), {"title": "IST check", "url": "https://ex.com/ist"}, "test")
-        mock_datetime.now.assert_called_once_with(save_module.IST)
-        assert path.parent.parts[-4:] == ("2025", "01", "02", "03"), path
+            pay_path = save_article(
+                Path(tmp),
+                {"title": "UPI outage update", "url": "https://ex.com/upi", "npci_business_lines": ["UPI"]},
+                "test",
+            )
+        assert mock_datetime.now.call_count == 2
+        assert path.parent.parts[-4:] == ("financial-services-and-technology", "2025", "01", "02"), path
+        assert pay_path.parent.parts[-4:] == ("payments", "2025", "01", "02"), pay_path
 
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
@@ -65,20 +71,32 @@ def main() -> None:
                                 {"type": "phone", "value": "9876543210", "category": "scam_reported", "context": "x"},
                                 {"type": "phone", "value": "9876543233", "category": "private"}]}, "two")
 
-        assert len(list(base.glob("raw/????/??/??/??/*.md"))) == 5, "expected year/month/day/hour folders"
+        assert len(list(base.glob("raw/*/????/??/??/*.md"))) == 5, "expected domain/year/month/day folders"
 
         def fake(url, model, num_ctx, system, user, think):
             if "# bad" in user:
                 return {"topic": "x"}          # incomplete reply
             return dict(GOOD, topic="upi FRAUD" if "# two" in user else "UPI fraud")
 
+        # Seed a legacy flat topic file to verify migration cleanup.
+        legacy_topic = base / "wiki" / "topics" / "old-flat-topic.md"
+        legacy_topic.parent.mkdir(parents=True, exist_ok=True)
+        legacy_topic.write_text(f"{wiki_update.MARKER}\n# Old\n", encoding="utf-8")
+
         wiki_update.ask_model = fake
         args = ["--output-dir", tmp]
         assert wiki_update.main(args) == 1, "a failed article must fail the run"
-        topics = list((base / "wiki" / "topics").glob("*.md"))
-        assert [p.name for p in topics] == ["upi-fraud.md"], topics
+        assert not legacy_topic.exists(), "legacy flat topic page should be cleaned up"
+        topics = [p for p in (base / "wiki" / "topics").rglob("*.md") if p.name != "index.md"]
+        assert [p.relative_to(base / "wiki" / "topics").as_posix() for p in topics] == [
+            "fraud-and-cybersecurity/upi-fraud.md"
+        ], topics
         page = topics[0].read_text(encoding="utf-8")
         assert page.count("- **") == 4 and "(headline only)" in page
+        # Links in depth-2 topic pages must resolve back to raw/.
+        import re as _re
+        raw_refs = _re.findall(r"\[raw\]\(<([^>]+)>\)", page)
+        assert raw_refs and all((topics[0].parent / ref).resolve().exists() for ref in raw_refs), raw_refs
         global_digest = (base / "wiki" / "this-week-global.md").read_text(encoding="utf-8")
         assert "two" in global_digest, "global articles should remain in the global digest"
         tree_dir = base / "wiki" / "pageindex"
@@ -116,7 +134,10 @@ def main() -> None:
         idx.close()
         graph = json.loads((base / "wiki" / "relationships.json").read_text(encoding="utf-8"))
         assert graph["format"] == "finance-news-entity-graph-v2" and graph["generated_by"] == "wiki_update.py"
-        assert (base / "wiki" / "entity-graph.md").exists() and (base / "wiki" / "entities" / "npci.md").exists()
+        assert (base / "wiki" / "entity-graph.md").exists() and \
+            (base / "wiki" / "entities" / "organisations" / "npci.md").exists()
+        assert (base / "wiki" / "topics" / "index.md").exists() and \
+            (base / "wiki" / "entities" / "index.md").exists()
 
         def choose_first(query, parent, children, limit):
             return [child["id"] for child in children[:limit]]
@@ -149,10 +170,20 @@ def main() -> None:
         assert topics[0].read_text(encoding="utf-8").count("- **") == 5
 
         # A re-fetched article replaces its old file: the old entry disappears.
-        old = next(base.glob("raw/????/??/??/??/fresh-*.md"))
+        old = next(base.glob("raw/*/????/??/??/fresh-*.md"))
         old.unlink()
         assert wiki_update.main(args) == 0
         assert topics[0].read_text(encoding="utf-8").count("- **") == 4
+
+        # Undated entries must never leak into this-week.md or this-week-global.md.
+        undated_pages = wiki_update.build_pages([
+            {**GOOD, "date": "undated", "title": "Undated local", "source": "Ex", "url": "https://ex.com/u1",
+             "raw": "raw/u1.md", "partial": False, "global": False, "entities": []},
+            {**GOOD, "date": "undated", "title": "Undated global", "source": "Ex", "url": "https://ex.com/u2",
+             "raw": "raw/u2.md", "partial": False, "global": True, "entities": []},
+        ])
+        assert "Undated local" not in undated_pages["this-week.md"]
+        assert "Undated global" not in undated_pages["this-week-global.md"]
 
         # A hand-written page is never overwritten.
         (base / "wiki" / "index.md").write_text("mine", encoding="utf-8")
@@ -227,7 +258,7 @@ def main() -> None:
         assert wiki_update.main(["--output-dir", tmp, "--undo-merge", "spicejet share suspension"]) == 0
         topics_now = {e["title"]: e["topic"] for e in stored(base).values()}
         assert topics_now["SpiceJet share suspension sj3"] == "SpiceJet share suspension", topics_now
-        assert (base / "wiki" / "topics" / "spicejet-share-suspension.md").exists()
+        assert list((base / "wiki" / "topics").rglob("spicejet-share-suspension.md")), "undone topic page missing"
         store = EntryStore(base / "wiki_entries.db")
         assert store.merges() == [] and store.resolve_topic("SpiceJet share suspension") == "SpiceJet share suspension"
         assert "SpiceJet share suspension" in store.reviewed()

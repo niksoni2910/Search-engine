@@ -57,17 +57,28 @@ def main() -> int:
     args = ap.parse_args()
 
     base = args.output_dir or output_dir()
-    if args.all:
-        folder, tag = base / "raw", "all"
-    else:
-        y, m, d = args.day.split("-")
-        folder, tag = base / "raw" / y / m / d, args.day
-    if not folder.exists():
-        print(f"no articles in {folder}")
+    raw_root = base / "raw"
+    if not raw_root.exists():
+        print(f"no articles in {raw_root}")
         return 1
+    if args.all:
+        paths, tag = sorted(raw_root.rglob("*.md")), "all"
+    else:
+        try:
+            dt.date.fromisoformat(args.day)
+        except ValueError:
+            print(f"invalid date {args.day!r}; expected YYYY-MM-DD")
+            return 2
+        y, m, d = args.day.split("-")
+        day_dirs = [p for p in [raw_root / y / m / d, *raw_root.glob(f"*/{y}/{m}/{d}")] if p.is_dir()]
+        if not day_dirs:
+            print(f"no articles for {args.day} in {raw_root}")
+            return 1
+        paths = sorted({p for folder in day_dirs for p in folder.rglob("*.md")})
+        tag = args.day
 
     items = []
-    for p in sorted(folder.rglob("*.md")):
+    for p in paths:
         text = p.read_text(encoding="utf-8")
         m = re.match(r"---\r?\n(.*?)\r?\n---\r?\n(.*)", text, re.S)
         if not m:

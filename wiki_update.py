@@ -2,8 +2,8 @@
 
 Run after crawl.py:   python wiki_update.py [--dry-run] [--max-files 40]
 
-Layout under output_dir:  raw/YYYY/MM/DD/HH/*.md (IST; evidence, never edited)
-                          wiki/            (pages built by this script)
+Layout under output_dir:  raw/<domain>/YYYY/MM/DD/*.md (IST; evidence, never edited)
+                          wiki/                         (pages built by this script)
 
 The model reads one article at a time and returns a small JSON record.
 Records are kept in <output_dir>/wiki_entries.db (one row per article) and
@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from crawler import config as config_mod  # noqa: E402
 from crawler import contacts as contacts_mod  # noqa: E402
+from crawler import taxonomy  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
 from crawler.graph import RELATION_TYPES, normalise_relation  # noqa: E402
 from crawler.runlock import AlreadyRunning, run_lock  # noqa: E402
@@ -423,6 +424,13 @@ def check(reply: dict) -> dict:
     return reply
 
 
+def _date_from_meta(meta: dict, rel: str) -> str:
+    if meta.get("published"):
+        return str(meta["published"])[:10]
+    m = re.search(r"(\d{4})[\\/](\d{2})[\\/](\d{2})", rel)
+    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else "undated"
+
+
 def make_entry(rel: str, meta: dict, reply: dict, topics, resolve=None) -> dict:
     """`topics`: known topic names; `resolve`: maps a merged topic's old name
     to its current one."""
@@ -434,7 +442,7 @@ def make_entry(rel: str, meta: dict, reply: dict, topics, resolve=None) -> dict:
     return {
         **{k: reply[k] for k in SCHEMA["properties"]},
         "topic": topic,
-        "date": str(meta.get("published") or "-".join(Path(rel).parts[1:-1]))[:10],
+        "date": _date_from_meta(meta, rel),
         "title": clean(str(meta.get("title") or Path(rel).stem)),
         "source": clean(str(meta.get("source") or "unknown")),
         "url": str(meta.get("url") or ""),
@@ -474,19 +482,50 @@ def write_if_changed(path: Path, text: str) -> bool:
     return True
 
 
+def _entry_domain(e: dict) -> str:
+    return taxonomy.primary_domain(
+        title=str(e.get("title") or ""),
+        topic=str(e.get("topic") or ""),
+        business_lines=e.get("business_lines") or (),
+        is_scam=bool(e.get("is_scam")),
+        is_law=bool(e.get("is_law")),
+        is_global=bool(e.get("global")),
+    )
+
+
+def _topic_layout(entries: list[dict]) -> tuple[dict[str, str], dict[str, list[tuple[str, str, list[dict]]]]]:
+    """Group topics under their primary domain:
+    returns (topic_key -> relative wiki path, domain -> [(title, path, items)])."""
+    newest = sorted(entries, key=lambda e: (e["date"], e["raw"]), reverse=True)
+    by_slug: dict[str, list[dict]] = {}
+    for e in newest:
+        by_slug.setdefault(slug(e["topic"]), []).append(e)
+    topic_paths: dict[str, str] = {}
+    by_domain: dict[str, list[tuple[str, str, list[dict]]]] = {}
+    for key, items in by_slug.items():
+        counts = Counter(_entry_domain(e) for e in items)
+        domain = min(counts, key=lambda d: (-counts[d], taxonomy.DOMAIN_ORDER.get(d, 99)))
+        rel = f"topics/{taxonomy.domain_slug(domain)}/{key}.md"
+        topic_paths[key] = rel
+        by_domain.setdefault(domain, []).append((items[0]["topic"], rel, items))
+    return topic_paths, by_domain
+
+
 def links(e: dict, up: str = "") -> str:
     """Source link and raw file link; `up` leads from the page back to wiki/."""
     web = f"[{e['source']}]({e['url']})" if e["url"] else e["source"]
     return f"{web}, [raw](<{up}../{e['raw']}>)"
 
 
-def topic_link(e: dict, up: str = "") -> str:
-    return f"[{e['topic']}]({up}topics/{slug(e['topic'])}.md)"
+def topic_link(e: dict, up: str = "", topic_paths: dict[str, str] | None = None) -> str:
+    key = slug(e["topic"])
+    rel = (topic_paths or {}).get(key) or f"topics/{taxonomy.domain_slug(_entry_domain(e))}/{key}.md"
+    return f"[{e['topic']}](<{up}{rel}>)"
 
 
-def bullet(e: dict, up: str = "", with_topic: bool = False) -> str:
+def bullet(e: dict, up: str = "", with_topic: bool = False, topic_paths: dict[str, str] | None = None) -> str:
     note = " (headline only)" if e["partial"] else ""
-    topic = f" Topic: {topic_link(e, up)}." if with_topic else ""
+    topic = f" Topic: {topic_link(e, up, topic_paths)}." if with_topic else ""
     why = f" *For NPCI:* {clean(e['why'])}" if e["npci_relevant"] and e["why"].strip() else ""
     return (f"- **{e['date']}** {e['title']}{note}: {clean(e['summary'])}{why}{topic} "
             f"({links(e, up)})")
@@ -522,7 +561,7 @@ def gather_contacts(base: Path, rels: list[str]) -> tuple[list[dict], int]:
             rows.append({**c, "raw": rel, "url": str(meta.get("url") or ""),
                          "source": clean(str(meta.get("source") or "unknown")),
                          "title": clean(str(meta.get("title") or Path(rel).stem)),
-                         "date": str(meta.get("published") or "-".join(Path(rel).parts[1:-1]))[:10]})
+                         "date": _date_from_meta(meta, rel)})
     return rows, private
 
 
@@ -569,17 +608,22 @@ def relation_line(r: dict, name) -> str:
             f"({details + '; ' if details else ''}{count})")
 
 
-def entity_pages(idx, entries: list[dict], graph: dict) -> dict[str, tuple[str, str]]:
-    """entities/<name>.md for every entity named in at least two articles,
-    plus entity-graph.md: who is linked to whom, with the evidence."""
+def entity_pages(idx, entries: list[dict], graph: dict,
+                 topic_paths: dict[str, str] | None = None) -> dict[str, tuple[str, str]]:
+    """entities/<kind>/<name>.md for every entity named in at least two articles,
+    entities/<kind>/index.md, entities/index.md, and entity-graph.md."""
     by_raw = {e["raw"]: e for e in entries}
     pages: dict[str, tuple[str, str]] = {}
-    has_page = set()
+    entity_paths: dict[str, str] = {}
+    by_kind: dict[str, list[tuple[str, str, int, str]]] = {}
     for node in graph["nodes"]:
         if node["articles"] < 2:
             continue
         name = node["name"]
-        has_page.add(name)
+        kslug = taxonomy.entity_kind_slug(node["kind"])
+        rel = f"entities/{kslug}/{slug(name)}.md"
+        entity_paths[name] = rel
+        by_kind.setdefault(kslug, []).append((name, f"{slug(name)}.md", node["articles"], str(node["last_seen"])))
         rels = [r for r in graph["relations"] if name in (r["source"], r["target"])][:40]
         together = [(r["target"] if r["source"] == name else r["source"], r["articles"])
                     for r in graph["co_mentions"] if name in (r["source"], r["target"])][:15]
@@ -597,10 +641,22 @@ def entity_pages(idx, entries: list[dict], graph: dict) -> dict[str, tuple[str, 
             lines += ["## Often named together", "",
                       ", ".join(f"{clean(n)} ({k})" for n, k in together), ""]
         lines += ["## Articles", ""]
-        lines += [bullet(by_raw[r], "../", with_topic=True) for r in raws if r in by_raw]
-        pages[f"entities/{slug(name)}.md"] = (name, "\n".join(lines))
+        lines += [bullet(by_raw[r], "../../", with_topic=True, topic_paths=topic_paths)
+                  for r in raws if r in by_raw]
+        pages[rel] = (name, "\n".join(lines))
 
-    link = lambda n: f"[{clean(n)}](<entities/{slug(n)}.md>)" if n in has_page else clean(n)
+    if by_kind:
+        kind_index_lines = ["Entities mentioned in two or more articles, grouped by type.", ""]
+        for kslug, items in sorted(by_kind.items()):
+            title = kslug.replace("-", " ").capitalize()
+            kind_index_lines.append(f"- [{title}](<{kslug}/index.md>) ({len(items)})")
+            k_lines = [f"{len(items)} entities, most mentioned first.", ""]
+            for name, fname, count, last_seen in sorted(items, key=lambda x: (-x[2], x[0].lower())):
+                k_lines.append(f"- [{clean(name)}](<{fname}>) ({count} articles, last {last_seen})")
+            pages[f"entities/{kslug}/index.md"] = (f"Entities: {title}", "\n".join(k_lines))
+        pages["entities/index.md"] = ("Entities", "\n".join(kind_index_lines))
+
+    link = lambda n: f"[{clean(n)}](<{entity_paths[n]}>)" if n in entity_paths else clean(n)
     body = ["Names come from keywords.yml and from the model; relations are what the model read in "
             "each article (\"RBI fined X\"), so check the article before relying on one.", "",
             "## Most mentioned", "", "| Name | Kind | Articles | Last seen |", "|---|---|---|---|"]
@@ -622,52 +678,76 @@ def entity_pages(idx, entries: list[dict], graph: dict) -> dict[str, tuple[str, 
 
 
 def build_pages(entries: list[dict], contact_pages: dict | None = None,
-                extra_pages: dict | None = None) -> dict[str, str]:
+                extra_pages: dict | None = None,
+                topic_layout: tuple[dict[str, str], dict[str, list[tuple[str, str, list[dict]]]]] | None = None) -> dict[str, str]:
     newest = sorted(entries, key=lambda e: (e["date"], e["raw"]), reverse=True)
     pages: dict[str, tuple[str, str]] = dict(contact_pages or {})
 
-    topics: dict[str, list[dict]] = {}
-    for e in newest:
-        topics.setdefault(slug(e["topic"]), []).append(e)
-    for key, items in topics.items():
-        pages[f"topics/{key}.md"] = (items[0]["topic"], "\n".join(bullet(e, "../") for e in items))
+    topic_paths, by_domain = topic_layout or _topic_layout(newest)
+    domain_lines: list[str] = []
+    for domain, topic_list in sorted(by_domain.items(), key=lambda x: taxonomy.DOMAIN_ORDER.get(x[0], 99)):
+        dslug = taxonomy.domain_slug(domain)
+        d_articles = sum(len(items) for _, _, items in topic_list)
+        domain_lines.append(f"- [{domain}](<{dslug}/index.md>) ({len(topic_list)} topics, {d_articles} articles)")
+        d_rows = [f"{len(topic_list)} topics, {d_articles} articles.", ""]
+        for title, rel, items in sorted(topic_list, key=lambda x: (-len(x[2]), x[2][0]["date"], x[0].lower())):
+            pages[rel] = (title, "\n".join(bullet(e, "../../", topic_paths=topic_paths) for e in items))
+            d_rows.append(f"- [{title}](<{Path(rel).name}>) ({len(items)} articles, latest {items[0]['date']})")
+        pages[f"topics/{dslug}/index.md"] = (domain, "\n".join(d_rows))
+    if domain_lines:
+        pages["topics/index.md"] = ("Topics by domain", "\n".join(domain_lines))
 
     week = str(dt.date.today() - dt.timedelta(days=7))
     for name, title, is_global in (("this-week.md", "This week in payments", False),
                                    ("this-week-global.md", "This week in global finance", True)):
-        items = [e for e in newest if e["global"] == is_global and e["date"] >= week]
+        items = [e for e in newest
+                 if e["global"] == is_global and re.match(r"\d{4}-\d{2}-\d{2}", e["date"]) and e["date"] >= week]
         items.sort(key=lambda e: (not (e["npci_relevant"] and e["size"] == "high"),
                                   not e.get("keyword_matched", e.get("tier1", False))))
-        pages[name] = (title, "\n".join(bullet(e, with_topic=True) for e in items))
+        pages[name] = (title, "\n".join(bullet(e, with_topic=True, topic_paths=topic_paths) for e in items))
 
     rows = ["| Date | What happened | Business lines | Type | Size | Horizon | Why | Sources |",
             "|---|---|---|---|---|---|---|---|"]
     for e in sorted((e for e in newest if e["npci_relevant"]),
                     key=lambda e: (e["date"], -SIZE_ORDER[e["size"]]), reverse=True):
         lines = ", ".join(clean(x) for x in e["business_lines"])
-        rows.append(f"| {e['date']} | {clean(e['summary'])} ({topic_link(e)}) | {lines} | "
+        rows.append(f"| {e['date']} | {clean(e['summary'])} ({topic_link(e, topic_paths=topic_paths)}) | {lines} | "
                     f"{e['impact_type']} | {e['size']} | {e['horizon']} | {clean(e['why'])} | {links(e)} |")
     pages["npci-impact-register.md"] = ("NPCI impact register", "\n".join(rows))
 
     pages["laws-and-enforcement.md"] = ("Laws and enforcement tracker", "\n".join(
-        f"{bullet(e, with_topic=True)} Status: {e['law_status']}." for e in newest if e["is_law"]))
+        f"{bullet(e, with_topic=True, topic_paths=topic_paths)} Status: {e['law_status']}." for e in newest if e["is_law"]))
     pages["scam-and-fraud-patterns.md"] = ("Scam and fraud patterns", "\n".join(
-        bullet(e, with_topic=True) for e in newest if e["is_scam"]))
+        bullet(e, with_topic=True, topic_paths=topic_paths) for e in newest if e["is_scam"]))
 
     for name in sorted({n for e in newest for n in e["entities"]}):
         pages[f"companies/{slug(name)}.md"] = (name, "\n".join(
-            bullet(e, "../", with_topic=True) for e in newest if name in e["entities"]))
+            bullet(e, "../", with_topic=True, topic_paths=topic_paths) for e in newest if name in e["entities"]))
 
     pages.update(extra_pages or {})
-    listed = {p: t for p, (t, _) in pages.items() if not p.startswith("entities/")}
-    index = "\n".join(f"- [{title}](<{path}>)" for path, title in sorted(listed.items()))
-    n_entities = sum(1 for p in pages if p.startswith("entities/"))
+    top_listed = {
+        p: t for p, (t, _) in pages.items()
+        if not p.startswith(("topics/", "entities/")) or p in ("topics/index.md", "entities/index.md")
+    }
+    index_parts = ["\n".join(f"- [{title}](<{path}>)" for path, title in sorted(top_listed.items()))]
+    if by_domain:
+        dom_section = ["## Topics by domain", ""]
+        for domain, topic_list in sorted(by_domain.items(), key=lambda x: taxonomy.DOMAIN_ORDER.get(x[0], 99)):
+            dslug = taxonomy.domain_slug(domain)
+            d_articles = sum(len(items) for _, _, items in topic_list)
+            dom_section.append(
+                f"- [{domain}](<topics/{dslug}/index.md>) ({len(topic_list)} topics, {d_articles} articles)")
+        index_parts.append("\n".join(dom_section))
+    n_entities = sum(1 for p in pages if p.startswith("entities/") and not p.endswith("/index.md"))
     if n_entities:
-        index += f"\n\n{n_entities} entity pages: see the [entity graph](<entity-graph.md>)."
-    index += "\n\nMachine-readable: [PageIndex tree](<pageindex/index.json>) (year, month and day files), "
-    index += "[entity graph](<relationships.json>); "
-    index += "full-text search and graph in `news_index.db` (used by `run_wiki_query.bat`)."
-    pages["index.md"] = ("Index", index)
+        index_parts.append(
+            f"{n_entities} entity pages under [entities](<entities/index.md>); see the [entity graph](<entity-graph.md>).")
+    index_parts.append(
+        "Machine-readable: [PageIndex tree](<pageindex/index.json>) (year, month and day files), "
+        "[entity graph](<relationships.json>); "
+        "full-text search and graph in `news_index.db` (used by `run_wiki_query.bat`)."
+    )
+    pages["index.md"] = ("Index", "\n\n".join(index_parts))
     return {path: f"{MARKER}\n# {title}\n\n{body or '_Nothing yet._'}\n"
             for path, (title, body) in pages.items()}
 
@@ -771,9 +851,10 @@ def write_wiki(wiki: Path, entries: list[dict], contacts: tuple[list[dict], int]
     touched this run (None = all)."""
     contact_pages, csvs = contact_files(contacts[0])
     graph = idx.entity_graph()
-    extra = entity_pages(idx, entries, graph)
+    layout = _topic_layout(entries)
+    extra = entity_pages(idx, entries, graph, topic_paths=layout[0])
     extra["article-links.md"] = ("Article links", links_page(idx))
-    pages = build_pages(entries, contact_pages, extra)
+    pages = build_pages(entries, contact_pages, extra, topic_layout=layout)
     for rel in pages:
         path = wiki / rel
         if path.exists() and not path.read_text(encoding="utf-8").startswith(MARKER):
@@ -796,16 +877,26 @@ def write_wiki(wiki: Path, entries: list[dict], contacts: tuple[list[dict], int]
                 raise RuntimeError(f"{path} is not valid generated JSON; move it away first") from ex
             if not isinstance(previous, dict) or previous.get("generated_by") != "wiki_update.py":
                 raise RuntimeError(f"{path} was not built by this script; move it away first")
-    # Pages from an earlier layout, entities that dropped out, days without
-    # articles: removed, but only files this script wrote.
+    # Pages from an earlier layout, entities/topics that moved or dropped out,
+    # days without articles: removed, but only files this script wrote.
     live_tree = live_pageindex_files(idx)
     stale = [p for p in tree_dir.rglob("*.json") if p.relative_to(wiki).as_posix() not in live_tree]
-    for old in [*wiki.glob("entities/*.md"), wiki / "relationships.md", old_tree, *stale]:
+    old_md = [p for folder in ("topics", "entities", "companies") if (wiki / folder).exists()
+              for p in (wiki / folder).rglob("*.md")]
+    for old in [*old_md, wiki / "relationships.md", old_tree, *stale]:
         rel = old.relative_to(wiki).as_posix()
         if not old.exists() or rel in pages:
             continue
         if old.suffix == ".json" or old.read_text(encoding="utf-8").startswith(MARKER):
             old.unlink()
+    for folder in ("topics", "entities"):
+        root_dir = wiki / folder
+        if root_dir.exists():
+            for sub in sorted((p for p in root_dir.rglob("*") if p.is_dir()), reverse=True):
+                try:
+                    sub.rmdir()
+                except OSError:
+                    pass
     for rel, text in pages.items():
         write_if_changed(wiki / rel, text)
     for rel, text in csvs.items():

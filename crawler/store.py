@@ -30,6 +30,16 @@ def norm_title(title: str) -> str:
     return re.sub(r"[^\w]+", " ", (title or "").lower(), flags=re.UNICODE).strip()
 
 
+def titles_similar(nt_a: str, nt_b: str, threshold: float) -> bool:
+    """True when two normalized titles meet the similarity threshold."""
+    if not nt_a or not nt_b:
+        return False
+    la, lb = len(nt_a), len(nt_b)
+    if 2 * min(la, lb) < threshold * (la + lb):
+        return False
+    return difflib.SequenceMatcher(None, nt_a, nt_b).ratio() >= threshold
+
+
 def now_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
@@ -41,6 +51,7 @@ class Store:
         self._pending_cursor: dict[str, int] = {}
         self._pending_feed_cache: dict[str, tuple] = {}
         self._pending_searched: list[str] = []
+        self._recent_titles_cache: dict[int, list[tuple[str, str]]] = {}
         self.db.executescript(
             """
             CREATE TABLE IF NOT EXISTS links (
@@ -97,6 +108,7 @@ class Store:
 
     def record(self, url: str, status: str, title: str = "", reason: str = "", saved_path: str = "") -> None:
         h, ts = url_hash(url), now_iso()
+        cleaned, nt = clean_url(url), norm_title(title)
         row = self.db.execute("SELECT attempts FROM links WHERE url_hash=?", (h,)).fetchone()
         attempts = (row[0] if row else 0) + (1 if status == "failed" else 0)
         self.db.execute(
@@ -107,9 +119,12 @@ class Store:
                  norm_title=COALESCE(NULLIF(excluded.norm_title,''),links.norm_title),
                  status=excluded.status, reason=excluded.reason, attempts=excluded.attempts,
                  saved_path=excluded.saved_path, updated=excluded.updated""",
-            (h, clean_url(url), title, norm_title(title), status, reason, attempts, saved_path, ts, ts),
+            (h, cleaned, title, nt, status, reason, attempts, saved_path, ts, ts),
         )
         self.db.commit()
+        if status in ("saved", "partial") and nt:
+            for cached in self._recent_titles_cache.values():
+                cached.append((cleaned, nt))
 
     def recheck_due(self, url: str, hours: float, days: float) -> dict | None:
         """A saved article that is worth downloading again: first seen less than
@@ -142,13 +157,16 @@ class Store:
         nt = norm_title(title)
         if len(nt) < 20:
             return None
-        since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=window_days)).isoformat()
-        rows = self.db.execute(
-            "SELECT url, norm_title FROM links WHERE status IN ('saved','partial') AND first_seen >= ?",
-            (since,),
-        ).fetchall()
+        rows = self._recent_titles_cache.get(window_days)
+        if rows is None:
+            since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=window_days)).isoformat()
+            rows = self.db.execute(
+                "SELECT url, norm_title FROM links WHERE status IN ('saved','partial') AND first_seen >= ?",
+                (since,),
+            ).fetchall()
+            self._recent_titles_cache[window_days] = list(rows)
         for url, other in rows:
-            if other and difflib.SequenceMatcher(None, nt, other).ratio() >= threshold:
+            if titles_similar(nt, other, threshold):
                 return url
         return None
 

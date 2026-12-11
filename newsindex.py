@@ -37,6 +37,7 @@ from pathlib import Path
 import yaml
 
 from crawler.graph import RELATION_TYPES, SYMMETRIC, acronym_of, name_key, name_problem, normalise_relation, tidy_name
+from crawler.taxonomy import FALLBACK_TOPIC, classify_domains
 
 INDEX_VERSION = 3          # 2: relation types, name keys, aliases; 3: article links
 LINK_WINDOW_DAYS = 30      # earlier articles a new one is compared with
@@ -56,23 +57,6 @@ STOP_WORDS = {
     "over", "said", "says", "that", "the", "their", "there", "these", "this", "through", "under", "was",
     "were", "what", "when", "where", "which", "who", "why", "will", "with", "would", "you", "your",
     "tell", "give", "show", "list", "happened", "happening", "any", "all", "been", "being", "than",
-}
-
-DOMAIN_RULES = (   # (domain, title/topic pattern); first matches win, at most two per article
-    ("Fraud & Cybersecurity", r"\b(fraud|scam|cyber|phishing|breach|hack\w*|ransomware|mule|digital arrest)\b"),
-    ("Policy & Regulation", r"\b(regulat\w*|compliance|circular|guideline|policy|notification|directive|"
-                            r"legislation|law|bill|rules?|court|penalt\w*|ban)\b"),
-    ("Companies & Markets", r"\b(ipo|funding|acquisition|acquires?|merger|investment|valuation|drhp|"
-                            r"raises|stake|shares?|results|profit)\b"),
-    ("Payments", r"\b(upi|rupay|fastag|netc|imps|nach|aeps|bbps|payments?|remittance|wallets?|cards?)\b"),
-)
-FALLBACK_TOPIC = {
-    "Fraud & Cybersecurity": "Fraud and security",
-    "Policy & Regulation": "Financial rules and compliance",
-    "Companies & Markets": "Corporate activity",
-    "Global Finance": "International developments",
-    "Payments": "Payments and transfers",
-    "Financial Services & Technology": "Fintech and technology",
 }
 
 SCHEMA = """
@@ -193,20 +177,14 @@ def article_content_sections(body: str, raw: str, max_chars: int = 2400) -> list
 
 def places_for(entry: dict) -> list[tuple[str, str]]:
     """(domain, topic) pairs for the tree: up to two domains, two topics each."""
-    text = " ".join(str(entry.get(k) or "") for k in ("topic", "title")).lower()
-    domains = []
-    if entry.get("is_scam"):
-        domains.append("Fraud & Cybersecurity")
-    if entry.get("is_law"):
-        domains.append("Policy & Regulation")
-    for name, pattern in DOMAIN_RULES:
-        if name not in domains and re.search(pattern, text):
-            domains.append(name)
-    if entry.get("global") and "Global Finance" not in domains:
-        domains.insert(0 if not domains else 1, "Global Finance")
-    if entry.get("business_lines") and "Payments" not in domains:
-        domains.append("Payments")
-    domains = domains[:2] or ["Financial Services & Technology"]
+    domains = classify_domains(
+        title=str(entry.get("title") or ""),
+        topic=str(entry.get("topic") or ""),
+        business_lines=entry.get("business_lines") or (),
+        is_scam=bool(entry.get("is_scam")),
+        is_law=bool(entry.get("is_law")),
+        is_global=bool(entry.get("global")),
+    )
     lines = [clean(x) for x in entry.get("business_lines") or [] if clean(x)][:2]
     out = []
     for d in domains:
@@ -633,11 +611,38 @@ class NewsIndex:
             hi = str(day + dt.timedelta(days=STORY_WINDOW_DAYS))
         except ValueError:
             lo, hi = "0000", "9999"
+        # Fetch all candidate stories' members and shared rare entities in batched
+        # queries instead of querying per story / per entity (avoids N+1 queries).
+        story_members: dict[int, list] = {}
+        for m in self.db.execute(
+            "SELECT a.story_id, a.id, a.title, a.topic FROM articles a "
+            "JOIN stories s ON s.id = a.story_id "
+            "WHERE s.last_date >= ? AND s.first_date <= ?",
+            (lo, hi),
+        ):
+            story_members.setdefault(m["story_id"], []).append(m)
+
+        story_rare: dict[int, set[int]] = {}
+        if story_members and specific:
+            marks = ",".join("?" * len(specific))
+            entity_df = dict(self.db.execute(
+                f"SELECT entity_id, COUNT(*) FROM mentions WHERE entity_id IN ({marks}) GROUP BY entity_id",
+                list(specific),
+            ).fetchall())
+            rare_specific = [e for e in specific if entity_df.get(e, 0) <= rare_limit]
+            if rare_specific:
+                rmarks = ",".join("?" * len(rare_specific))
+                for sid, eid in self.db.execute(
+                    f"SELECT DISTINCT a.story_id, m.entity_id FROM mentions m "
+                    f"JOIN articles a ON a.id = m.article_id "
+                    f"JOIN stories s ON s.id = a.story_id "
+                    f"WHERE s.last_date >= ? AND s.first_date <= ? AND m.entity_id IN ({rmarks})",
+                    [lo, hi, *rare_specific],
+                ):
+                    story_rare.setdefault(sid, set()).add(eid)
+
         best, best_score = None, 0.0
-        for st in self.db.execute("SELECT id FROM stories WHERE last_date >= ? AND first_date <= ?", (lo, hi)):
-            members = self.db.execute("SELECT id, title, topic FROM articles WHERE story_id = ?", (st["id"],)).fetchall()
-            if not members:
-                continue
+        for sid, members in story_members.items():
             sim = 0.0
             for m in members:
                 other = _tokens(m["title"])
@@ -646,11 +651,7 @@ class NewsIndex:
                     sim = max(sim, sum(idf(t) for t in toks & other) / union)
             same_topic = bool(topic) and any(slug(m["topic"]) == slug(topic) for m in members)
             other_topic = bool(topic) and not same_topic and all(m["topic"] for m in members)
-            ids = [m["id"] for m in members]
-            shared = {r[0] for r in self.db.execute(
-                f"SELECT DISTINCT entity_id FROM mentions WHERE article_id IN ({','.join('?' * len(ids))})", ids)} & specific
-            rare_shared = [e for e in shared if self.db.execute(
-                "SELECT COUNT(*) FROM mentions WHERE entity_id = ?", (e,)).fetchone()[0] <= rare_limit]
+            rare_shared = story_rare.get(sid, set())
             if same_topic:              # the model put both on one topic page
                 ok = sim >= 0.15 or bool(rare_shared)
             elif other_topic:           # ... or on different ones
@@ -660,7 +661,7 @@ class NewsIndex:
             if ok:
                 score = sim + 0.1 * len(rare_shared) + 0.1 * same_topic
                 if score > best_score:
-                    best, best_score = st["id"], score
+                    best, best_score = sid, score
         if best is not None:
             self.db.execute("UPDATE stories SET first_date = MIN(first_date, ?), last_date = MAX(last_date, ?) "
                             "WHERE id = ?", (date or "9999", date or "0000", best))
