@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import threading
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -47,7 +48,10 @@ def now_iso() -> str:
 class Store:
     def __init__(self, db_path: Path):
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(db_path)
+        # Search workers write links while the run is still going, so a
+        # stopped crawl can fetch them on the next start.
+        self.db = sqlite3.connect(db_path, check_same_thread=False)
+        self._lock = threading.RLock()
         self._pending_cursor: dict[str, int] = {}
         self._pending_feed_cache: dict[str, tuple] = {}
         self._pending_searched: list[str] = []
@@ -111,17 +115,19 @@ class Store:
         cleaned, nt = clean_url(url), norm_title(title)
         row = self.db.execute("SELECT attempts FROM links WHERE url_hash=?", (h,)).fetchone()
         attempts = (row[0] if row else 0) + (1 if status == "failed" else 0)
-        self.db.execute(
-            """INSERT INTO links(url_hash,url,title,norm_title,status,reason,attempts,saved_path,first_seen,updated)
-               VALUES(?,?,?,?,?,?,?,?,?,?)
-               ON CONFLICT(url_hash) DO UPDATE SET
-                 title=COALESCE(NULLIF(excluded.title,''),links.title),
-                 norm_title=COALESCE(NULLIF(excluded.norm_title,''),links.norm_title),
-                 status=excluded.status, reason=excluded.reason, attempts=excluded.attempts,
-                 saved_path=excluded.saved_path, updated=excluded.updated""",
-            (h, cleaned, title, nt, status, reason, attempts, saved_path, ts, ts),
-        )
-        self.db.commit()
+        with self._lock:
+            self.db.execute(
+                """INSERT INTO links(url_hash,url,title,norm_title,status,reason,attempts,saved_path,first_seen,updated)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(url_hash) DO UPDATE SET
+                     title=COALESCE(NULLIF(excluded.title,''),links.title),
+                     norm_title=COALESCE(NULLIF(excluded.norm_title,''),links.norm_title),
+                     status=excluded.status, reason=excluded.reason, attempts=excluded.attempts,
+                     saved_path=excluded.saved_path, updated=excluded.updated""",
+                (h, cleaned, title, nt, status, reason, attempts, saved_path, ts, ts),
+            )
+            self.db.execute("DELETE FROM queue WHERE url_hash=?", (h,))
+            self.db.commit()
         if status in ("saved", "partial") and nt:
             for cached in self._recent_titles_cache.values():
                 cached.append((cleaned, nt))
@@ -207,9 +213,22 @@ class Store:
 
     def searched(self, key: str) -> None:
         """Remember a search; saved at the end of the run (commit_searched)."""
-        self._pending_searched.append(key)
+        with self._lock:
+            self._pending_searched.append(key)
+
+    def note_search(self, key: str) -> None:
+        """Remember one finished search immediately, so a stopped run keeps it."""
+        with self._lock:
+            self._pending_searched.append(key)
+            self._flush_searched(dt.datetime.now(dt.timezone.utc))
 
     def commit_searched(self, when: dt.datetime) -> None:
+        with self._lock:
+            self._flush_searched(when)
+
+    def _flush_searched(self, when: dt.datetime) -> None:
+        if not self._pending_searched:
+            return
         self.db.executemany(
             "INSERT INTO term_state VALUES (?, ?) ON CONFLICT(query) DO UPDATE SET last_searched=excluded.last_searched",
             [(k, when.isoformat(timespec="seconds")) for k in dict.fromkeys(self._pending_searched)])
@@ -224,18 +243,34 @@ class Store:
             d["published"] = c.published.isoformat() if c.published else None
             d["extra"] = {k: v for k, v in (c.extra or {}).items() if isinstance(v, (str, int, float, bool))}
             rows.append((url_hash(c.url), json.dumps(d), now_iso()))
-        self.db.executemany("INSERT OR REPLACE INTO queue VALUES (?, ?, ?)", rows)
-        self.db.commit()
+        with self._lock:
+            self.db.executemany("INSERT OR REPLACE INTO queue VALUES (?, ?, ?)", rows)
+            self.db.commit()
 
     def queue_take(self, max_age_days: float, remove: bool = True) -> list[dict]:
         """Links left over from earlier runs (newest first); dropped once older than max_age_days."""
         since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=max_age_days)).isoformat(timespec="seconds")
-        self.db.execute("DELETE FROM queue WHERE added < ?", (since,))
-        rows = [json.loads(r[0]) for r in self.db.execute("SELECT data FROM queue ORDER BY added DESC")]
-        if remove:
-            self.db.execute("DELETE FROM queue")
-        self.db.commit()
+        with self._lock:
+            self.db.execute("DELETE FROM queue WHERE added < ?", (since,))
+            rows = [json.loads(r[0]) for r in self.db.execute("SELECT data FROM queue ORDER BY added DESC")]
+            if remove:
+                self.db.execute("DELETE FROM queue")
+            self.db.commit()
         return rows
+
+    def queue_clear(self) -> int:
+        """Drop every link still waiting from an earlier run. Returns how many."""
+        with self._lock:
+            n = self.db.execute("SELECT COUNT(*) FROM queue").fetchone()[0]
+            self.db.execute("DELETE FROM queue")
+            self.db.commit()
+            return n
+
+    def queue_drop(self, url: str) -> None:
+        """The link has been handled, so a later run should not fetch it again."""
+        with self._lock:
+            self.db.execute("DELETE FROM queue WHERE url_hash=?", (url_hash(url),))
+            self.db.commit()
 
     # ---------------- feed cache ----------------
     def feed_cache(self, url: str) -> tuple[str | None, str | None]:

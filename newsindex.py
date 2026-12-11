@@ -756,15 +756,17 @@ class NewsIndex:
         return [dict(r, hub=i in hubs) for i in ids
                 for r in [self.db.execute("SELECT * FROM entities WHERE id=?", (i,)).fetchone()]]
 
-    def entity_articles(self, entity_ids: list[int], dates=None, limit: int = 15) -> list[dict]:
-        """Articles naming the most of these entities, newest first."""
+    def entity_articles(self, entity_ids: list[int], dates=None, limit: int = 15,
+                        newest: bool = False) -> list[dict]:
+        """Articles naming these entities. By mention count, unless `newest`."""
         if not entity_ids:
             return []
         dsql, dargs = self._date_sql(dates)
         marks = ",".join("?" * len(entity_ids))
+        order = "a.date DESC, a.id" if newest else "hits DESC, a.date DESC"
         rows = self.db.execute(
             f"SELECT a.*, COUNT(*) hits FROM mentions m JOIN articles a ON a.id = m.article_id "
-            f"WHERE m.entity_id IN ({marks}){dsql} GROUP BY a.id ORDER BY hits DESC, a.date DESC LIMIT ?",
+            f"WHERE m.entity_id IN ({marks}){dsql} GROUP BY a.id ORDER BY {order} LIMIT ?",
             [*entity_ids, *dargs, limit]).fetchall()
         return [dict(r) for r in rows]
 

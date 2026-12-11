@@ -363,3 +363,49 @@
   into_headlines:
   - U.S. Federal Open Market Committee (FOMC) Member Thomas Barkin Speaks
   - 'December FOMC Meeting: Unanimous Rate Hike, 2027 Year-End Interest Rate Forecast at 4.6%'
+# Wrong merges from the article eval of 2026-12-11. Different stories that only
+# share a broad word (gold, tax, fraud, insurance, SEBI).
+- topic: Gold Price Correction
+  into: Fed Interest Rate Decision
+  same: false
+  topic_headlines:
+  - 'Gold price correction: How rupee depreciation has supported Indian investors'' returns'
+  - Gold recovery to build through 2027
+  into_headlines:
+  - 'Fed Chairman Warsh: When I think about financial conditions, my first look isn''t the stock market'
+  - 'Fed raises rates by 25 bps, signals more hikes'
+- topic: Insurance Awareness Committee
+  into: Nigeria Insurance Reform
+  same: false
+  topic_headlines:
+  - Insurance Awareness Committee (IAC-Life) and Network18, launch Educational Series to Make Life Insurance More Relatable
+  into_headlines:
+  - CIoD, NAICOM harp on corporate governance
+- topic: Japan Restaurant Tax Support
+  into: Capital Gains Tax 2027
+  same: false
+  topic_headlines:
+  - Japan govt. sets financial support for restaurants
+  into_headlines:
+  - 'Capital Gains Tax 2027: What is LTCG and STCG? Tax rates, exemptions and Budget expectations'
+- topic: Assam Investment Fraud
+  into: GoMillions Fraud Case
+  same: false
+  topic_headlines:
+  - 'Rs 63-crore investment fraud: ED traces money from Assam depositors to properties and luxury assets'
+  into_headlines:
+  - ED Attaches Six Flats in Guwahati, Land in Kaziranga in Alleged Rs 4.32-cr fraud case
+- topic: CSC Cyber Fraud Case
+  into: Fake Android Apps Fraud
+  same: false
+  topic_headlines:
+  - Two held in MP for laundering ₹8.10 lakh cyber fraud proceeds through CSC platform
+  into_headlines:
+  - India arrests 49 in crackdown on cyber fraud network using fake Android apps across 8 states
+- topic: Four Season Farms SEBI Case
+  into: SEBI WhatsApp Scam Alert
+  same: false
+  topic_headlines:
+  - Conviction by the Special Court in the prosecution case SEBI vs. Four Season Farms Ltd. and Others
+  into_headlines:
+  - SEBI and WhatsApp strengthen collaboration on investment scams awareness; WhatsApp launches Scam Alert

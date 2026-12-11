@@ -13,8 +13,11 @@ Connection types:
   (different amounts, dates, outcomes or claims).
 
 Most earlier articles are only on a similar subject: leave those out. Same
-company, same product or same regulator is not enough on its own. Only link
-when the articles themselves show the connection; do not guess.
+company, same product or same regulator is not enough on its own. A later
+story about a different company, case, or market is not a follow-up just
+because both mention the same regulator, the same rate decision, or the
+word fraud. Only link when the articles themselves show the connection;
+do not guess.
 
 Reply with JSON only, matching the schema: for each connected earlier
 article, its number n, the type, and why: one short sentence naming the

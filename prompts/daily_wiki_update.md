@@ -28,7 +28,9 @@ not conclusions.
 Process every raw article added since your last run:
 
 1. **Group by story.** Several articles may cover the same event; treat
-   them as one story and cite all of them.
+   them as one story and cite all of them. A price move is not the
+   decision that moved it, and two cases that share an agency or the
+   word fraud are still different stories.
 2. **Update topic pages.** For each story, find the wiki page for its
    topic (e.g. "UPI market share cap", "FASTag annual pass", "RBI card
    transaction directions 2026") and add a dated entry: what happened,

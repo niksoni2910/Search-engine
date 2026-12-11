@@ -537,7 +537,7 @@ def eval_links(cfg) -> dict | None:
 
 
 def eval_questions(cfg) -> dict | None:
-    """Recall@k of the shortlist. The model is not asked to pick or to answer."""
+    """Recall@k after the model picks titles. Full-text search is only the fallback."""
     if not QUESTIONS_FILE.exists():
         return None
     rows = yaml.safe_load(QUESTIONS_FILE.read_text(encoding="utf-8")) or []
@@ -545,6 +545,9 @@ def eval_questions(cfg) -> dict | None:
     if not db.exists():
         return {"skipped": "no news index; run a wiki update first"}
     import wiki_query  # local: it pulls the query stack only when this file exists
+    _name, profile = wiki_update.load_profile(cfg.settings, None)
+    model, url = profile["model"], profile["url"]
+    think, num_ctx = profile.get("think", False), profile["num_ctx"]
     idx = newsindex.NewsIndex(db, EntityFinder(cfg))
     try:
         scored = []
@@ -552,20 +555,34 @@ def eval_questions(cfg) -> dict | None:
             question = row["question"]
             k = int(row.get("k") or 8)
             gold = set(row.get("raws") or [])
-            cands, _, _ = wiki_query.gather(
-                idx, None, question, wiki_query.parse_dates(question), None, use_tree=False)
-            ranked = sorted(cands.values(), key=lambda c: (-c.get("score", 0.0), c.get("raw") or ""))
-            top = {c.get("raw") for c in ranked[:k]}
+            cands, names, _ = wiki_query.gather(
+                idx, None, question, wiki_query.parse_dates(question), None, use_tree=False, enough=k)
+            short = wiki_query.shortlist(cands)
+            picked = wiki_query.pick_articles(url, model, num_ctx, think, question, short, k)
+            if picked is None:
+                if not any("keyword search" in r for c in cands.values() for r in c["reasons"]):
+                    for rank, a in enumerate(idx.search(
+                            question, [e["name"] for e in names], wiki_query.parse_dates(question), limit=25)):
+                        c = cands.setdefault(a["id"], {**a, "reasons": [], "score": 0.0})
+                        c["reasons"].append("keyword search (fallback)")
+                        c["score"] += 0.6 / (1 + rank * 0.15)
+                    short = wiki_query.shortlist(cands)
+                top = {c.get("raw") for c in short[:k]}
+            else:
+                by_id = {c["id"]: c for c in short}
+                top = {by_id[i]["raw"] for i in picked if i in by_id}
             hit = len(gold & top)
+            missed = sorted(Path(raw).name for raw in gold - top)
             scored.append({"question": question, "k": k, "gold": len(gold), "hit": hit,
-                           "recall": ratio(hit, len(gold))})
+                           "recall": ratio(hit, len(gold)), "missed": missed})
     finally:
         idx.close()
     recalls = [s["recall"] for s in scored if s["recall"] is not None]
     return {"n": len(scored), "recall_at_k": round(sum(recalls) / len(recalls), 3) if recalls else None,
             "questions": scored,
-            "note": "Shortlist from the entity graph, article links and full-text search, "
-                    "before the model picks or writes an answer. The page tree is not walked."}
+            "note": "The model picks up to 8 titles from articles that name the question's entities. "
+                    "Full-text search runs only when fewer than 8 articles match, or the pick fails. "
+                    "The page tree is not walked and the model does not write the answer."}
 
 
 def eval_keep(cfg) -> dict | None:

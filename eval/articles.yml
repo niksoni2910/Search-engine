@@ -6,7 +6,7 @@
 # (subject / relation / object), summary_facts (claims the summary must cover).
 - raw: raw/2026/12/10/16/2026-latest-special-fraud-losses-reach-286-4-billion-yen-how-to-protec-1280a6.md
   title: '(2026 Latest) Special Fraud Losses Reach 286.4 Billion Yen: How to Protect Yourself from Phone Calls Impersonating Police and Social Media Scams'
-  checked: false
+  checked: true
   group: Japan Special Fraud
   npci_relevant: false
   is_scam: true
@@ -18,7 +18,7 @@
 - raw: raw/2026/12/10/16/a-supervisory-perspective-on-innovation-resilience-and-public-trust-ke-e8d81e.md
   title: A Supervisory Perspective on Innovation, Resilience and Public Trust - Keynote Address by Shri Swaminathan J, Deputy Governor, Reserve Bank of India, at the Microsoft Asia Financial Services AI
     Innovation and Regulatory Summit in Singapore on November 20, 2026 -
-  checked: false
+  checked: true
   group: RBI AI Supervision
   npci_relevant: true
   is_scam: false
@@ -29,7 +29,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/aci-worldwide-introduces-suite-for-ai-initiated-purchases-fc06d2.md
   title: ACI Worldwide introduces suite for AI-initiated purchases
-  checked: false
+  checked: true
   group: ACI Worldwide
   npci_relevant: false
   is_scam: false
@@ -40,7 +40,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/ai-attacks-hit-unemployment-benefit-payment-systems-in-at-least-17-us-b56688.md
   title: AI Attacks Hit Unemployment Benefit Payment Systems in at Least 17 US States — AP
-  checked: false
+  checked: true
   group: US Unemployment AI Fraud
   npci_relevant: false
   is_scam: true
@@ -51,7 +51,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/antares-capital-invests-in-allianzs-new-sconset-re-ii-life-reinsurance-b1c0ed.md
   title: Antares Capital invests in Allianz’s new Sconset Re II life reinsurance sidecar
-  checked: false
+  checked: true
   group: Antares Capital Allianz Reinsurance
   npci_relevant: false
   is_scam: false
@@ -62,7 +62,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/atomberg-technologies-ipo-review-should-you-watch-this-upcoming-ipo-a46190.md
   title: 'Atomberg Technologies IPO Review: Should You Watch This Upcoming IPO?'
-  checked: false
+  checked: true
   group: Atomberg Technologies IPO
   npci_relevant: false
   is_scam: false
@@ -73,7 +73,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/aud-inr-australian-dollar-indian-rupee-25d8de.md
   title: AUD/INR - Australian Dollar Indian Rupee
-  checked: false
+  checked: true
   group: AUD/INR Exchange Rate
   npci_relevant: false
   is_scam: false
@@ -84,7 +84,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/big-banks-race-to-move-cash-on-weekends-as-stablecoins-run-24-7-c5c3c4.md
   title: Big Banks Race to Move Cash on Weekends as Stablecoins Run 24/7
-  checked: false
+  checked: true
   group: Stablecoins vs Traditional Banking
   npci_relevant: false
   is_scam: false
@@ -95,7 +95,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/bitcoin-and-gold-selloff-puts-tethers-usdt-safety-net-to-the-test-86e9c8.md
   title: Bitcoin and Gold Selloff Puts Tether’s USDT Safety Net to the Test
-  checked: false
+  checked: true
   group: Tether USDT Stability
   npci_relevant: false
   is_scam: false
@@ -106,7 +106,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/btc-at-50-000-level-despite-rate-hike-how-to-interpret-the-fomc-decisi-773da9.md
   title: 'BTC at $50,000 Level Despite Rate Hike: How to Interpret the FOMC Decision'
-  checked: false
+  checked: true
   group: FOMC Interest Rate Decision
   npci_relevant: false
   is_scam: false
@@ -117,7 +117,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/capital-gains-tax-2027-what-is-ltcg-and-stcg-tax-rates-exemptions-and-ee8387.md
   title: 'Capital Gains Tax 2027: What is LTCG and STCG? Tax rates, exemptions and Budget expectations'
-  checked: false
+  checked: true
   group: Capital Gains Tax 2027
   npci_relevant: false
   is_scam: false
@@ -128,7 +128,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/cash-strapped-spicejet-s-chair-ajay-singh-pushes-govt-for-195-million-dfc0f3.md
   title: Cash-strapped SpiceJet's chair Ajay Singh pushes govt for $195 million in tax refunds, loans
-  checked: false
+  checked: true
   group: SpiceJet
   npci_relevant: false
   is_scam: false
@@ -139,7 +139,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/ciod-naicom-harp-on-corporate-governance-f60410.md
   title: CIoD, NAICOM harp on corporate governance
-  checked: false
+  checked: true
   group: CIoD Nigeria Corporate Governance
   npci_relevant: false
   is_scam: false
@@ -150,7 +150,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/coforge-analyst-day-it-major-eyes-1-trillion-ai-opportunity-but-stock-f07d05.md
   title: 'Coforge analyst day: IT major eyes $1 trillion AI opportunity but stock gets three downgrades'
-  checked: false
+  checked: true
   group: Coforge
   npci_relevant: false
   is_scam: false
@@ -161,7 +161,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/compare-best-exchange-rates-c360fc.md
   title: Compare Best Exchange Rates
-  checked: false
+  checked: true
   group: Compare Best Exchange Rates
   npci_relevant: false
   is_scam: false
@@ -172,7 +172,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/computer-age-management-services-share-price-0818c5.md
   title: Computer Age Management Services share price
-  checked: false
+  checked: true
   group: Computer Age Management Services
   npci_relevant: false
   is_scam: false
@@ -183,7 +183,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/conviction-by-the-special-court-in-the-prosecution-case-sebi-vs-four-s-801d6e.md
   title: Conviction by the Special Court in the prosecution case SEBI vs. Four Season Farms Ltd. and Others (SEBI Spl Case No. 428/ 2014)
-  checked: false
+  checked: true
   group: Four Season Farms SEBI Case
   npci_relevant: false
   is_scam: false
@@ -194,7 +194,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/crypto-scammer-could-lose-his-ferrari-rolex-and-portugal-villa-e88b8e.md
   title: Crypto scammer could lose his Ferrari, Rolex, and Portugal villa
-  checked: false
+  checked: true
   group: Crypto Scammer Ferrari
   npci_relevant: false
   is_scam: true
@@ -205,7 +205,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/dalal-street-ends-in-red-it-stocks-drag-sensex-down-700-points-nifty-t-8298f0.md
   title: 'Dalal Street Ends In Red, IT Stocks Drag: Sensex Down 700 Points, Nifty Tests 25,700'
-  checked: false
+  checked: true
   group: Dalal Street Market Performance
   npci_relevant: false
   is_scam: false
@@ -216,7 +216,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/december-fomc-meeting-unanimous-rate-hike-2027-year-end-interest-rate-547a21.md
   title: 'December FOMC Meeting: Unanimous Rate Hike, 2027 Year-End Interest Rate Forecast at 4.6%'
-  checked: false
+  checked: true
   group: FOMC Interest Rate Decision
   npci_relevant: false
   is_scam: false
@@ -227,7 +227,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/digital-euro-could-reprice-nexi-stock-and-european-payments-shares-2c7ed3.md
   title: Digital Euro Could Reprice Nexi Stock And European Payments Shares
-  checked: false
+  checked: true
   group: Digital Euro
   npci_relevant: false
   is_scam: false
@@ -238,7 +238,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/digital-euro-moves-closer-to-reality-as-cyprus-prepares-for-2027-pilot-1e2830.md
   title: Digital euro moves closer to reality as Cyprus prepares for 2027 pilot
-  checked: false
+  checked: true
   group: Digital Euro
   npci_relevant: false
   is_scam: false
@@ -249,7 +249,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/ed-arrests-noida-based-ex-film-producer-in-mahadev-betting-app-money-l-93c7df.md
   title: ED arrests Noida-based ex-film producer in Mahadev betting app money-laundering case
-  checked: false
+  checked: true
   group: Mahadev Betting App Case
   npci_relevant: false
   is_scam: true
@@ -260,7 +260,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/ed-attaches-1-414-crore-assets-of-suraksha-arc-alleges-yes-bank-funds-d28d5c.md
   title: ED attaches ₹1,414 crore assets of Suraksha ARC, alleges YES Bank funds were routed back to bank
-  checked: false
+  checked: true
   group: Suraksha ARC ED Case
   npci_relevant: false
   is_scam: false
@@ -271,7 +271,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/ed-attaches-1-414-crore-of-suraksha-arc-assets-says-yes-bank-funded-th-9309cc.md
   title: ED Attaches ₹1,414 Crore of Suraksha ARC Assets, Says YES Bank Funded the Purchase of Its Own Bad Loans
-  checked: false
+  checked: true
   group: Suraksha ARC ED Case
   npci_relevant: false
   is_scam: false
@@ -282,7 +282,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/ed-attaches-six-flats-in-guwahati-land-in-kaziranga-in-alleged-rs-4-32-1e38e8.md
   title: ED Attaches Six Flats in Guwahati, Land in Kaziranga in Alleged Rs 4.32-cr fraud case
-  checked: false
+  checked: true
   group: GoMillions Fraud Case
   npci_relevant: false
   is_scam: true
@@ -293,7 +293,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/ed-raids-in-uttarakhand-govt-land-grab-case-ed15c6.md
   title: ED raids in Uttarakhand govt land grab case
-  checked: false
+  checked: true
   group: Suraksha ARC ED Case
   npci_relevant: false
   is_scam: false
@@ -304,7 +304,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/edited-transcript-of-the-reserve-bank-of-indias-post-monetary-policy-p-2f5864.md
   title: 'Edited Transcript of the Reserve Bank of India’s Post-Monetary Policy Press Conference: December 4, 2026 (Friday) -'
-  checked: false
+  checked: true
   group: RBI Monetary Policy December 2026
   npci_relevant: false
   is_scam: false
@@ -315,7 +315,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/elite-entry-nse-enters-6-lakh-crore-m-cap-club-9th-most-valuable-compa-6708fd.md
   title: Elite entry! NSE enters ₹6 lakh crore m-cap club; 9th most valuable company now - Top 10 list; up 38% from IPO price
-  checked: false
+  checked: true
   group: NSE Market Capitalization
   npci_relevant: false
   is_scam: false
@@ -326,7 +326,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/eu-agrees-digital-euro-law-with-holding-caps-and-free-basic-payments-c77d55.md
   title: EU agrees digital euro law with holding caps and free basic payments
-  checked: false
+  checked: true
   group: Digital Euro
   npci_relevant: false
   is_scam: false
@@ -337,7 +337,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/eu-greenlights-the-digital-euro-europes-answer-to-dollar-stablecoins-e125b7.md
   title: EU Greenlights the Digital Euro, Europe’s Answer to Dollar Stablecoins
-  checked: false
+  checked: true
   group: Digital Euro
   npci_relevant: false
   is_scam: false
@@ -348,7 +348,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/eu-reaches-landmark-digital-euro-agreement-as-europe-seeks-greater-mon-bf3b48.md
   title: EU Reaches Landmark Digital Euro Agreement as Europe Seeks Greater Monetary Independence
-  checked: false
+  checked: true
   group: Digital Euro
   npci_relevant: false
   is_scam: false
@@ -359,7 +359,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/eu-strikes-deal-on-digital-euro-91ea48.md
   title: EU strikes deal on digital euro
-  checked: false
+  checked: true
   group: Digital Euro
   npci_relevant: false
   is_scam: false
@@ -370,7 +370,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/european-indexes-fall-as-tech-bank-stocks-weaken-f89230.md
   title: European indexes fall as tech, bank stocks weaken
-  checked: false
+  checked: true
   group: European Stock Market Decline
   npci_relevant: false
   is_scam: false
@@ -381,7 +381,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/european-parliament-announces-digital-euro-agreement-as-2029-f08e89.md
   title: European Parliament Announces Digital Euro Agreement as 2029
-  checked: false
+  checked: true
   group: Digital Euro
   npci_relevant: false
   is_scam: false
@@ -392,7 +392,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/european-shares-slip-as-hawkish-fed-and-nvidia-risk-sour-mood-996dca.md
   title: European shares slip as hawkish Fed and Nvidia risk sour mood
-  checked: false
+  checked: true
   group: European Stock Market Decline
   npci_relevant: false
   is_scam: false
@@ -403,7 +403,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/european-stocks-slip-as-hawkish-fed-signals-weigh-on-sentiment-germany-270308.md
   title: European stocks slip as hawkish Fed signals weigh on sentiment; Germany inflation eases
-  checked: false
+  checked: true
   group: European Stock Market Decline
   npci_relevant: false
   is_scam: false
@@ -414,7 +414,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/exact-code-to-spot-as-100-energy-payment-from-andy-burnham-hits-bank-a-bdd467.md
   title: Exact code to spot as £100 energy payment from Andy Burnham hits bank accounts
-  checked: false
+  checked: true
   group: UK Energy Rebate Scheme
   npci_relevant: false
   is_scam: false
@@ -425,7 +425,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/fed-chairman-warsh-when-i-think-about-financial-conditions-my-first-lo-d84116.md
   title: 'Fed Chairman Warsh: When I think about financial conditions, my first look isn''t the stock market'
-  checked: false
+  checked: true
   group: Fed Interest Rate Decision
   npci_relevant: false
   is_scam: false
@@ -436,7 +436,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/fed-raises-rates-by-25-bps-signals-more-hikes-should-gold-etf-investor-0e0659.md
   title: 'Fed raises rates by 25 bps, signals more hikes: Should gold ETF investors brace for lower returns in 2027? Experts views'
-  checked: false
+  checked: true
   group: Fed Interest Rate Decision
   npci_relevant: false
   is_scam: false
@@ -447,7 +447,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/gold-and-silver-prices-fall-after-fed-decision-can-bullion-recover-in-a92080.md
   title: 'Gold and silver prices fall after Fed decision: Can bullion recover in the near term'
-  checked: false
+  checked: true
   group: Gold and silver prices fall after Fed decision
   npci_relevant: false
   is_scam: false
@@ -458,7 +458,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/gold-price-correction-how-rupee-depreciation-has-supported-indian-inve-3cf5ef.md
   title: 'Gold price correction: How rupee depreciation has supported Indian investors'' returns'
-  checked: false
+  checked: true
   group: Gold and silver prices fall after Fed decision
   npci_relevant: false
   is_scam: false
@@ -469,7 +469,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/gold-price-prediction-2027-10-downside-or-20-rally-for-mcx-gold-rate-a-ed5a87.md
   title: 'Gold price prediction 2027: 10% downside or 20% rally for MCX gold rate as US Fed signals 50 bps rate hikes in 2027?'
-  checked: false
+  checked: true
   group: Gold Price Prediction 2027
   npci_relevant: false
   is_scam: false
@@ -480,7 +480,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/gold-recovery-to-build-through-2027-f1dd39.md
   title: Gold recovery to build through 2027
-  checked: false
+  checked: true
   group: Gold Price Prediction 2027
   npci_relevant: false
   is_scam: false
@@ -491,7 +491,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/gold-silver-rate-today-live-mcx-gold-slips-rs-400-10g-silver-drops-rs-3cad3c.md
   title: 'Gold Silver Rate Today Live: MCX Gold slips Rs 400/10g, silver drops Rs 1,200/kg as Fed signals further rate hikes'
-  checked: false
+  checked: true
   group: Gold and silver prices fall after Fed decision
   npci_relevant: false
   is_scam: false
@@ -502,7 +502,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/guidance-on-responsible-adoption-of-artificial-intelligence-raai-guida-ca1f8c.md
   title: Guidance on Responsible Adoption of Artificial Intelligence (RAAI Guidance) in the Financial Sector, 2026
-  checked: false
+  checked: true
   group: RBI RAAI Guidance 2026
   npci_relevant: true
   is_scam: false
@@ -513,7 +513,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/hiking-home-for-christmas-e67308.md
   title: Hiking home for Christmas
-  checked: false
+  checked: true
   group: ECB Interest Rate Decision
   npci_relevant: false
   is_scam: false
@@ -524,7 +524,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/ilmn-illumina-inc-stock-overview-u-s-nasdaq-barrons-35240c.md
   title: 'ILMN / Illumina Inc. Stock Overview (U.S.: Nasdaq) / Barron’s'
-  checked: false
+  checked: true
   group: Illumina Inc Stock
   npci_relevant: false
   is_scam: false
@@ -535,7 +535,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/india-arrests-49-in-crackdown-on-cyber-fraud-network-using-fake-androi-bfd090.md
   title: India arrests 49 in crackdown on cyber fraud network using fake Android apps across 8 states
-  checked: false
+  checked: true
   group: Fake Android Apps Fraud
   npci_relevant: true
   is_scam: true
@@ -546,7 +546,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/indian-companies-have-rs-5-6-lakh-crore-locked-in-working-capital-how-8f5262.md
   title: Indian companies have Rs 5.6 lakh crore locked in working capital. How can they unlock it?
-  checked: false
+  checked: true
   group: Corporate Working Capital
   npci_relevant: false
   is_scam: false
@@ -557,7 +557,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/insurance-awareness-committee-iac-life-and-network18-launch-educationa-c634da.md
   title: Insurance Awareness Committee (IAC-Life) and Network18, launch Educational Series to Make Life Insurance More Relatable
-  checked: false
+  checked: true
   group: Insurance Awareness Committee
   npci_relevant: false
   is_scam: false
@@ -568,7 +568,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/japan-govt-sets-financial-support-for-restaurants-a7d565.md
   title: Japan govt. sets financial support for restaurants
-  checked: false
+  checked: true
   group: Japan Restaurant Tax Support
   npci_relevant: false
   is_scam: false
@@ -579,7 +579,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/jensen-huang-has-his-nvidia-salary-cut-to-one-dollar-and-forfeits-189m-6248e0.md
   title: Jensen Huang has his Nvidia salary cut to ONE DOLLAR and forfeits $189million in stock awards
-  checked: false
+  checked: true
   group: Nvidia CEO Compensation
   npci_relevant: false
   is_scam: false
@@ -590,7 +590,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/meesho-block-deal-1-866-crore-shares-change-hands-as-stock-falls-3-3e160b.md
   title: 'Meesho Block Deal: ₹1,866 Crore Shares Change Hands as Stock Falls 3%'
-  checked: false
+  checked: true
   group: Meesho Block Deal
   npci_relevant: false
   is_scam: false
@@ -601,7 +601,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/mideast-stocks-major-gulf-markets-mixed-as-rate-hike-geopolitics-weigh-911195.md
   title: MIDEAST STOCKS-Major Gulf markets mixed as rate hike, geopolitics weigh
-  checked: false
+  checked: true
   group: MIDEAST STOCKS-Major Gulf markets mixed as rate hike, geopolitics weigh
   npci_relevant: false
   is_scam: false
@@ -612,7 +612,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/nasdaq-futures-tumble-over-1-as-traders-assess-fed-s-hawkish-rate-outl-36778c.md
   title: 'Nasdaq futures tumble over 1% as traders assess Fed''s hawkish rate outlook: Live updates'
-  checked: false
+  checked: true
   group: Fed Interest Rate Decision
   npci_relevant: false
   is_scam: false
@@ -623,7 +623,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/nclt-president-proposes-doubling-tribunal-s-strength-to-121-members-be-f5ccc1.md
   title: NCLT President Proposes Doubling Tribunal's Strength To 121 Members Before Supreme Court
-  checked: false
+  checked: true
   group: NCLT Capacity Expansion
   npci_relevant: false
   is_scam: false
@@ -634,7 +634,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/new-york-health-insurance-changes-in-2027-what-to-know-ef9de9.md
   title: 'New York health insurance changes in 2027: What to know'
-  checked: false
+  checked: true
   group: New York Health Insurance
   npci_relevant: false
   is_scam: false
@@ -645,7 +645,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/nse-advises-investors-to-be-cautious-of-fraudulent-schemes-9eeb95.md
   title: NSE advises investors to be cautious of fraudulent schemes
-  checked: false
+  checked: true
   group: NSE Fraud Warning
   npci_relevant: false
   is_scam: true
@@ -656,7 +656,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/nse-s-market-value-tops-rs-6-lakh-crore-on-record-rally-712c14.md
   title: NSE's market value tops Rs 6 lakh crore on record rally
-  checked: false
+  checked: true
   group: NSE Market Capitalization
   npci_relevant: false
   is_scam: false
@@ -667,7 +667,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/nse-to-launch-f-o-contracts-on-seven-individual-securities-from-dec-30-a44fa8.md
   title: NSE to launch F&O contracts on seven individual securities from Dec 30
-  checked: false
+  checked: true
   group: NSE F&O Contracts Launch
   npci_relevant: false
   is_scam: false
@@ -678,7 +678,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/nvidia-ceo-jensen-huang-takes-usd-1-salary-as-company-discloses-govern-500704.md
   title: Nvidia CEO Jensen Huang takes USD 1 salary as company discloses governance and export risks
-  checked: false
+  checked: true
   group: Nvidia CEO Compensation
   npci_relevant: false
   is_scam: false
@@ -689,7 +689,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/overjoyed-residents-as-noisy-manhole-cover-is-repaired-a764b5.md
   title: Overjoyed residents as noisy manhole cover is repaired
-  checked: false
+  checked: true
   group: Nvidia CEO Compensation
   npci_relevant: false
   is_scam: false
@@ -700,7 +700,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/photronics-fell-23-it-barely-got-cheaper-26884f.md
   title: Photronics Fell 23%. It Barely Got Cheaper.
-  checked: false
+  checked: true
   group: Photronics Stock Decline
   npci_relevant: false
   is_scam: false
@@ -711,7 +711,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/ranked-the-worlds-10-largest-sovereign-wealth-funds-now-control-12-1-t-351ba5.md
   title: 'Ranked: The World’s 10 Largest Sovereign Wealth Funds Now Control $12.1 Trillion'
-  checked: false
+  checked: true
   group: Sovereign Wealth Funds
   npci_relevant: false
   is_scam: false
@@ -722,7 +722,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/rs-63-crore-investment-fraud-ed-traces-money-from-assam-depositors-to-b0966c.md
   title: 'Rs 63-crore investment fraud: ED traces money from Assam depositors to properties and luxury assets'
-  checked: false
+  checked: true
   group: Assam Investment Fraud
   npci_relevant: false
   is_scam: true
@@ -733,7 +733,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/rural-consumer-confidence-survey-cedbd1.md
   title: Rural Consumer Confidence Survey
-  checked: false
+  checked: true
   group: Rural Consumer Confidence Survey
   npci_relevant: false
   is_scam: false
@@ -744,7 +744,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/sbi-paid-68-000-shareholders-in-xrp-the-token-was-the-least-important-113d09.md
   title: SBI Paid 68,000 Shareholders in XRP. The Token Was the Least Important Part.
-  checked: false
+  checked: true
   group: SBI Global Asset Management
   npci_relevant: false
   is_scam: false
@@ -755,7 +755,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/sebi-and-whatsapp-strengthen-collaboration-on-investment-scams-awarene-d4e817.md
   title: SEBI and WhatsApp strengthen collaboration on investment scams awareness; WhatsApp launches Scam Alert
-  checked: false
+  checked: true
   group: SEBI WhatsApp Scam Alert
   npci_relevant: true
   is_scam: true
@@ -766,7 +766,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/sensex-falls-400-points-nifty-below-25-800-what-is-weighing-on-dalal-s-9ae0be.md
   title: 'Sensex falls 400 points, Nifty below 25,800: What is weighing on Dalal Street?'
-  checked: false
+  checked: true
   group: Dalal Street Market Performance
   npci_relevant: false
   is_scam: false
@@ -777,7 +777,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/sensex-today-nifty-50-stock-market-live-updates-sensex-falls-over-500-20df05.md
   title: 'Sensex Today / Nifty 50 / Stock Market Live Updates: Sensex falls over 500 pts, Nifty below 25,750; IT stocks decline'
-  checked: false
+  checked: true
   group: NSE Market Capitalization
   npci_relevant: false
   is_scam: false
@@ -788,7 +788,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/share-buyback-transaction-details-december-3-december-9-2026-e028da.md
   title: Share Buyback Transaction Details December 3 – December 9, 2026
-  checked: false
+  checked: true
   group: Wolters Kluwer Share Buyback
   npci_relevant: false
   is_scam: false
@@ -799,7 +799,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/sme-alert-tng-ewallet-to-start-charging-0-5pc-fee-from-january-1-9554d0.md
   title: 'SME alert: TNG eWallet to start charging 0.5pc fee from January 1'
-  checked: false
+  checked: true
   group: Touch 'n Go eWallet Fees
   npci_relevant: false
   is_scam: false
@@ -810,7 +810,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/south-korea-construction-finance-needs-roles-before-systems-private-fu-ede7df.md
   title: 'South Korea Construction Finance Needs Roles Before Systems: Private Funds, Public Safety Net'
-  checked: false
+  checked: true
   group: South Korea Construction Finance
   npci_relevant: false
   is_scam: false
@@ -821,7 +821,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/spicejet-crisis-why-airlines-shareholders-cant-sell-their-shares-and-w-17b9f8.md
   title: 'SpiceJet crisis: Why airline’s shareholders can’t sell their shares, and what happens next'
-  checked: false
+  checked: true
   group: SpiceJet
   npci_relevant: false
   is_scam: false
@@ -832,7 +832,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/spicejet-seeks-government-backed-funding-support-as-financial-strain-d-19cad3.md
   title: SpiceJet seeks government-backed funding support as financial strain deepens in India
-  checked: false
+  checked: true
   group: SpiceJet
   npci_relevant: false
   is_scam: false
@@ -843,7 +843,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/spicejet-shareholders-may-get-weekly-trading-window-after-15-day-suspe-51190f.md
   title: SpiceJet Shareholders May Get Weekly Trading Window After 15-Day Suspension; Here’s What It Means
-  checked: false
+  checked: true
   group: SpiceJet Share Suspension
   npci_relevant: false
   is_scam: false
@@ -854,7 +854,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/spicejet-stock-suspended-from-trading-on-bse-co-appeals-order-before-s-1633b2.md
   title: SpiceJet stock suspended from trading on BSE; co appeals order before SAT
-  checked: false
+  checked: true
   group: SpiceJet Share Suspension
   npci_relevant: false
   is_scam: false
@@ -865,7 +865,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/stock-market-erases-losses-after-hawkish-fed-hikes-rates-cpi-inflation-fc458f.md
   title: Stock Market Erases Losses After Hawkish Fed Hikes Rates; CPI Inflation Report Next
-  checked: false
+  checked: true
   group: US Federal Reserve Interest Rate Decision
   npci_relevant: false
   is_scam: false
@@ -876,7 +876,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/stock-market-news-from-dec-9-2026-stocks-stage-comeback-but-hawkish-fe-a9135c.md
   title: 'Stock Market News From Dec. 9, 2026: Stocks Stage Comeback, but Hawkish Fed Could Spell Trouble'
-  checked: false
+  checked: true
   group: US Federal Reserve Interest Rate Decision
   npci_relevant: false
   is_scam: false
@@ -887,7 +887,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/stock-market-today-sensex-opens-above-84-600-nifty-hovers-near-26-000-8074b1.md
   title: 'Stock Market Today: Sensex opens above 84,600, Nifty hovers near 26,000; IT stocks drag'
-  checked: false
+  checked: true
   group: Dalal Street Market Performance
   npci_relevant: false
   is_scam: false
@@ -898,7 +898,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/swiss-central-bank-holds-key-rate-with-inflationary-pressures-in-check-73062b.md
   title: Swiss central bank holds key rate with inflationary pressures in check
-  checked: false
+  checked: true
   group: Swiss National Bank Interest Rate
   npci_relevant: false
   is_scam: false
@@ -909,7 +909,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/swiss-central-bank-keeps-rate-unchanged-at-0-61321a.md
   title: Swiss central bank keeps rate unchanged at 0%
-  checked: false
+  checked: true
   group: Swiss National Bank Interest Rate
   npci_relevant: false
   is_scam: false
@@ -920,7 +920,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/swiss-national-bank-keeps-rates-unchanged-despite-rising-inflation-ris-65ffdb.md
   title: Swiss National Bank keeps rates unchanged despite rising inflation risks
-  checked: false
+  checked: true
   group: Swiss National Bank Interest Rate
   npci_relevant: false
   is_scam: false
@@ -931,7 +931,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/the-clock-is-ticking-supreme-court-sets-48-hour-refund-deadline-for-ba-8a0b74.md
   title: 'The Clock Is Ticking: Supreme Court Sets 48-Hour Refund Deadline for Banks on Frozen Funds'
-  checked: false
+  checked: true
   group: Digital Arrest Fraud
   npci_relevant: true
   is_scam: true
@@ -942,7 +942,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/the-langham-london-launches-investigation-into-whatsapp-scam-targeting-3014c4.md
   title: The Langham, London launches investigation into ‘Whatsapp scam’ targeting guests
-  checked: false
+  checked: true
   group: Langham London WhatsApp Scam
   npci_relevant: false
   is_scam: true
@@ -953,7 +953,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/think-you-can-t-afford-health-insurance-here-s-what-nj-will-do-for-you-9d33ed.md
   title: Think you can't afford health insurance? Here's what NJ will do for you
-  checked: false
+  checked: true
   group: New York Health Insurance
   npci_relevant: false
   is_scam: false
@@ -964,7 +964,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/todays-gold-rate-in-india-december-10-gold-prices-up-in-coimbatore-nag-cbee52.md
   title: 'Today’s Gold Rate in India December 10: Gold prices up in Coimbatore, Nagpur, Visakhapatnam, Surat, Jaipur'
-  checked: false
+  checked: true
   group: Gold Price Prediction 2027
   npci_relevant: false
   is_scam: false
@@ -975,7 +975,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/toss-bank-wins-fss-chief-award-for-cutting-fraud-accounts-in-half-4347fa.md
   title: Toss Bank wins FSS chief award for cutting fraud accounts in half
-  checked: false
+  checked: true
   group: Toss Bank
   npci_relevant: false
   is_scam: true
@@ -986,7 +986,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/treasury-yields-are-little-changed-after-fed-hike-as-traders-await-inf-bca083.md
   title: Treasury yields are little changed after Fed hike as traders await inflation data
-  checked: false
+  checked: true
   group: US Federal Reserve Interest Rate Decision
   npci_relevant: false
   is_scam: false
@@ -997,7 +997,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/two-held-in-mp-for-laundering-8-10-lakh-cyber-fraud-proceeds-through-c-640333.md
   title: Two held in MP for laundering ₹8.10 lakh cyber fraud proceeds through CSC platform
-  checked: false
+  checked: true
   group: CSC Cyber Fraud Case
   npci_relevant: true
   is_scam: true
@@ -1008,7 +1008,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/u-s-federal-open-market-committee-fomc-member-thomas-barkin-speaks-4b7eb6.md
   title: U.S. Federal Open Market Committee (FOMC) Member Thomas Barkin Speaks
-  checked: false
+  checked: true
   group: FOMC Interest Rate Decision
   npci_relevant: false
   is_scam: false
@@ -1019,7 +1019,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/under-the-clarity-act-who-counts-as-the-operator-of-a-defi-exchange-93fed9.md
   title: Under the CLARITY Act, who counts as the operator of a DeFi exchange?
-  checked: false
+  checked: true
   group: CLARITY Act
   npci_relevant: false
   is_scam: false
@@ -1030,7 +1030,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/upl-s-rejig-plan-allays-a-key-investor-worry-but-there-is-another-risk-ea8e94.md
   title: UPL's rejig plan allays a key investor worry. But there is another risk
-  checked: false
+  checked: true
   group: UPL Corporate Restructuring
   npci_relevant: false
   is_scam: false
@@ -1041,7 +1041,7 @@
   horizon: months
 - raw: raw/2026/12/10/16/usdt-to-inr-converter-e92fb2.md
   title: USDT to INR Converter
-  checked: false
+  checked: true
   group: Tether USDT Stability
   npci_relevant: false
   is_scam: false
@@ -1052,7 +1052,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/utkarsh-small-finance-bank-f17d9e.md
   title: utkarsh small finance bank
-  checked: false
+  checked: true
   group: Utkarsh Small Finance Bank
   npci_relevant: false
   is_scam: false
@@ -1063,7 +1063,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/want-spicejet-back-on-its-feet-says-aviation-minister-after-shares-sus-7fc69c.md
   title: Want SpiceJet back on its feet, says aviation minister after shares suspended by BSE
-  checked: false
+  checked: true
   group: SpiceJet Share Suspension
   npci_relevant: false
   is_scam: false
@@ -1074,7 +1074,7 @@
   horizon: now
 - raw: raw/2026/12/10/16/washington-s-stock-trading-ban-has-a-catch-can-traders-front-run-the-p-39250f.md
   title: 'Washington''s Stock Trading Ban Has a Catch: Can Traders Front-Run the President?'
-  checked: false
+  checked: true
   group: US Stock Trading Ban
   npci_relevant: false
   is_scam: false
@@ -1085,7 +1085,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/why-india-s-esop-buyback-legal-playbook-needs-a-rewrite-7cf5d7.md
   title: Why India's ESOP buyback legal playbook needs a rewrite
-  checked: false
+  checked: true
   group: ESOP Buyback Legal Issues
   npci_relevant: false
   is_scam: false
@@ -1096,7 +1096,7 @@
   horizon: long term
 - raw: raw/2026/12/10/16/wig-wearing-crypto-fraudster-pleads-guilty-to-62m-scheme-1761ef.md
   title: Wig-Wearing Crypto Fraudster Pleads Guilty to $62M Scheme
-  checked: false
+  checked: true
   group: Crypto Scammer Ferrari
   npci_relevant: false
   is_scam: true

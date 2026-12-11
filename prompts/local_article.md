@@ -24,16 +24,20 @@ Reply with JSON only, matching the schema.
 - size: "high" changes a major product (UPI, RuPay, FASTag, IMPS) nationwide
   or its economics; "medium" affects one product, segment or group of members
   noticeably; "low" is a local or one-off event, such as a single police case.
-- horizon: "now" if in effect or within a month, "months" if within a year,
-  otherwise "long term".
+- horizon: "now" only if it is already happening or starts within a month.
+  A forecast, a 2027 date, or a proposal that is not yet in force is
+  "months" if it is within a year, otherwise "long term".
 - business_lines: only from this list: UPI, RuPay, FASTag/NETC, IMPS,
   NACH/e-mandate, AePS, Bharat Connect/BBPS, ATM/NFS, Cheque/CTS, e-RUPI,
   International (NIPL), BHIM (NBSL), e-KYC, AI & technology (NTSL),
   cash at ATMs/agents, disputes. Empty if none applies.
 - is_law: a new or amended law, government or regulator rule, court ruling or
   major financial-crime enforcement. NPCI's own operating circulars and
-  routine police arrests are not laws. law_status says where it stands;
-  use "not applicable" when is_law is false.
+  routine police arrests are not laws. A speech, a market move, or a
+  company announcement is not a law. law_status says where it stands:
+  "in force" only when the article says it is already binding; a bill,
+  draft, or consultation is "proposed". Use "not applicable" when is_law
+  is false.
 - is_scam: a scam or fraud pattern, or enforcement against one.
 - organisations: up to 10 organisations, people, products, laws or schemes
   the article is mainly about, by their proper names (for example

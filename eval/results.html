@@ -97,12 +97,17 @@
   <div id="runs"></div>
 
   <section>
+    <h2>Questions</h2>
+    <div class="card" id="questions"></div>
+  </section>
+
+  <section>
     <h2>Candidate shortlist</h2>
     <div class="card" id="shortlist"></div>
   </section>
 
   <footer>
-    Article flag scores are not in these files. All 100 rows in <code>eval/articles.yml</code> are still unchecked, so that half of the eval was skipped.
+    Question recall is how many labelled articles land in the top 8 of the shortlist, before an answer is written.
     F0.5 weighs a wrong merge more than a miss. The shortlist score was added later from the current <code>merge_pairs.yml</code>, so it is the same on both runs.
   </footer>
 </main>
@@ -239,6 +244,42 @@ for (const run of RUNS) {
     "</div>";
   root.appendChild(sec);
 }
+
+const QUESTIONS = {
+  at: "2026-12-11",
+  file: "eval/questions.yml",
+  n: 8,
+  recall_at_k: 1,
+  note: "The model picks up to 8 titles from articles that name the question's entities. Full-text search runs only when fewer than 8 articles match, or the pick fails. The page tree is not walked and the model does not write the answer.",
+  questions: [
+    {question: "Why was SpiceJet stock suspended?", k: 8, gold: 8, hit: 8, recall: 1, missed: []},
+    {question: "Why is Tata Sons facing pressure to list?", k: 8, gold: 2, hit: 2, recall: 1, missed: []},
+    {question: "What did the World Bank agree to finance in India?", k: 8, gold: 1, hit: 1, recall: 1, missed: []},
+    {question: "What did the EU agree on the digital euro?", k: 8, gold: 4, hit: 4, recall: 1, missed: []},
+    {question: "What did the Swiss National Bank decide on interest rates?", k: 8, gold: 4, hit: 4, recall: 1, missed: []},
+    {question: "Why did the NSE market value cross Rs 6 lakh crore?", k: 8, gold: 2, hit: 2, recall: 1, missed: []},
+    {question: "What fee will SBI charge on RuPay debit cards?", k: 8, gold: 2, hit: 2, recall: 1, missed: []},
+    {question: "Will NPCI extend the 30 percent UPI market share cap?", k: 8, gold: 2, hit: 2, recall: 1, missed: []}
+  ]
+};
+
+const q = QUESTIONS;
+const qRows = q.questions.map((item) => {
+  const warn = item.recall < 1;
+  return "<tr><td>" + esc(item.question) + "</td><td>" + item.hit + " / " + item.gold +
+    "</td><td>" + pct(item.recall) + "</td><td>" +
+    (item.missed.length ? item.missed.map(esc).join("<br>") : "—") + "</td></tr>";
+}).join("");
+document.getElementById("questions").innerHTML =
+  "<div class=\"scores\">" +
+    "<div class=\"score\"><div class=\"label\">Questions</div><div class=\"value\">" + q.n + "</div></div>" +
+    "<div class=\"score" + (q.recall_at_k < 0.8 ? " warn" : "") + "\"><div class=\"label\">Recall@8</div><div class=\"value\">" + pct(q.recall_at_k) + "</div></div>" +
+    "<div class=\"score\"><div class=\"label\">Perfect</div><div class=\"value\">" +
+      q.questions.filter((item) => item.recall === 1).length + " / " + q.n + "</div></div>" +
+  "</div>" +
+  "<p class=\"note\">" + esc(q.note) + " Source: " + esc(q.file) + ".</p>" +
+  "<table><thead><tr><th>Question</th><th>In top 8</th><th>Recall</th><th>Missed</th></tr></thead><tbody>" +
+  qRows + "</tbody></table>";
 
 const s = SHORTLIST;
 document.getElementById("shortlist").innerHTML =

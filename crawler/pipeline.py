@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from . import contacts, discover, taxonomy
 from .config import TIERS, Config
 from .fetch import Fetcher
-from .relevance import Relevance
+from .relevance import Relevance, age_limit
 from .save import save_article
 from .store import Store, clean_url, norm_title, titles_similar
 
@@ -76,7 +76,7 @@ def look_back(cfg: Config, store: Store):
     now = dt.datetime.now(dt.timezone.utc)
     window = dt.timedelta(hours=float(f.get("window_hours", 3)))
     overlap = dt.timedelta(minutes=float(f.get("overlap_minutes", 30)))
-    cap = dt.timedelta(days=float(f.get("max_age_days", 3)))
+    cap = age_limit(f)
 
     def make(query: str, tier: str, edition: str):
         last = store.last_searched(f"{edition}|{query}")
@@ -95,11 +95,34 @@ def run_since(cfg: Config, store: Store) -> dt.datetime:
     last = store.last_searched("_crawl")
     since = (last - dt.timedelta(minutes=float(f.get("overlap_minutes", 30)))) if last else now
     since = min(since, now - dt.timedelta(hours=float(f.get("window_hours", 3))))
-    return max(since, now - dt.timedelta(days=float(f.get("max_age_days", 3))))
+    return max(since, now - age_limit(f))
+
+
+def _google_allows(cfg: Config, query: str) -> bool:
+    """True when this search may go to Google News.
+
+    With google_news.groups set, only those keyword groups are sent there.
+    Official site: queries listed under google_news.extra_queries still run.
+    An empty groups list keeps the old behaviour: every search.
+    """
+    gn = cfg.settings.get("google_news") or {}
+    groups = set(gn.get("groups") or [])
+    if not groups:
+        return True
+    if query in set(gn.get("extra_queries") or []):
+        return True
+    return any(group in groups for _, group in cfg.term_groups().get(query.lower(), ()))
+
+
+def _keep_found(store: Store, got: list, key: str, dry_run: bool) -> None:
+    """Remember that one search finished. Links are not kept for a later run."""
+    if dry_run or not key:
+        return
+    store.note_search(key)
 
 
 def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] | None = None,
-                 feeds_since: dt.datetime | None = None) -> list[discover.Candidate]:
+                 feeds_since: dt.datetime | None = None, dry_run: bool = False) -> list[discover.Candidate]:
     """sources: None = use whatever settings.yml enables; otherwise a set of
     'google', 'searxng', 'feeds' that overrides the enabled flags."""
     s = cfg.settings
@@ -137,6 +160,12 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
         google_queries = [query for query in queries if query[1] not in sx_tiers]
     elif not google_enabled:
         google_queries = []
+    gn_groups = set(gn.get("groups") or [])
+    if google_queries and gn_groups:
+        before = len(google_queries)
+        google_queries = [q for q in google_queries if _google_allows(cfg, q[0])]
+        log.info("google news: %d searches in %d groups (of %d keyword searches this run)",
+                 len(google_queries), len(gn_groups), before)
     gn_limit = int(gn.get("max_queries_per_run") or 0)
     if gn_limit > 0:
         google_queries = google_queries[:gn_limit]
@@ -163,6 +192,7 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
                     g.extra["since"] = since
                 searched.append(f"{lang}|{q}")
                 found += got
+                _keep_found(store, got, f"{lang}|{q}", dry_run)
                 log.debug("google news %-40s -> %d", q, len(got))
             except Exception as e:
                 log.warning("google news query failed [%s]: %s", q, e)
@@ -183,6 +213,7 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
                 for g in got:
                     g.extra["since"] = since
                 found += got
+                _keep_found(store, got, f"{lang}|{q}", dry_run)
                 log.debug("searxng %-40s -> %d", q, len(got))
             except Exception as e:
                 log.warning("searxng query failed [%s]: %s", q, e)
@@ -276,18 +307,12 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
     log.info("looking back to %s for feeds; searches: since each one last ran (at least %s hours)",
              feeds_since.astimezone(dt.timezone(dt.timedelta(hours=5, minutes=30))).strftime("%d %b %H:%M IST"),
              fcfg.get("window_hours", 3))
-    cands = discover_all(cfg, store, queries, ua, sources, feeds_since)
-    # Legacy links deferred by the old per-run cap.
-    queued = []
-    for d in store.queue_take(fcfg.get("max_age_days", 3), remove=not dry_run):
-        d["published"] = dt.datetime.fromisoformat(d["published"]) if d.get("published") else None
-        c = discover.Candidate(**d)
-        c.extra["queued"] = True
-        queued.append(c)
-    if queued:
-        log.info("%d links waiting from earlier runs", len(queued))
-        seen = {clean_url(c.url) for c in cands}
-        cands += [c for c in queued if clean_url(c.url) not in seen]
+    cands = discover_all(cfg, store, queries, ua, sources, feeds_since, dry_run)
+    # Links found on an earlier run are not fetched later. Only this run's
+    # results, and only those inside the age limit, are downloaded.
+    discarded = store.queue_clear()
+    if discarded and not dry_run:
+        log.info("discarded %d links left from an earlier run", discarded)
 
     # ---------- cheap checks before fetching anything ----------
     todo = []
@@ -303,6 +328,8 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
                 rechecks.append(c)
             else:
                 counts["already_seen"] += 1
+                if not dry_run:
+                    store.queue_drop(c.url)
             continue
         if rel.too_old(c.published, c.extra.get("since")):
             counts["old"] += 1
@@ -602,6 +629,7 @@ def _recheck(c, net, cfg, store, rel, fcfg, out_dir, counts, force=False):
     """A saved article was seen again. If its text has changed, save the new
     version as an extra file ("-v2"). The old file is never changed or deleted,
     and a failed or unreadable download never changes the article's record."""
+    store.queue_drop(c.url)
     prev = c.extra["recheck"]
     old_path = prev["saved_path"]
     meta, old_body = _read_saved(old_path)

@@ -227,6 +227,25 @@ def main() -> None:
     assert wiki_update._names_subject("SpiceJet", "SpiceJet share suspension", [])
     assert not wiki_update._names_subject("Walmart", "Snowflake Inc", ["Snowflake growth"])
     assert not wiki_update._names_subject("", "SpiceJet", [])
+    assert not wiki_update._names_subject("tax policy", "Japan restaurant support", ["restaurants get support"])
+    sensex = ["Sensex falls 400 points: what is weighing on Dalal Street?"]
+    dalal = ["Stock Market Today: Sensex opens above 84,600"]
+    assert wiki_update._merge_allowed(
+        "Dalal Street", "Sensex Today", sensex, "Dalal Street Market Performance", dalal)
+    assert wiki_update._merge_allowed(
+        "SpiceJet", "SpiceJet Share Suspension", ["SpiceJet stock suspended"], "SpiceJet", ["SpiceJet seeks funding"])
+    assert not wiki_update._merge_allowed(
+        "Impact of Fed rate decisions on gold", "Gold Price Correction",
+        ["Gold prices fall after the Fed decision"], "Fed Interest Rate Decision",
+        ["Fed raises rates by 25 bps"])
+    assert not wiki_update._merge_allowed(
+        "Tax policy changes", "Japan Restaurant Tax Support",
+        ["Japan govt. sets financial support for restaurants"], "Capital Gains Tax 2027",
+        ["What is LTCG and STCG?"])
+    assert not wiki_update._merge_allowed(
+        "ED fraud actions", "Assam Investment Fraud",
+        ["ED traces money from Assam depositors"], "GoMillions Fraud Case",
+        ["ED attaches flats in Guwahati"])
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
         now = dt.datetime.now(dt.timezone.utc).isoformat()

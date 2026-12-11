@@ -51,15 +51,57 @@ hindi:
   # When enabled, Hindi terms are searched in every crawler run too.
 
 # ---------------------------------------------------------------------
-# Discovery source 1: Google News RSS search feeds (fallback if SearXNG is down)
+# Discovery source 1: Google News RSS search feeds.
+# Keyword search uses SearXNG. The groups below go to Google News only
+# when SearXNG is down. Links from each finished search are saved
+# immediately, so a stopped run can fetch them next time.
 # ---------------------------------------------------------------------
 google_news:
   enabled: true
-  run_with_searxng: true    # true = search Google News in parallel with SearXNG; false = fallback only
+  run_with_searxng: false   # false = SearXNG does the searching; Google News only if SearXNG is down
   delay_sec: 2.5            # pause between feed requests
   max_queries_per_run: 0    # cap keyword searches per run (0 = no limit)
-  # Used for all pools only when SearXNG is unavailable.
-  # Official queries are included with hot and run through SearXNG normally.
+  # NPCI CORE, NPCI products/features/partners, and Indian finance.
+  # Anything not listed here is not searched on Google News.
+  groups:
+    - npci_entity
+    - upi_core
+    - rails
+    - regulator_core
+    - npci_leadership
+    - upi_products_features
+    - agentic_ai_payments
+    - rupay_cards
+    - fastag_netc_tolling
+    - other_npci_rails
+    - rbi_regulation_policy
+    - pricing_market_structure
+    - fraud_risk_security
+    - ecosystem_segments
+    - watchlist_companies
+    - international_cross_border
+    - npci_product_catalogue
+    - banking
+    - nbfc_and_credit
+    - markets
+    - economy_and_tax
+    - insurance_and_pensions
+    - fintech_general
+    - payments
+    - banking_tech
+    - wealth_and_investing
+    - insurtech
+    - digital_assets
+    - ai_in_finance
+    - risk_security_compliance
+    - financial_inclusion
+    - digital_public_infrastructure
+    - policy_and_government
+    - corporate_finance
+    - macro_finance
+    - data_and_metrics
+  # Official NPCI/RBI queries. Included with the groups above.
+  # Global site: queries (Fed, ECB, BIS, IMF) are not sent to Google News.
   extra_queries:
     - "site:npci.org.in"
     - "site:rbi.org.in payments"
@@ -189,13 +231,12 @@ versions:
 # Filtering
 # ---------------------------------------------------------------------
 filter:
-  # Every active query runs on each crawl. It looks back to the last time
-  # that same query ran (minus overlap), but at least window_hours.
-  # Feeds and SearXNG look back to the previous crawl. If the PC was off,
-  # the next run covers the gap up to max_age_days.
-  window_hours: 3
-  overlap_minutes: 30       # small overlap, so stories Google lists late aren't missed
-  max_age_days: 3           # absolute limit, whatever the window
+  # Only the last 4 hours. A search does not reach back to an older run,
+  # and an article older than max_age_hours is dropped.
+  window_hours: 4
+  overlap_minutes: 30       # small overlap, so stories listed a little late aren't missed
+  max_age_hours: 4          # absolute limit, whatever the previous run
+  max_age_days: 3           # used only when max_age_hours is not set
   weak_terms_needed: 2      # no keyword? keep if words from this many
                             # different weak_terms lines appear
   min_words: 150            # fewer words -> saved as status "partial"

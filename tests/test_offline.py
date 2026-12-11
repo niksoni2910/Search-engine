@@ -184,7 +184,7 @@ def main() -> int:
         expected = len(cfg.tier_terms("hot")) + len(cfg.tier_terms("all")) + 8
         ok &= check("all keywords and official searches run", len(q), expected)
         ok &= check("hot list searched every run", {t for _, t, _, _, _ in q}, {"hot", "all"})
-        ok &= check("first run: every search looks back 3 hours", {w for _, _, _, w, _ in q}, {"3h"})
+        ok &= check("first run: every search looks back 4 hours", {w for _, _, _, w, _ in q}, {"4h"})
         for tier in due:
             store.mark_tier_run(tier)
         q_again, _ = pipeline.pick_queries(cfg, store, None)
@@ -193,11 +193,12 @@ def main() -> int:
         store.db.execute("INSERT INTO term_state VALUES (?, ?)",
                          (f"{q[0][2]}|{q[0][0]}", (NOW - dt.timedelta(hours=10)).isoformat()))
         again, _ = pipeline.pick_queries(cfg, store, None)
-        ok &= check("a search looks back to its last run (10 h + 30 min overlap)", again[0][3], "11h")
+        ok &= check("a search never looks back further than 4 hours", again[0][3], "4h")
 
         route_cfg = config.load(ROOT)
         route_cfg.settings["google_news"]["delay_sec"] = 0
         route_cfg.settings["google_news"]["run_with_searxng"] = False
+        route_cfg.settings["google_news"]["groups"] = []
         route_cfg.settings["searxng"]["delay_sec"] = 0
         route_cfg.settings["searxng"]["workers"] = 2
         route_cfg.settings["searxng"]["tiers"] = ["hot", "all"]
@@ -260,6 +261,7 @@ def main() -> int:
         # When run_with_searxng is true, both Google News and SearXNG run in parallel (capped separately).
         parallel_cfg = config.load(ROOT)
         parallel_cfg.settings["google_news"]["delay_sec"] = 0
+        parallel_cfg.settings["google_news"]["groups"] = []
         parallel_cfg.settings["google_news"]["run_with_searxng"] = True
         parallel_cfg.settings["google_news"]["max_queries_per_run"] = 1
         parallel_cfg.settings["searxng"]["delay_sec"] = 0
@@ -283,6 +285,27 @@ def main() -> int:
         ok &= check("parallel mode runs both Google and SearXNG up to max_queries_per_run",
                     (parallel_google, parallel_searxng),
                     ([("primary", "hot")], [("primary", "hot")]))
+
+        limited = config.load(ROOT)
+        limited.settings["google_news"]["delay_sec"] = 0
+        limited.settings["google_news"]["groups"] = ["npci_entity"]
+        limited.settings["feeds"] = []
+        limited_seen = []
+        pipeline.discover.from_google_news = lambda q, ua, when, edition, tier: limited_seen.append(
+            (q, tier)) or [cand("https://ex.com/npci-kept", "NPCI tightens UPI checks", tier=tier)]
+        pipeline.discover.searxng_check = lambda *a: (False, "unavailable", 0)
+        limited_store = Store(tmp / "limited.db")
+        try:
+            REAL_DISCOVER_ALL(limited, limited_store, [
+                ("NPCI", "hot", "en-IN", "3h", NOW),
+                ("Bitcoin price", "all", "en-IN", "3h", NOW),
+            ], "test")
+        finally:
+            pipeline.discover.from_google_news = original_google
+            pipeline.discover.searxng_check = original_searxng_check
+        ok &= check("Google News searches only the configured groups", limited_seen, [("NPCI", "hot")])
+        ok &= check("a finished search does not leave links for the next run",
+                    limited_store.queue_take(3, remove=False), [])
 
         # Parallel downloads still keep the pause between two requests to one site.
         import time

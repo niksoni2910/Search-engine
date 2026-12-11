@@ -1,0 +1,52 @@
+# Questions for the archive. raws are the articles that should appear in the
+# shortlist. Recall is how many of them are in the top k, before the model writes
+# an answer. Only articles in the news index are listed.
+- question: Why was SpiceJet stock suspended?
+  k: 8
+  raws:
+    - raw/2026/12/10/16/bse-suspends-spicejet-stock-trading-as-crisis-hit-airline-extends-flig-fe02fa.md
+    - raw/2026/12/10/16/india-s-bse-suspends-trading-in-shares-of-cash-strapped-spicejet-395c91.md
+    - raw/2026/12/10/16/spicejet-appeals-before-sat-against-bse-trading-suspension-hearing-on-0609f2.md
+    - raw/2026/12/10/16/spicejet-shareholders-may-get-weekly-trading-window-after-15-day-suspe-51190f.md
+    - raw/2026/12/10/16/spicejet-shares-suspended-from-trading-on-bse-company-contests-ruling-44693f.md
+    - raw/2026/12/10/16/spicejet-stock-suspended-from-trading-on-bse-co-appeals-order-before-s-1633b2.md
+    - raw/2026/12/10/16/spicejet-crisis-why-airlines-shareholders-cant-sell-their-shares-and-w-17b9f8.md
+    - raw/2026/12/10/16/want-spicejet-back-on-its-feet-says-aviation-minister-after-shares-sus-7fc69c.md
+- question: Why is Tata Sons facing pressure to list?
+  k: 8
+  raws:
+    - raw/2026/12/10/16/why-is-tata-sons-facing-pressure-to-list-fa6a7c.md
+    - raw/2026/12/10/16/tata-sons-vs-tata-trusts-the-rules-leadership-rift-and-battle-over-a-p-c611ab.md
+- question: What did the World Bank agree to finance in India?
+  k: 8
+  raws:
+    - raw/2026/12/10/16/world-bank-backs-us-1-billion-financing-for-indian-solar-battery-stora-092167.md
+- question: What did the EU agree on the digital euro?
+  k: 8
+  raws:
+    - raw/2026/12/10/16/eu-agrees-digital-euro-in-push-to-break-reliance-on-visa-and-mastercar-f33c37.md
+    - raw/2026/12/10/16/digital-euro-deal-puts-spotlight-on-3-000-cap-protecting-bank-deposits-6b42a9.md
+    - raw/2026/12/10/16/digital-euro-moves-closer-to-reality-as-cyprus-prepares-for-2027-pilot-1e2830.md
+    - raw/2026/12/10/16/digital-euro-could-reprice-nexi-stock-and-european-payments-shares-2c7ed3.md
+- question: What did the Swiss National Bank decide on interest rates?
+  k: 8
+  raws:
+    - raw/2026/12/10/16/swiss-central-bank-holds-key-rate-with-inflationary-pressures-in-check-73062b.md
+    - raw/2026/12/10/16/swiss-central-bank-keeps-rate-unchanged-at-0-61321a.md
+    - raw/2026/12/10/16/swiss-franc-falls-after-snb-holds-rates-steady-c1f7f7.md
+    - raw/2026/12/10/16/swiss-national-bank-keeps-rates-unchanged-despite-rising-inflation-ris-65ffdb.md
+- question: Why did the NSE market value cross Rs 6 lakh crore?
+  k: 8
+  raws:
+    - raw/2026/12/10/16/nse-s-market-value-tops-rs-6-lakh-crore-on-record-rally-712c14.md
+    - raw/2026/12/10/16/elite-entry-nse-enters-6-lakh-crore-m-cap-club-9th-most-valuable-compa-6708fd.md
+- question: What fee will SBI charge on RuPay debit cards?
+  k: 8
+  raws:
+    - raw/2026/12/10/16/sbi-rupay-debit-cards-won-t-be-free-for-some-customers-check-new-charg-964817.md
+    - raw/2026/12/10/16/sbi-to-levy-up-to-1-200-annual-fee-on-select-rupay-debit-cards-check-w-5226a5.md
+- question: Will NPCI extend the 30 percent UPI market share cap?
+  k: 8
+  raws:
+    - raw/2026/12/10/16/npci-likely-to-extend-30-upi-market-share-cap-deadline-again-7ab3ef.md
+    - raw/2026/12/10/16/upi-s-30-cap-may-face-another-delay-as-npci-weighs-mdr-85db9d.md

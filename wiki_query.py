@@ -13,14 +13,13 @@ How an answer is found:
           from the latest backwards (older ones only while more is needed),
           and inside a month the model chooses domain -> subject -> story;
           with dates in the question, only those days are read;
-       c. links between articles: what the candidates follow up, react to or
-          contradict;
-       d. only if a-c find too little: full-text search (SQLite FTS5, BM25).
-  3. The model picks the most useful articles from that shortlist (newer
-     articles rank higher: news gets updated).
+       c. only if those names find fewer than eight articles: full-text
+          search (SQLite FTS5), also used if the model pick fails.
+  3. The model picks up to eight articles from that title list.
      If the question names a date or period and nothing there is relevant,
      the most recent earlier articles are used instead, and the answer says so.
-  4. The best-matching passages of each are read and the model answers,
+  4. A long article: the model chooses which sections to read. Full-text
+     passage search is only used if that call fails. The model then answers,
      citing [1], [2] ...
 About 8 model calls per question at most.
 """
@@ -181,6 +180,40 @@ def make_chooser(url: str, model: str, num_ctx: int, think: bool | str):
     return choose
 
 
+def pick_articles(url: str, model: str, num_ctx: int, think, question: str,
+                  articles: list[dict], limit: int) -> list[str] | None:
+    """Up to `limit` article ids, best first. None if both model attempts fail.
+
+    An empty list is a real answer: none of the titles are relevant.
+    """
+    if not articles or limit <= 0:
+        return []
+    options = [{
+        "id": a["id"],
+        "title": str(a.get("title") or "")[:160],
+        "summary": str(a.get("summary") or "")[:320],
+        "date": a.get("date"),
+        "headline_only": a.get("partial") or None,
+    } for a in articles]
+    user = (f"Question: {question}\n"
+            f"Choose up to {limit} ids that contain evidence for answering the question, "
+            "best first. Prefer the most recent items when several cover the same matter, "
+            "and full articles over headline-only ones. "
+            "Return an empty list if none are relevant. Use only these ids:\n"
+            f"{json.dumps(options, ensure_ascii=False, default=str)}")
+    system = ("You choose news articles that can answer a question. Select relevant items, "
+              "not an answer. Judge only from the titles, summaries and dates shown.")
+    allowed = {a["id"] for a in articles}
+    for _attempt in range(2):
+        try:
+            result = _request_json(url, model, num_ctx, system, user, think, SELECT_SCHEMA, 400)
+            picked = [v for v in result.get("selected_ids") or [] if isinstance(v, str) and v in allowed]
+            return list(dict.fromkeys(picked))[:limit]
+        except (ValueError, KeyError, json.JSONDecodeError, requests.RequestException):
+            continue
+    return None
+
+
 # ---------- finding evidence ----------
 def _prune(node: dict, dates) -> dict | None:
     """Tree without branches outside the date range."""
@@ -294,17 +327,11 @@ def gather(idx: newsindex.NewsIndex, tree: dict | None, question: str, dates, ch
             c["reasons"].append(reason)
         c["score"] += score
 
-    for rank, a in enumerate(idx.entity_articles(ids, dates, limit=15)):
-        share = a.get("hits", 1) / max(1, len(ids))      # names from the question this article has
-        add(a, "names: " + ", ".join(e["name"] for e in specific[:3]), weight * 0.8 * share / (1 + rank * 0.2))
+    # Newest articles that name the question's entities, not the ones with
+    # the most graph facts. The model picks among these titles.
+    for a in idx.entity_articles(ids, dates, limit=MAX_SHORTLIST, newest=True):
+        add(a, "names: " + ", ".join(e["name"] for e in specific[:3]), weight)
     facts = idx.relations_about(ids, dates, limit=30)
-    for f in facts:
-        a = idx.article(f["article_id"])
-        if a:
-            add(a, f"graph: {f['subject']} {f['relation']} {f['object']}", 0.9)
-    neighbours = idx.neighbours(ids, limit=5) if weight == 1.0 else []
-    for a in idx.entity_articles([n["id"] for n in neighbours], dates, limit=6):
-        add(a, "linked name: " + ", ".join(n["name"] for n in neighbours[:3]), 0.2)
     if use_tree and tree:
         pruned = _prune(tree["root"], dates)
         if pruned:
@@ -312,17 +339,11 @@ def gather(idx: newsindex.NewsIndex, tree: dict | None, question: str, dates, ch
                 a = idx.article(node["id"])
                 if a:
                     add(a, "PageIndex tree", 1.0)
-    # Articles linked to the best candidates (follow-ups, reactions, contradictions).
-    top = [c["id"] for c in sorted(cands.values(), key=lambda c: -c["score"])[:10]]
-    lo, hi = (dates or ("0000", "9999"))
-    for link in idx.links_of(top):
-        ends = (link["article_id"], link["other_id"])
-        for aid in ends:
-            if aid in top and not all(x in top for x in ends):
-                continue                              # the candidate the link was found from
-            a = cands.get(aid) or idx.article(aid)
-            if a and lo <= str(a.get("date") or "") <= hi:
-                add(a, f"linked article: {link['type']}", 0.6 if aid not in cands else 0.3)
+    # A follow-up is noted only when it already names the question's
+    # entities, so an unrelated story cannot enter the list by score.
+    for link in idx.links_of(list(cands)):
+        if link["article_id"] in cands and link["other_id"] in cands:
+            add(cands[link["article_id"]], f"linked article: {link['type']}", 0.0)
     if len(cands) < enough:
         for rank, a in enumerate(idx.search(question, [e["name"] for e in names], dates, limit=25)):
             add(a, "keyword search (fallback)", 0.6 / (1 + rank * 0.15))
@@ -347,13 +368,32 @@ def shortlist(cands: dict[str, dict], limit: int = MAX_SHORTLIST) -> list[dict]:
     return out[:limit]
 
 
-def read_evidence(idx, base: Path, article: dict, question: str, names: list[str], budget: int) -> str:
-    """The article text, up to `budget` characters. Only when it is longer
-    than that are its best-matching passages picked."""
+def _sections_of(idx, article_id: str) -> list[dict]:
+    return [dict(r) for r in idx.db.execute(
+        "SELECT * FROM sections WHERE article_id = ? ORDER BY n", (article_id,))]
+
+
+def read_evidence(idx, base: Path, article: dict, question: str, names: list[str], budget: int,
+                  url: str | None = None, model: str | None = None, num_ctx: int = 0,
+                  think: bool | str = False) -> str:
+    """The article text, up to `budget` characters. A long article: the model
+    chooses sections. Passage search is used only if that call fails."""
     meta, body = newsindex.read_article(base / article["raw"])
     if len(body) <= budget:
         return body
-    secs = idx.best_sections(article["id"], question, names, SECTIONS_PER_ARTICLE)
+    rows = _sections_of(idx, article["id"])
+    secs: list[dict] = []
+    if url and model and rows:
+        picked = pick_articles(url, model, num_ctx, think, question, [
+            {"id": r["id"], "title": r["title"] or f"Section {r['n']}", "summary": "", "date": None}
+            for r in rows], SECTIONS_PER_ARTICLE)
+        if picked:
+            by_id = {r["id"]: r for r in rows}
+            secs = [by_id[i] for i in picked if i in by_id]
+        elif picked is None:
+            secs = idx.best_sections(article["id"], question, names, SECTIONS_PER_ARTICLE)
+    else:
+        secs = idx.best_sections(article["id"], question, names, SECTIONS_PER_ARTICLE)
     parts, left = [], budget
     for s in secs:
         if left <= 0:
@@ -485,24 +525,30 @@ def main(argv: list[str] | None = None) -> int:
     choose = make_chooser(url, model, num_ctx, think)
     try:
         use_tree = not (args.no_tree or args.show_candidates)
-        pick_root = {"title": "Candidate articles", "summary": "Found by the entity graph, the tree and article links."}
 
         def find(period):
-            """Candidates for the question in `period`, and the articles chosen
-            to read. With dates the model always checks the shortlist, so an
-            empty choice means nothing in that period is relevant."""
+            """Candidates for the question in `period`, and the articles the
+            model chose to read. Full-text search runs only when fewer than
+            eight articles name the question's entities, or the pick fails."""
             cands, names, facts = gather(idx, tree, question, period, choose, use_tree=use_tree,
                                          enough=args.max_articles, load=make_loader(tree_dir, period))
             short = shortlist(cands)
             if not short or args.show_candidates:
                 return cands, names, facts, short, short[:args.max_articles]
-            if len(short) > args.max_articles or period:
-                picked = choose(question, pick_root, short, args.max_articles)
-                chosen = [c for cid in picked for c in short if c["id"] == cid]
-                if not chosen and not period:
-                    chosen = short[:args.max_articles]
+            picked = pick_articles(url, model, num_ctx, think, question, short, args.max_articles)
+            if picked is None:
+                if not any("keyword search" in r for c in cands.values() for r in c["reasons"]):
+                    for rank, a in enumerate(idx.search(
+                            question, [e["name"] for e in names], period, limit=25)):
+                        c = cands.setdefault(a["id"], {**a, "reasons": [], "score": 0.0})
+                        if "keyword search (fallback)" not in c["reasons"]:
+                            c["reasons"].append("keyword search (fallback)")
+                        c["score"] += 0.6 / (1 + rank * 0.15)
+                    short = shortlist(cands)
+                chosen = short[:args.max_articles]
             else:
-                chosen = short
+                by_id = {c["id"]: c for c in short}
+                chosen = [by_id[i] for i in picked if i in by_id]
             return cands, names, facts, short, chosen
 
         cands, names, facts, short, chosen = find(dates)
@@ -537,7 +583,7 @@ def main(argv: list[str] | None = None) -> int:
         material, numbers = [], {}
         for n, c in enumerate(chosen, 1):
             numbers[c["id"]] = n
-            text = read_evidence(idx, base, c, question, name_list, budget)
+            text = read_evidence(idx, base, c, question, name_list, budget, url, model, num_ctx, think)
             material.append(f"[{n}] {c['title']} | {c['date']} | {c['source']}"
                             f"{' | HEADLINE ONLY' if c['partial'] else ''} | URL: {c['url']}\n{text}")
         rel_lines = [f"- {r['subject']} {r['relation']} {r['object']}"

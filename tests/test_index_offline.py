@@ -305,9 +305,9 @@ def main() -> int:
         entries.update(before)
         store.close()
         cands, _, _ = wiki_query.gather(idx, None, "HDFC Bank SMS alerts", None, None, use_tree=False, enough=1)
-        check("query: graph and links first, no keyword search when they find enough",
+        check("query: names first, no keyword search when they find enough",
               (any("keyword search" in r for c in cands.values() for r in c["reasons"]),
-               any(r.startswith("linked article") for c in cands.values() for r in c["reasons"])), (False, True))
+               any(r.startswith("names:") for c in cands.values() for r in c["reasons"])), (False, True))
         cands, _, _ = wiki_query.gather(idx, None, "small payments alerts", None, None, use_tree=False, enough=8)
         check("query: keyword search only as a fallback",
               all(r == "keyword search (fallback)" for c in cands.values() for r in c["reasons"]) and bool(cands), True)

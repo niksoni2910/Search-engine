@@ -17,6 +17,13 @@ _INDIA = _pattern("India")
 _INDIA_SUFFIX = re.compile(r"\s+(in\s+)?India$", re.IGNORECASE)
 
 
+def age_limit(filt: dict) -> dt.timedelta:
+    """How old an article may be. max_age_hours wins over max_age_days."""
+    if filt.get("max_age_hours") is not None:
+        return dt.timedelta(hours=float(filt["max_age_hours"]))
+    return dt.timedelta(days=float(filt.get("max_age_days", 3)))
+
+
 class _Term:
     """A keyword matcher. "Apple Pay India" matches an article containing
     "Apple Pay" anywhere and "India" anywhere, not only the exact phrase."""
@@ -61,7 +68,7 @@ class Relevance:
                 self.weak.append((words[0], [_pattern(w) for w in words]))
         f = cfg.settings.get("filter", {})
         self.weak_needed = f.get("weak_terms_needed", 2)
-        self.max_age = dt.timedelta(days=f.get("max_age_days", 3))
+        self.max_age = age_limit(f)
         self.min_words = f.get("min_words", 150)
 
     def too_old(self, published: dt.datetime | None, since: dt.datetime | None = None) -> bool:

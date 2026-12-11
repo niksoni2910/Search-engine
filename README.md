@@ -44,8 +44,8 @@ run_wiki_query.bat "question"    ask the archive (section 6)
 Each run sends all 2,307 keywords plus 8 official-site queries through
 SearXNG, using two concurrent query workers with a 3-second delay per
 worker. This targets about two hours, though engine response times can
-make it longer. Google News keyword searches are the fallback if SearXNG
-is unavailable. Every eligible new article is downloaded; there is no
+make it longer. Google News searches only the NPCI core, NPCI product,
+and Indian finance groups, including when SearXNG is unavailable. Every eligible new article is downloaded; there is no
 per-run article cap. Downloads use six workers and remain polite to each
 site (at least 3 seconds between requests to the same site).
 Only one crawler runs at a time: a second one started meanwhile stops with
@@ -91,10 +91,10 @@ Keywords in `config\keywords.yml` are searched in two pools:
 
 **Only new news.** Every keyword is searched every run. Search results are
 checked against the time that query last ran, with a 30-minute overlap and
-a 3-hour minimum (`filter.window_hours`). If Google News is used as the
+a 4-hour limit (`filter.max_age_hours`). If Google News is used as the
 fallback, its RSS query also uses Google's `when:` operator. Links already
-handled are skipped. Feeds use the previous crawl as their look-back. If
-the PC was off, the next run covers the gap, up to `filter.max_age_days`.
+handled are skipped. Feeds use the same 4-hour limit. Links found on an
+earlier run are discarded, not fetched later.
 A page dated only by day (no time) counts as the end of that day. There is
 no per-run download cap; any links already queued by an older capped run
 are still picked up.
@@ -403,7 +403,10 @@ Every run sends both keyword pools to SearXNG, using two concurrent
 workers with a 3-second delay per worker. This targets about two hours
 for the current list; actual timing depends on engine response times.
 Results are deduplicated before downloading. If SearXNG is down, the run
-logs a warning and sends both pools to Google News. Docker Desktop
+logs a warning and sends only the Google News groups in settings.yml
+(NPCI core, NPCI products, and Indian finance). Links are saved as each
+search finishes, so stopping a run does not throw away what it already
+found. Docker Desktop
 restarts SearXNG by itself when it starts.
 
 The `searxng.tiers` setting is `[hot, all]`. The normal crawler run

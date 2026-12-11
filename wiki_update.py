@@ -247,15 +247,50 @@ def relevant_topics(idx, finder, counts: Counter, newest: list[str], title: str,
     return list(dict.fromkeys(t for t in picked if t and t in counts))[:limit]
 
 
+# One shared word of this kind is not a story. "Fed" plus "gold", or "tax"
+# on both sides, was enough to merge different stories (eval 2026-12-11).
+_BROAD_SUBJECT = {
+    "fraud", "tax", "gold", "rate", "market", "bank", "india", "indian",
+    "insurance", "sebi", "rbi",
+}
+
+
+def _content_tokens(text: str) -> set[str]:
+    """Words that can identify a story: plurals folded, broad words removed."""
+    out = set()
+    for word in newsindex._tokens(text):
+        if word.endswith("s") and len(word) > 3:
+            word = word[:-1]
+        if word not in _BROAD_SUBJECT:
+            out.add(word)
+    return out
+
+
 def _names_subject(subject: str, topic: str, headlines: list[str]) -> bool:
-    """True if the shared subject the model named shows up in the topic's name or
-    headlines: at least one of its words, plurals folded. A subject absent from
-    one side (Walmart into Snowflake) is the model guessing. Requiring every word
-    stopped right merges ("Indian stock market performance" for Sensex topics),
-    and the prompt alone already keeps wrong merges out (eval/eval_wiki.py)."""
-    fold = lambda text: {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in newsindex._tokens(text)}
-    want = fold(subject)
-    return bool(want & fold(" ".join([topic, *headlines])))
+    """True if a specific word of the shared subject shows up in this topic's
+    name or headlines. A subject that is only broad words, or absent from this
+    side, is the model guessing."""
+    want = _content_tokens(subject)
+    return bool(want and want & _content_tokens(" ".join([topic, *headlines])))
+
+
+def _merge_allowed(subject: str, topic: str, headlines: list[str],
+                   into: str, into_headlines: list[str]) -> bool:
+    """Keep a merge only when the same specific subject word is on both sides,
+    and each topic name places one of its own specific words on the other side.
+    Requiring every subject word stopped right merges such as Sensex into
+    Dalal Street; one different word on each side let gold prices into the Fed."""
+    want = _content_tokens(subject)
+    left = _content_tokens(" ".join([topic, *headlines]))
+    right = _content_tokens(" ".join([into, *into_headlines]))
+    if not (want & left & right):
+        return False
+    left_name, right_name = _content_tokens(topic), _content_tokens(into)
+    if left_name and not (left_name & right):
+        return False
+    if right_name and not (right_name & left):
+        return False
+    return True
 
 
 def merge_request(batch: list[tuple[str, list[str]]], counts, titles: dict[str, list[str]]) -> str:
@@ -276,9 +311,9 @@ def accepted_merges(reply: dict, batch, titles: dict[str, list[str]], log: bool 
         t, into, subject = m.get("topic"), m.get("into"), str(m.get("same_subject") or "")
         if t not in allowed or into not in allowed[t]:
             continue
-        if not _names_subject(subject, t, titles[t]) or not _names_subject(subject, into, titles[into]):
+        if not _merge_allowed(subject, t, titles[t], into, titles[into]):
             if log:
-                print(f'  not merged: "{t}" / "{into}" (shared subject "{subject}" not named in both)')
+                print(f'  not merged: "{t}" / "{into}" (no specific subject named on both sides)')
             continue
         yield t, into, subject
 
