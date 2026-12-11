@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wiki evaluation results</title>
+<style>
+  :root {
+    --ink: #1c1915;
+    --muted: #5c564e;
+    --line: #e4ddd2;
+    --paper: #f7f4ee;
+    --card: #fffdf9;
+    --good: #1f6b45;
+    --good-bg: #e7f3ec;
+    --warn: #8a5a12;
+    --warn-bg: #f8efd8;
+    --miss: #8d341f;
+    --miss-bg: #f8ebe6;
+    --bar: #1f6b45;
+    --bar-track: #ece6dc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 16px/1.5 "Segoe UI", Georgia, sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; padding: 40px 20px 64px; }
+  header h1 { font-size: 32px; line-height: 1.15; margin: 0 0 8px; font-weight: 650; }
+  header p { margin: 0; color: var(--muted); }
+  .meta { margin-top: 14px; font-size: 14px; color: var(--muted); }
+  section { margin-top: 28px; }
+  h2 { font-size: 20px; margin: 0 0 12px; font-weight: 650; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px 18px 8px;
+  }
+  .scores { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 8px; }
+  .score { padding: 12px 12px 10px; border-radius: 10px; background: var(--good-bg); }
+  .score.warn { background: var(--warn-bg); }
+  .score .label { font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  .score .value { font-size: 28px; font-weight: 680; line-height: 1.2; margin-top: 2px; }
+  .score.warn .value { color: var(--warn); }
+  .score .value { color: var(--good); }
+  .bars { margin: 8px 0 14px; }
+  .bar-row { display: grid; grid-template-columns: 92px 1fr 52px; gap: 8px; align-items: center; margin: 6px 0; font-size: 14px; }
+  .track { height: 8px; background: var(--bar-track); border-radius: 99px; overflow: hidden; }
+  .fill { height: 100%; background: var(--bar); border-radius: 99px; }
+  .fill.warn { background: #c4842a; }
+  .note { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+  ul { margin: 0 0 14px; padding-left: 18px; }
+  li { margin: 4px 0; }
+  .arrow { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); font-weight: 650; }
+  tr:last-child td { border-bottom: 0; }
+  .pill { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--miss-bg); color: var(--miss); }
+  .pill.ok { background: var(--good-bg); color: var(--good); }
+  footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
+  @media (max-width: 640px) {
+    .scores { grid-template-columns: 1fr; }
+    .bar-row { grid-template-columns: 78px 1fr 46px; }
+    header h1 { font-size: 26px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Wiki evaluation results</h1>
+    <p>How well the local model merges duplicate topics. Precision is the score that matters: a wrong merge hides articles on the wrong page.</p>
+    <p class="meta" id="meta"></p>
+  </header>
+
+  <section>
+    <h2>The two runs</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Run</th>
+          <th>Stage</th>
+          <th>Merges</th>
+          <th>Precision</th>
+          <th>Recall</th>
+          <th>F0.5</th>
+        </tr>
+      </thead>
+      <tbody id="compare"></tbody>
+    </table>
+  </section>
+
+  <div id="runs"></div>
+
+  <section>
+    <h2>Candidate shortlist</h2>
+    <div class="card" id="shortlist"></div>
+  </section>
+
+  <footer>
+    Article flag scores are not in these files. All 100 rows in <code>eval/articles.yml</code> are still unchecked, so that half of the eval was skipped.
+    F0.5 weighs a wrong merge more than a miss. The shortlist score was added later from the current <code>merge_pairs.yml</code>, so it is the same on both runs.
+  </footer>
+</main>
+<script>
+const RUNS = [
+  {
+    "model": "qwen3.6:35b",
+    "profile": "rtx_5080",
+    "at": "2026-12-10T18:53:41",
+    "file": "eval/results/2026-12-10T185341-qwen3.6_35b.json",
+    "title": "Later run",
+    "blurb": "The subject check kept every merge the model proposed.",
+    "merges": {
+      "pairs": 38,
+      "duplicates": 9,
+      "failed_batches": 0,
+      "model": {"merges": 8, "right": 8, "precision": 1.0, "recall": 0.889, "f0_5": 0.976},
+      "after_check": {"merges": 8, "right": 8, "precision": 1.0, "recall": 0.889, "f0_5": 0.976},
+      "wrong_merges": [],
+      "missed": ["Tata Sons Listing -> Tata Sons vs Tata Trusts"],
+      "stopped_by_check": []
+    }
+  },
+  {
+    "model": "qwen3.6:35b",
+    "profile": "rtx_5080",
+    "at": "2026-12-10T18:52:43",
+    "file": "eval/results/2026-12-10T185243-qwen3.6_35b.json",
+    "title": "Earlier run",
+    "blurb": "The subject check threw out five correct merges and left three.",
+    "merges": {
+      "pairs": 38,
+      "duplicates": 9,
+      "failed_batches": 0,
+      "model": {"merges": 8, "right": 8, "precision": 1.0, "recall": 0.889, "f0_5": 0.976},
+      "after_check": {"merges": 3, "right": 3, "precision": 1.0, "recall": 0.333, "f0_5": 0.714},
+      "wrong_merges": [],
+      "missed": [
+        "FOMC Interest Rate Decision -> Fed Interest Rate Decision",
+        "Hong Kong Crypto Tax Break -> Hong Kong Crypto Tax Breaks",
+        "Sensex Today -> Dalal Street Market Performance",
+        "Stock markets turn negative after initial gains; IT, metal stocks drag -> Dalal Street Market Performance",
+        "Tata Sons Listing -> Tata Sons vs Tata Trusts",
+        "US Federal Reserve Interest Rate Decision -> Fed Interest Rate Decision"
+      ],
+      "stopped_by_check": [
+        "FOMC Interest Rate Decision -> Fed Interest Rate Decision",
+        "Hong Kong Crypto Tax Break -> Hong Kong Crypto Tax Breaks",
+        "Sensex Today -> Dalal Street Market Performance",
+        "Stock markets turn negative after initial gains; IT, metal stocks drag -> Dalal Street Market Performance",
+        "US Federal Reserve Interest Rate Decision -> Fed Interest Rate Decision"
+      ]
+    }
+  }
+];
+
+const SHORTLIST = {
+  topics: 74,
+  duplicates: 10,
+  in_shortlist: 8,
+  recall: 0.8,
+  missed: [
+    "Sensex Today -> Dalal Street Market Performance",
+    "Stock markets turn negative after initial gains; IT, metal stocks drag -> Dalal Street Market Performance"
+  ],
+  note: "Top 8 other topics named in merge_pairs.yml, scored the way a wiki update picks merge candidates: 2 per shared organisation (NPCI, RBI and UPI ignored) plus 1.5 per shared word. A full archive has more topics, so a duplicate that is in this shortlist can still fall out of the top 8 there."
+};
+
+const pct = (x) => x == null ? "n/a" : (x * 100).toFixed(1) + "%";
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const pair = (s) => esc(s).replace(" -> ", " <span class=\"arrow\">→</span> ");
+
+document.getElementById("meta").textContent =
+  RUNS[0].model + "  ·  profile " + RUNS[0].profile + "  ·  38 labelled pairs, 9 real duplicates";
+
+const compare = document.getElementById("compare");
+for (const run of RUNS) {
+  const when = run.at.replace("T", " ").slice(0, 16);
+  for (const [key, label] of [["model", "Model alone"], ["after_check", "After the subject check"]]) {
+    const s = run.merges[key];
+    const tr = document.createElement("tr");
+    tr.innerHTML =
+      "<td>" + esc(run.title) + "<br><span class=\"note\">" + esc(when) + "</span></td>" +
+      "<td>" + label + "</td>" +
+      "<td>" + s.right + " / " + s.merges + "</td>" +
+      "<td>" + pct(s.precision) + "</td>" +
+      "<td>" + pct(s.recall) + "</td>" +
+      "<td>" + pct(s.f0_5) + "</td>";
+    compare.appendChild(tr);
+  }
+}
+
+function bars(score, warn) {
+  const cls = warn ? " fill warn" : " fill";
+  return ["precision", "recall", "f0_5"].map((k) => {
+    const name = k === "f0_5" ? "F0.5" : k[0].toUpperCase() + k.slice(1);
+    const v = score[k] || 0;
+    return "<div class=\"bar-row\"><span>" + name + "</span><div class=\"track\"><div class=\"" +
+      cls.trim() + "\" style=\"width:" + (v * 100) + "%\"></div></div><span>" + pct(score[k]) + "</span></div>";
+  }).join("");
+}
+
+function list(title, items, empty) {
+  if (!items || !items.length) {
+    return "<p class=\"note\">" + esc(empty) + "</p>";
+  }
+  return "<p class=\"note\">" + esc(title) + "</p><ul>" +
+    items.map((x) => "<li>" + pair(x) + "</li>").join("") + "</ul>";
+}
+
+const root = document.getElementById("runs");
+for (const run of RUNS) {
+  const m = run.merges;
+  const after = m.after_check;
+  const dropped = after.recall < m.model.recall;
+  const sec = document.createElement("section");
+  sec.innerHTML =
+    "<h2>" + esc(run.title) + " · " + esc(run.at.replace("T", " ").slice(11, 16)) + "</h2>" +
+    "<div class=\"card\">" +
+      "<p class=\"note\">" + esc(run.blurb) + " " + m.pairs + " labelled pairs, " + m.duplicates +
+        " real duplicates, " + m.failed_batches + " failed batches. Source: " + esc(run.file) + "</p>" +
+      "<div class=\"scores\">" +
+        "<div class=\"score\"><div class=\"label\">Precision</div><div class=\"value\">" + pct(after.precision) + "</div></div>" +
+        "<div class=\"score" + (dropped ? " warn" : "") + "\"><div class=\"label\">Recall</div><div class=\"value\">" + pct(after.recall) + "</div></div>" +
+        "<div class=\"score" + (dropped ? " warn" : "") + "\"><div class=\"label\">F0.5</div><div class=\"value\">" + pct(after.f0_5) + "</div></div>" +
+      "</div>" +
+      "<p class=\"note\">After the subject check. The model alone was " +
+        m.model.right + " right out of " + m.model.merges + " merges (precision " + pct(m.model.precision) +
+        ", recall " + pct(m.model.recall) + ", F0.5 " + pct(m.model.f0_5) + ").</p>" +
+      "<div class=\"bars\">" + bars(after, dropped) + "</div>" +
+      list("Wrong merges", m.wrong_merges, "No wrong merges.") +
+      list("Missed duplicates", m.missed, "No missed duplicates.") +
+      list("Stopped by the subject check", m.stopped_by_check, "The subject check stopped nothing.") +
+    "</div>";
+  root.appendChild(sec);
+}
+
+const s = SHORTLIST;
+document.getElementById("shortlist").innerHTML =
+  "<div class=\"scores\">" +
+    "<div class=\"score\"><div class=\"label\">In the top 8</div><div class=\"value\">" + s.in_shortlist + " / " + s.duplicates + "</div></div>" +
+    "<div class=\"score\"><div class=\"label\">Recall</div><div class=\"value\">" + pct(s.recall) + "</div></div>" +
+    "<div class=\"score\"><div class=\"label\">Topics considered</div><div class=\"value\">" + s.topics + "</div></div>" +
+  "</div>" +
+  "<p class=\"note\">" + esc(s.note) + "</p>" +
+  list("Real duplicates the shortlist did not offer", s.missed, "Every real duplicate was in the shortlist.");
+</script>
+</body>
+</html>

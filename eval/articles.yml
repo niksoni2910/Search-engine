@@ -2,6 +2,8 @@
 # correct each entry, then set `checked: true`. Only checked entries are scored.
 # group: articles about the same story share a group name (any text).
 # A field set to null is not scored.
+# Optional, scored only when set: business_lines, organisations, relations
+# (subject / relation / object), summary_facts (claims the summary must cover).
 - raw: raw/2026/12/10/16/2026-latest-special-fraud-losses-reach-286-4-billion-yen-how-to-protec-1280a6.md
   title: '(2026 Latest) Special Fraud Losses Reach 286.4 Billion Yen: How to Protect Yourself from Phone Calls Impersonating Police and Social Media Scams'
   checked: false
