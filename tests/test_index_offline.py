@@ -6,6 +6,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -416,11 +417,63 @@ def main() -> int:
         check("query: right article first, cited as [1]",
               "[1] 2026-12-07 - RBI fines Paytm Payments Bank" in text, True)
         check("query: answer prompt asks for every source, every change, plain text",
-              all(s in fake_post.system for s in ("Read every source", "each distinct change", "No headings, no bold")), True)
+              all(s in fake_post.system for s in ("Read every source", "each distinct change", "No headings, no bold", "Keep the strength of the source's own wording", "Open with one sentence")), True)
         check("query: list lines survive the citation check; unsupported line dropped",
               wiki_query.scrub_citations("Both raised funds [1].\n- A raised Rs 5 crore [1].\n- B raised Rs 7 crore [1].\n- B raised Rs 9 crore [1].",
                                          ["A raised Rs 5 crore. B raised Rs 9 crore."]),
               "Both raised funds [1].\n- A raised Rs 5 crore [1].\n- B raised Rs 9 crore [1].")
+        flat = ("PART D: LIFECYCLE AND THIRD-PARTY ECOSYSTEM 67. AI should be managed. Guidance VI \u2013 Third-Party AI and "
+                "Dependencies 110. AI adoption involves many providers. A. Assessment and Use of Third-Party AI 112. Entities may use "
+                "external models. B. Contractual Arrangements and Accountability 115. Entities should agree contracts.")
+        hint = wiki_query.section_hint(flat, 0, len(flat))
+        check("query: section label shows the headings inside an unstructured piece",
+              all(h in hint for h in ("Third-Party AI and Dependencies", "Assessment and Use of Third-Party AI",
+                                      "Contractual Arrangements and Accountability", "LIFECYCLE AND THIRD-PARTY ECOSYSTEM")), True)
+        other = ("CHAPTER 3: FEES AND CHARGES 12. Banks shall publish fees. Schedule II \u2013 Reporting Formats 14. Returns are due "
+                 "monthly. C. Penalties for Delay 21. A fine applies. Annex 2: Forms to File 9. Rs 5 - large deals were seen.")
+        check("query: headings of a different document style are found too",
+              all(h in wiki_query.section_hint(other, 0, len(other)) for h in ("CHAPTER 3: FEES AND CHARGES", "Schedule II \u2013 Reporting Formats",
+                                                                             "C. Penalties for Delay", "Annex 2: Forms to File")), True)
+        check("query: no headings -> the opening words", wiki_query.section_hint("plain text here", 0, 15), "begins: plain text here")
+        # 'must' is kept only when a cited text says must or shall; otherwise it was 'should'.
+        check("query: must written where the source says should",
+              wiki_query.scrub_citations("Entities must understand the data flow [1]. Banks Must report [2].",
+                                         ["Entities should understand the data flow.", "Banks must report."]),
+              "Entities should understand the data flow [1]. Banks Must report [2].")
+
+        # A long document: its opening pieces are always read, the model picks only among the rest.
+        class _Rows:
+            def __init__(self, rows):
+                self.rows = rows
+
+            def execute(self, sql, params=()):
+                return self.rows
+
+        class _Idx:
+            def __init__(self, rows):
+                self.db = _Rows(rows)
+
+            def best_sections(self, aid, question, names, n):
+                return []
+        doc = Path(tmp) / "long.md"
+        pieces = [f"Piece {i} " + "word " * 55 for i in range(1, 9)]
+        doc.write_text("---\ntitle: Long guidance\n---\n" + "\n\n".join(pieces), encoding="utf-8")
+        _meta, long_body = newsindex.read_article(doc)
+        starts = [long_body.index(f"Piece {i} ") for i in range(1, 9)] + [len(long_body)]
+        rows = [{"id": f"s{i}", "n": i, "title": "Long guidance", "start": starts[i - 1], "end": starts[i]}
+                for i in range(1, 9)]
+        offered = {}
+        real_pick = wiki_query.pick_articles
+        wiki_query.pick_articles = lambda url, model, ctx, think, q, options, limit: (
+            offered.update(ids=[o["id"] for o in options], limit=limit) or ["s7", "s5"])
+        try:
+            text = wiki_query.read_evidence(_Idx(rows), doc.parent, {"id": "a", "raw": doc.name}, "q", [],
+                                            budget=6 * 290, url="u", model="m", num_ctx=1000)
+        finally:
+            wiki_query.pick_articles = real_pick
+        got = [int(x) for x in re.findall(r"Piece (\d) ", text)]
+        check("query: opening pieces always read, the rest chosen, in document order",
+              (got, offered["ids"], offered["limit"]), ([1, 2, 5, 7], [f"s{i}" for i in range(3, 9)], 4))
         check("query: graph fact given to the model",
               "- RBI penalised Paytm Payments Bank (fined) [1]" in fake_post.prompt,
               True)

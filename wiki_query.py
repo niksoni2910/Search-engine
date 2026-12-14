@@ -45,7 +45,9 @@ MAX_CHILDREN = 3          # branches the model may open at each tree level
 MAX_TREE_CALLS = 8        # model calls spent walking the tree (years and months with
                           # three or fewer children open without a call)
 MAX_SHORTLIST = 40        # candidates shown to the model for the final pick
-SECTIONS_PER_ARTICLE = 3
+OPENING_SECTIONS = 2              # always read the first pieces of a long document (scope, status, start date)
+SECTIONS_PER_ARTICLE = 6          # pieces of one long document sent to the model (about 2,400 characters each)
+MAX_CHARS_PER_ARTICLE = 16000     # the model is hosted locally: only its context window limits this
 
 SELECT_SCHEMA = {
     "type": "object",
@@ -390,6 +392,26 @@ def _sections_of(idx, article_id: str) -> list[dict]:
         "SELECT * FROM sections WHERE article_id = ? ORDER BY n", (article_id,))]
 
 
+# Headings as they appear in a document saved as one run of text. No document's own wording
+# is assumed: only common shapes of a heading.
+_DASHES = "\u2013\u2014:-"
+_HEADING = re.compile(
+    r"\b[A-Z]{3,}\s+[A-Z0-9]{1,4}\s*:\s*[A-Z][A-Z ,&/'-]{3,60}"                    # PART D: LIFECYCLE ... / CHAPTER 3: FEES
+    rf"|\b[A-Z][a-z]+\s+(?:[IVXLC]{{1,6}}|\d{{1,3}}[A-Z]?)\s*[{_DASHES}]\s*[A-Z][^.\d]{{3,70}}"   # Chapter IV - Fees / Annex 2: Forms
+    r"|(?<!\w)[A-Z]\. [A-Z][A-Za-z ,&/'-]{3,60}(?=\s+\d+\.)")                      # B. Contractual ... 115. (a lettered heading before a numbered paragraph)
+
+
+def section_hint(body: str, start: int, end: int) -> str:
+    """A few words saying what a section is about, for the model that picks sections.
+    A long document saved without line breaks is cut into equal pieces that all carry
+    the document's title, so the title cannot tell them apart. The headings inside
+    the piece, or else its opening words, can."""
+    text = " ".join(body[start:end].split())
+    heads = list(dict.fromkeys(h.strip(" -") for h in _HEADING.findall(text)))
+    hint = "; ".join(heads)[:220]
+    return (f"{hint} | begins: " if hint else "begins: ") + text[:90]
+
+
 def read_evidence(idx, base: Path, article: dict, question: str, names: list[str], budget: int,
                   url: str | None = None, model: str | None = None, num_ctx: int = 0,
                   think: bool | str = False) -> str:
@@ -399,18 +421,30 @@ def read_evidence(idx, base: Path, article: dict, question: str, names: list[str
     if len(body) <= budget:
         return body
     rows = _sections_of(idx, article["id"])
-    secs: list[dict] = []
-    if url and model and rows:
+    # How many pieces fit. A long document always opens with its scope and status (is it
+    # voluntary, who it covers, when it starts), so the first pieces are always read and the
+    # model chooses the rest.
+    avg = max(1, sum(int(r["end"]) - int(r["start"]) for r in rows) // len(rows)) if rows else 1
+    fit = max(1, min(SECTIONS_PER_ARTICLE, budget // avg))
+    opening = rows[:OPENING_SECTIONS if fit >= 5 else 1 if fit >= 3 else 0]
+    rest, want = rows[len(opening):], fit - len(opening)
+    chosen: list[dict] = []
+    if url and model and rest and want > 0:
+        distinct = len({r["title"] for r in rows}) > 1      # else every piece carries the document's title
         picked = pick_articles(url, model, num_ctx, think, question, [
-            {"id": r["id"], "title": r["title"] or f"Section {r['n']}", "summary": "", "date": None}
-            for r in rows], SECTIONS_PER_ARTICLE)
+            {"id": r["id"], "title": (r["title"] if distinct and r["title"] else f"Section {r['n']} of {len(rows)}"),
+             "summary": section_hint(body, int(r["start"]), int(r["end"])), "date": None}
+            for r in rest], want)
         if picked:
-            by_id = {r["id"]: r for r in rows}
-            secs = [by_id[i] for i in picked if i in by_id]
+            by_id = {r["id"]: r for r in rest}
+            chosen = [by_id[i] for i in picked if i in by_id]
         elif picked is None:
-            secs = idx.best_sections(article["id"], question, names, SECTIONS_PER_ARTICLE)
-    else:
-        secs = idx.best_sections(article["id"], question, names, SECTIONS_PER_ARTICLE)
+            chosen = idx.best_sections(article["id"], question, names, want + len(opening))
+    elif want > 0:
+        chosen = idx.best_sections(article["id"], question, names, want + len(opening))
+    taken = {r["n"] for r in opening}
+    chosen = [s for s in chosen if s["n"] not in taken][:want]
+    secs = sorted(opening + chosen, key=lambda s: s["n"])      # document order
     parts, left = [], budget
     for s in secs:
         if left <= 0:
@@ -449,6 +483,14 @@ def answer_query(url: str, model: str, num_ctx: int, think, question: str,
                 "part of it, and say when it takes effect. A change only one source states is still "
                 "included: say it comes from that source alone. Do not say a rule is new or changed "
                 "unless a source says what it was before. Say what the sources do not cover. "
+                "Keep the strength of the source's own wording: where a source says \"should\", write "
+                "\"should\"; where it says \"may\" or \"as appropriate\", keep that; write \"must\" or "
+                "\"required\" only when the source does. "
+                "Open with one sentence saying what the main source is and its status as the evidence "
+                "states it: final or draft, binding or voluntary, who it applies to, when it takes "
+                "effect. Leave out any of these the evidence does not state. "
+                "Include conditions such as \"where appropriate\" or "
+                "\"proportionate to\" when they limit a point. "
                 "Write plain text for a terminal: short paragraphs, and simple lines starting with "
                 "'- ' for lists. No headings, no bold, no numbered lists, no tables.")},
             {"role": "user", "content": f"Question: {question}\n\n{graph}Evidence:\n\n" + "\n\n".join(material)},
@@ -474,6 +516,17 @@ def _cut_source_list(answer: str) -> str:
     return "\n".join(kept).strip()
 
 
+_OBLIGE = re.compile(r"\b(must|shall)\b", re.I)
+
+
+def _soften_must(sent: str, sources: list[str]) -> str:
+    """'Must' in an answer is a claim that something is binding. If none of the cited texts
+    says must or shall, the source was 'should' or 'may', so write 'should'."""
+    if not _OBLIGE.search(sent) or any(_OBLIGE.search(s) for s in sources):
+        return sent
+    return _OBLIGE.sub(lambda m: "Should" if m.group(0)[0].isupper() else "should", sent)
+
+
 def scrub_citations(answer: str, materials: list[str]) -> str:
     """Drop a sentence whose cited source does not contain its names and figures.
     An uncited sentence is kept only when those bits appear in some source."""
@@ -493,6 +546,9 @@ def scrub_citations(answer: str, materials: list[str]) -> str:
                 continue
         elif wiki_update._ungrounded(sent, "\n".join(materials)):
             continue
+        else:
+            sources = materials
+        sent = _soften_must(sent, sources)
         kept.append((gap, sent.strip()))
     # Keep the model's own line breaks (list items, paragraphs); other gaps become a space.
     text = "".join((gap if "\n" in gap else " ") * bool(n) + sent for n, (gap, sent) in enumerate(kept))
@@ -642,7 +698,9 @@ def main(argv: list[str] | None = None) -> int:
         chosen = sorted(chosen, key=lambda c: str(c.get("date") or ""), reverse=True)   # same day: rank order
 
         name_list = [e["name"] for e in names]
-        budget = max(1500, min(6000, (num_ctx * 3) // max(len(chosen), 1)))
+        # Evidence may fill about 60% of the context window (num_ctx tokens, about 3.3 characters
+        # each) shared between the articles; the rest is for the question, relations and answer.
+        budget = max(1500, min(MAX_CHARS_PER_ARTICLE, (num_ctx * 2) // max(len(chosen), 1)))
         material, numbers = [], {}
         for n, c in enumerate(chosen, 1):
             numbers[c["id"]] = n
