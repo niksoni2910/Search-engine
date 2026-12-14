@@ -7,7 +7,7 @@
 - raw: raw/2026/12/10/16/2026-latest-special-fraud-losses-reach-286-4-billion-yen-how-to-protec-1280a6.md
   title: '(2026 Latest) Special Fraud Losses Reach 286.4 Billion Yen: How to Protect Yourself from Phone Calls Impersonating Police and Social Media Scams'
   checked: true
-  group: Japan Special Fraud
+  group: '(2026 Latest) Special Fraud Losses Reach 286.4 Billion Yen: How to Protect Yourself from Phone Calls Impersonating Police and Social Media Scams'
   npci_relevant: false
   is_scam: true
   is_law: false
@@ -15,11 +15,13 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/a-supervisory-perspective-on-innovation-resilience-and-public-trust-ke-e8d81e.md
   title: A Supervisory Perspective on Innovation, Resilience and Public Trust - Keynote Address by Shri Swaminathan J, Deputy Governor, Reserve Bank of India, at the Microsoft Asia Financial Services AI
     Innovation and Regulatory Summit in Singapore on November 20, 2026 -
   checked: true
-  group: RBI AI Supervision
+  group: A Supervisory Perspective on Innovation, Resilience and Public Trust - Keynote Address by Shri Swaminathan J, Deputy Governor, Reserve Bank of India, at the Microsoft Asia Financial Services AI
+    Innovation and Regulatory Summit in Singapore on November 20, 2026 -
   npci_relevant: true
   is_scam: false
   is_law: false
@@ -27,10 +29,11 @@
   impact_type: neutral-watch
   size: medium
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/aci-worldwide-introduces-suite-for-ai-initiated-purchases-fc06d2.md
   title: ACI Worldwide introduces suite for AI-initiated purchases
   checked: true
-  group: ACI Worldwide
+  group: ACI Worldwide introduces suite for AI-initiated purchases
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -38,10 +41,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/ai-attacks-hit-unemployment-benefit-payment-systems-in-at-least-17-us-b56688.md
   title: AI Attacks Hit Unemployment Benefit Payment Systems in at Least 17 US States — AP
   checked: true
-  group: US Unemployment AI Fraud
+  group: AI Attacks Hit Unemployment Benefit Payment Systems in at Least 17 US States — AP
   npci_relevant: false
   is_scam: true
   is_law: false
@@ -49,10 +53,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/antares-capital-invests-in-allianzs-new-sconset-re-ii-life-reinsurance-b1c0ed.md
   title: Antares Capital invests in Allianz’s new Sconset Re II life reinsurance sidecar
   checked: true
-  group: Antares Capital Allianz Reinsurance
+  group: Antares Capital invests in Allianz’s new Sconset Re II life reinsurance sidecar
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -60,10 +65,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/atomberg-technologies-ipo-review-should-you-watch-this-upcoming-ipo-a46190.md
   title: 'Atomberg Technologies IPO Review: Should You Watch This Upcoming IPO?'
   checked: true
-  group: Atomberg Technologies IPO
+  group: 'Atomberg Technologies IPO Review: Should You Watch This Upcoming IPO?'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -71,10 +77,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/aud-inr-australian-dollar-indian-rupee-25d8de.md
   title: AUD/INR - Australian Dollar Indian Rupee
   checked: true
-  group: AUD/INR Exchange Rate
+  group: AUD/INR - Australian Dollar Indian Rupee
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -82,10 +89,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/big-banks-race-to-move-cash-on-weekends-as-stablecoins-run-24-7-c5c3c4.md
   title: Big Banks Race to Move Cash on Weekends as Stablecoins Run 24/7
   checked: true
-  group: Stablecoins vs Traditional Banking
+  group: Big Banks Race to Move Cash on Weekends as Stablecoins Run 24/7
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -93,10 +101,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/bitcoin-and-gold-selloff-puts-tethers-usdt-safety-net-to-the-test-86e9c8.md
   title: Bitcoin and Gold Selloff Puts Tether’s USDT Safety Net to the Test
   checked: true
-  group: Tether USDT Stability
+  group: Bitcoin and Gold Selloff Puts Tether’s USDT Safety Net to the Test
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -104,6 +113,7 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/btc-at-50-000-level-despite-rate-hike-how-to-interpret-the-fomc-decisi-773da9.md
   title: 'BTC at $50,000 Level Despite Rate Hike: How to Interpret the FOMC Decision'
   checked: true
@@ -115,10 +125,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/capital-gains-tax-2027-what-is-ltcg-and-stcg-tax-rates-exemptions-and-ee8387.md
   title: 'Capital Gains Tax 2027: What is LTCG and STCG? Tax rates, exemptions and Budget expectations'
   checked: true
-  group: Capital Gains Tax 2027
+  group: 'Capital Gains Tax 2027: What is LTCG and STCG? Tax rates, exemptions and Budget expectations'
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -126,10 +137,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/cash-strapped-spicejet-s-chair-ajay-singh-pushes-govt-for-195-million-dfc0f3.md
   title: Cash-strapped SpiceJet's chair Ajay Singh pushes govt for $195 million in tax refunds, loans
   checked: true
-  group: SpiceJet
+  group: BSE suspends SpiceJet stock trading as crisis-hit airline extends flight cancellations
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -137,10 +149,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/ciod-naicom-harp-on-corporate-governance-f60410.md
   title: CIoD, NAICOM harp on corporate governance
   checked: true
-  group: CIoD Nigeria Corporate Governance
+  group: CIoD, NAICOM harp on corporate governance
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -148,10 +161,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/coforge-analyst-day-it-major-eyes-1-trillion-ai-opportunity-but-stock-f07d05.md
   title: 'Coforge analyst day: IT major eyes $1 trillion AI opportunity but stock gets three downgrades'
   checked: true
-  group: Coforge
+  group: 'Coforge analyst day: IT major eyes $1 trillion AI opportunity but stock gets three downgrades'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -159,6 +173,7 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/compare-best-exchange-rates-c360fc.md
   title: Compare Best Exchange Rates
   checked: true
@@ -170,10 +185,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/computer-age-management-services-share-price-0818c5.md
   title: Computer Age Management Services share price
   checked: true
-  group: Computer Age Management Services
+  group: Computer Age Management Services share price
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -181,10 +197,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/conviction-by-the-special-court-in-the-prosecution-case-sebi-vs-four-s-801d6e.md
   title: Conviction by the Special Court in the prosecution case SEBI vs. Four Season Farms Ltd. and Others (SEBI Spl Case No. 428/ 2014)
   checked: true
-  group: Four Season Farms SEBI Case
+  group: Conviction by the Special Court in the prosecution case SEBI vs. Four Season Farms Ltd. and Others (SEBI Spl Case No. 428/ 2014)
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -192,10 +209,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/crypto-scammer-could-lose-his-ferrari-rolex-and-portugal-villa-e88b8e.md
   title: Crypto scammer could lose his Ferrari, Rolex, and Portugal villa
   checked: true
-  group: Crypto Scammer Ferrari
+  group: Crypto scammer could lose his Ferrari, Rolex, and Portugal villa
   npci_relevant: false
   is_scam: true
   is_law: false
@@ -203,10 +221,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/dalal-street-ends-in-red-it-stocks-drag-sensex-down-700-points-nifty-t-8298f0.md
   title: 'Dalal Street Ends In Red, IT Stocks Drag: Sensex Down 700 Points, Nifty Tests 25,700'
   checked: true
-  group: Dalal Street Market Performance
+  group: 'Dalal Street Ends In Red, IT Stocks Drag: Sensex Down 700 Points, Nifty Tests 25,700'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -214,6 +233,7 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/december-fomc-meeting-unanimous-rate-hike-2027-year-end-interest-rate-547a21.md
   title: 'December FOMC Meeting: Unanimous Rate Hike, 2027 Year-End Interest Rate Forecast at 4.6%'
   checked: true
@@ -225,10 +245,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/digital-euro-could-reprice-nexi-stock-and-european-payments-shares-2c7ed3.md
   title: Digital Euro Could Reprice Nexi Stock And European Payments Shares
   checked: true
-  group: Digital Euro
+  group: Digital Euro Could Reprice Nexi Stock And European Payments Shares
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -236,10 +257,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/digital-euro-moves-closer-to-reality-as-cyprus-prepares-for-2027-pilot-1e2830.md
   title: Digital euro moves closer to reality as Cyprus prepares for 2027 pilot
   checked: true
-  group: Digital Euro
+  group: Digital Euro Could Reprice Nexi Stock And European Payments Shares
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -247,10 +269,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/ed-arrests-noida-based-ex-film-producer-in-mahadev-betting-app-money-l-93c7df.md
   title: ED arrests Noida-based ex-film producer in Mahadev betting app money-laundering case
   checked: true
-  group: Mahadev Betting App Case
+  group: ED arrests Noida-based ex-film producer in Mahadev betting app money-laundering case
   npci_relevant: false
   is_scam: true
   is_law: false
@@ -258,10 +281,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/ed-attaches-1-414-crore-assets-of-suraksha-arc-alleges-yes-bank-funds-d28d5c.md
   title: ED attaches ₹1,414 crore assets of Suraksha ARC, alleges YES Bank funds were routed back to bank
   checked: true
-  group: Suraksha ARC ED Case
+  group: ED attaches ₹1,414 crore assets of Suraksha ARC, alleges YES Bank funds were routed back to bank
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -269,10 +293,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/ed-attaches-1-414-crore-of-suraksha-arc-assets-says-yes-bank-funded-th-9309cc.md
   title: ED Attaches ₹1,414 Crore of Suraksha ARC Assets, Says YES Bank Funded the Purchase of Its Own Bad Loans
   checked: true
-  group: Suraksha ARC ED Case
+  group: ED attaches ₹1,414 crore assets of Suraksha ARC, alleges YES Bank funds were routed back to bank
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -280,10 +305,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/ed-attaches-six-flats-in-guwahati-land-in-kaziranga-in-alleged-rs-4-32-1e38e8.md
   title: ED Attaches Six Flats in Guwahati, Land in Kaziranga in Alleged Rs 4.32-cr fraud case
   checked: true
-  group: GoMillions Fraud Case
+  group: ED Attaches Six Flats in Guwahati, Land in Kaziranga in Alleged Rs 4.32-cr fraud case
   npci_relevant: false
   is_scam: true
   is_law: false
@@ -291,10 +317,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/ed-raids-in-uttarakhand-govt-land-grab-case-ed15c6.md
   title: ED raids in Uttarakhand govt land grab case
   checked: true
-  group: Suraksha ARC ED Case
+  group: ED attaches ₹1,414 crore assets of Suraksha ARC, alleges YES Bank funds were routed back to bank
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -302,10 +329,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/edited-transcript-of-the-reserve-bank-of-indias-post-monetary-policy-p-2f5864.md
   title: 'Edited Transcript of the Reserve Bank of India’s Post-Monetary Policy Press Conference: December 4, 2026 (Friday) -'
   checked: true
-  group: RBI Monetary Policy December 2026
+  group: 'Edited Transcript of the Reserve Bank of India’s Post-Monetary Policy Press Conference: December 4, 2026 (Friday) -'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -313,10 +341,11 @@
   impact_type: neutral-watch
   size: high
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/elite-entry-nse-enters-6-lakh-crore-m-cap-club-9th-most-valuable-compa-6708fd.md
   title: Elite entry! NSE enters ₹6 lakh crore m-cap club; 9th most valuable company now - Top 10 list; up 38% from IPO price
   checked: true
-  group: NSE Market Capitalization
+  group: Elite entry! NSE enters ₹6 lakh crore m-cap club; 9th most valuable company now - Top 10 list; up 38% from IPO price
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -324,10 +353,11 @@
   impact_type: neutral-watch
   size: medium
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/eu-agrees-digital-euro-law-with-holding-caps-and-free-basic-payments-c77d55.md
   title: EU agrees digital euro law with holding caps and free basic payments
   checked: true
-  group: Digital Euro
+  group: Digital Euro Could Reprice Nexi Stock And European Payments Shares
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -335,10 +365,11 @@
   impact_type: neutral-watch
   size: medium
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/eu-greenlights-the-digital-euro-europes-answer-to-dollar-stablecoins-e125b7.md
   title: EU Greenlights the Digital Euro, Europe’s Answer to Dollar Stablecoins
   checked: true
-  group: Digital Euro
+  group: Digital Euro Could Reprice Nexi Stock And European Payments Shares
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -346,10 +377,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/eu-reaches-landmark-digital-euro-agreement-as-europe-seeks-greater-mon-bf3b48.md
   title: EU Reaches Landmark Digital Euro Agreement as Europe Seeks Greater Monetary Independence
   checked: true
-  group: Digital Euro
+  group: Digital Euro Could Reprice Nexi Stock And European Payments Shares
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -357,10 +389,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/eu-strikes-deal-on-digital-euro-91ea48.md
   title: EU strikes deal on digital euro
   checked: true
-  group: Digital Euro
+  group: Digital Euro Could Reprice Nexi Stock And European Payments Shares
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -368,10 +401,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/european-indexes-fall-as-tech-bank-stocks-weaken-f89230.md
   title: European indexes fall as tech, bank stocks weaken
   checked: true
-  group: European Stock Market Decline
+  group: European indexes fall as tech, bank stocks weaken
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -379,10 +413,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/european-parliament-announces-digital-euro-agreement-as-2029-f08e89.md
   title: European Parliament Announces Digital Euro Agreement as 2029
   checked: true
-  group: Digital Euro
+  group: Digital Euro Could Reprice Nexi Stock And European Payments Shares
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -390,10 +425,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/european-shares-slip-as-hawkish-fed-and-nvidia-risk-sour-mood-996dca.md
   title: European shares slip as hawkish Fed and Nvidia risk sour mood
   checked: true
-  group: European Stock Market Decline
+  group: European shares slip as hawkish Fed and Nvidia risk sour mood
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -401,10 +437,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/european-stocks-slip-as-hawkish-fed-signals-weigh-on-sentiment-germany-270308.md
   title: European stocks slip as hawkish Fed signals weigh on sentiment; Germany inflation eases
   checked: true
-  group: European Stock Market Decline
+  group: European shares slip as hawkish Fed and Nvidia risk sour mood
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -412,10 +449,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/exact-code-to-spot-as-100-energy-payment-from-andy-burnham-hits-bank-a-bdd467.md
   title: Exact code to spot as £100 energy payment from Andy Burnham hits bank accounts
   checked: true
-  group: UK Energy Rebate Scheme
+  group: Exact code to spot as £100 energy payment from Andy Burnham hits bank accounts
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -423,10 +461,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/fed-chairman-warsh-when-i-think-about-financial-conditions-my-first-lo-d84116.md
   title: 'Fed Chairman Warsh: When I think about financial conditions, my first look isn''t the stock market'
   checked: true
-  group: Fed Interest Rate Decision
+  group: 'BTC at $50,000 Level Despite Rate Hike: How to Interpret the FOMC Decision'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -434,10 +473,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/fed-raises-rates-by-25-bps-signals-more-hikes-should-gold-etf-investor-0e0659.md
   title: 'Fed raises rates by 25 bps, signals more hikes: Should gold ETF investors brace for lower returns in 2027? Experts views'
   checked: true
-  group: Fed Interest Rate Decision
+  group: 'BTC at $50,000 Level Despite Rate Hike: How to Interpret the FOMC Decision'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -445,10 +485,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/gold-and-silver-prices-fall-after-fed-decision-can-bullion-recover-in-a92080.md
   title: 'Gold and silver prices fall after Fed decision: Can bullion recover in the near term'
   checked: true
-  group: Gold and silver prices fall after Fed decision
+  group: 'Gold and silver prices fall after Fed decision: Can bullion recover in the near term'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -456,10 +497,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/gold-price-correction-how-rupee-depreciation-has-supported-indian-inve-3cf5ef.md
   title: 'Gold price correction: How rupee depreciation has supported Indian investors'' returns'
   checked: true
-  group: Gold and silver prices fall after Fed decision
+  group: 'Gold price correction: How rupee depreciation has supported Indian investors'' returns'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -467,10 +509,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/gold-price-prediction-2027-10-downside-or-20-rally-for-mcx-gold-rate-a-ed5a87.md
   title: 'Gold price prediction 2027: 10% downside or 20% rally for MCX gold rate as US Fed signals 50 bps rate hikes in 2027?'
   checked: true
-  group: Gold Price Prediction 2027
+  group: 'Gold price prediction 2027: 10% downside or 20% rally for MCX gold rate as US Fed signals 50 bps rate hikes in 2027?'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -478,10 +521,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/gold-recovery-to-build-through-2027-f1dd39.md
   title: Gold recovery to build through 2027
   checked: true
-  group: Gold Price Prediction 2027
+  group: 'Gold price prediction 2027: 10% downside or 20% rally for MCX gold rate as US Fed signals 50 bps rate hikes in 2027?'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -489,10 +533,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/gold-silver-rate-today-live-mcx-gold-slips-rs-400-10g-silver-drops-rs-3cad3c.md
   title: 'Gold Silver Rate Today Live: MCX Gold slips Rs 400/10g, silver drops Rs 1,200/kg as Fed signals further rate hikes'
   checked: true
-  group: Gold and silver prices fall after Fed decision
+  group: 'Gold and silver prices fall after Fed decision: Can bullion recover in the near term'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -500,10 +545,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/guidance-on-responsible-adoption-of-artificial-intelligence-raai-guida-ca1f8c.md
   title: Guidance on Responsible Adoption of Artificial Intelligence (RAAI Guidance) in the Financial Sector, 2026
   checked: true
-  group: RBI RAAI Guidance 2026
+  group: Guidance on Responsible Adoption of Artificial Intelligence (RAAI Guidance) in the Financial Sector, 2026
   npci_relevant: true
   is_scam: false
   is_law: true
@@ -511,10 +557,11 @@
   impact_type: neutral-watch
   size: medium
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/hiking-home-for-christmas-e67308.md
   title: Hiking home for Christmas
   checked: true
-  group: ECB Interest Rate Decision
+  group: Hiking home for Christmas
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -522,10 +569,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/ilmn-illumina-inc-stock-overview-u-s-nasdaq-barrons-35240c.md
   title: 'ILMN / Illumina Inc. Stock Overview (U.S.: Nasdaq) / Barron’s'
   checked: true
-  group: Illumina Inc Stock
+  group: 'ILMN / Illumina Inc. Stock Overview (U.S.: Nasdaq) / Barron’s'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -533,10 +581,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/india-arrests-49-in-crackdown-on-cyber-fraud-network-using-fake-androi-bfd090.md
   title: India arrests 49 in crackdown on cyber fraud network using fake Android apps across 8 states
   checked: true
-  group: Fake Android Apps Fraud
+  group: India arrests 49 in crackdown on cyber fraud network using fake Android apps across 8 states
   npci_relevant: true
   is_scam: true
   is_law: false
@@ -544,10 +593,11 @@
   impact_type: risk
   size: medium
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/indian-companies-have-rs-5-6-lakh-crore-locked-in-working-capital-how-8f5262.md
   title: Indian companies have Rs 5.6 lakh crore locked in working capital. How can they unlock it?
   checked: true
-  group: Corporate Working Capital
+  group: Indian companies have Rs 5.6 lakh crore locked in working capital. How can they unlock it?
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -555,10 +605,11 @@
   impact_type: neutral-watch
   size: medium
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/insurance-awareness-committee-iac-life-and-network18-launch-educationa-c634da.md
   title: Insurance Awareness Committee (IAC-Life) and Network18, launch Educational Series to Make Life Insurance More Relatable
   checked: true
-  group: Insurance Awareness Committee
+  group: Insurance Awareness Committee (IAC-Life) and Network18, launch Educational Series to Make Life Insurance More Relatable
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -566,10 +617,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/japan-govt-sets-financial-support-for-restaurants-a7d565.md
   title: Japan govt. sets financial support for restaurants
   checked: true
-  group: Japan Restaurant Tax Support
+  group: Japan govt. sets financial support for restaurants
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -577,10 +629,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/jensen-huang-has-his-nvidia-salary-cut-to-one-dollar-and-forfeits-189m-6248e0.md
   title: Jensen Huang has his Nvidia salary cut to ONE DOLLAR and forfeits $189million in stock awards
   checked: true
-  group: Nvidia CEO Compensation
+  group: Jensen Huang has his Nvidia salary cut to ONE DOLLAR and forfeits $189million in stock awards
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -588,10 +641,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/meesho-block-deal-1-866-crore-shares-change-hands-as-stock-falls-3-3e160b.md
   title: 'Meesho Block Deal: ₹1,866 Crore Shares Change Hands as Stock Falls 3%'
   checked: true
-  group: Meesho Block Deal
+  group: 'Meesho Block Deal: ₹1,866 Crore Shares Change Hands as Stock Falls 3%'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -599,6 +653,7 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/mideast-stocks-major-gulf-markets-mixed-as-rate-hike-geopolitics-weigh-911195.md
   title: MIDEAST STOCKS-Major Gulf markets mixed as rate hike, geopolitics weigh
   checked: true
@@ -610,10 +665,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/nasdaq-futures-tumble-over-1-as-traders-assess-fed-s-hawkish-rate-outl-36778c.md
   title: 'Nasdaq futures tumble over 1% as traders assess Fed''s hawkish rate outlook: Live updates'
   checked: true
-  group: Fed Interest Rate Decision
+  group: 'BTC at $50,000 Level Despite Rate Hike: How to Interpret the FOMC Decision'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -621,10 +677,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/nclt-president-proposes-doubling-tribunal-s-strength-to-121-members-be-f5ccc1.md
   title: NCLT President Proposes Doubling Tribunal's Strength To 121 Members Before Supreme Court
   checked: true
-  group: NCLT Capacity Expansion
+  group: NCLT President Proposes Doubling Tribunal's Strength To 121 Members Before Supreme Court
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -632,10 +689,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/new-york-health-insurance-changes-in-2027-what-to-know-ef9de9.md
   title: 'New York health insurance changes in 2027: What to know'
   checked: true
-  group: New York Health Insurance
+  group: 'New York health insurance changes in 2027: What to know'
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -643,10 +701,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/nse-advises-investors-to-be-cautious-of-fraudulent-schemes-9eeb95.md
   title: NSE advises investors to be cautious of fraudulent schemes
   checked: true
-  group: NSE Fraud Warning
+  group: NSE advises investors to be cautious of fraudulent schemes
   npci_relevant: false
   is_scam: true
   is_law: false
@@ -654,10 +713,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/nse-s-market-value-tops-rs-6-lakh-crore-on-record-rally-712c14.md
   title: NSE's market value tops Rs 6 lakh crore on record rally
   checked: true
-  group: NSE Market Capitalization
+  group: Elite entry! NSE enters ₹6 lakh crore m-cap club; 9th most valuable company now - Top 10 list; up 38% from IPO price
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -665,10 +725,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/nse-to-launch-f-o-contracts-on-seven-individual-securities-from-dec-30-a44fa8.md
   title: NSE to launch F&O contracts on seven individual securities from Dec 30
   checked: true
-  group: NSE F&O Contracts Launch
+  group: NSE to launch F&O contracts on seven individual securities from Dec 30
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -676,10 +737,11 @@
   impact_type: neutral-watch
   size: medium
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/nvidia-ceo-jensen-huang-takes-usd-1-salary-as-company-discloses-govern-500704.md
   title: Nvidia CEO Jensen Huang takes USD 1 salary as company discloses governance and export risks
   checked: true
-  group: Nvidia CEO Compensation
+  group: Jensen Huang has his Nvidia salary cut to ONE DOLLAR and forfeits $189million in stock awards
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -687,10 +749,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/overjoyed-residents-as-noisy-manhole-cover-is-repaired-a764b5.md
   title: Overjoyed residents as noisy manhole cover is repaired
   checked: true
-  group: Nvidia CEO Compensation
+  group: Jensen Huang has his Nvidia salary cut to ONE DOLLAR and forfeits $189million in stock awards
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -698,10 +761,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/photronics-fell-23-it-barely-got-cheaper-26884f.md
   title: Photronics Fell 23%. It Barely Got Cheaper.
   checked: true
-  group: Photronics Stock Decline
+  group: Photronics Fell 23%. It Barely Got Cheaper.
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -709,10 +773,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/ranked-the-worlds-10-largest-sovereign-wealth-funds-now-control-12-1-t-351ba5.md
   title: 'Ranked: The World’s 10 Largest Sovereign Wealth Funds Now Control $12.1 Trillion'
   checked: true
-  group: Sovereign Wealth Funds
+  group: 'Ranked: The World’s 10 Largest Sovereign Wealth Funds Now Control $12.1 Trillion'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -720,10 +785,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/rs-63-crore-investment-fraud-ed-traces-money-from-assam-depositors-to-b0966c.md
   title: 'Rs 63-crore investment fraud: ED traces money from Assam depositors to properties and luxury assets'
   checked: true
-  group: Assam Investment Fraud
+  group: 'Rs 63-crore investment fraud: ED traces money from Assam depositors to properties and luxury assets'
   npci_relevant: false
   is_scam: true
   is_law: false
@@ -731,6 +797,7 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/rural-consumer-confidence-survey-cedbd1.md
   title: Rural Consumer Confidence Survey
   checked: true
@@ -742,10 +809,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/sbi-paid-68-000-shareholders-in-xrp-the-token-was-the-least-important-113d09.md
   title: SBI Paid 68,000 Shareholders in XRP. The Token Was the Least Important Part.
   checked: true
-  group: SBI Global Asset Management
+  group: SBI Paid 68,000 Shareholders in XRP. The Token Was the Least Important Part.
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -753,10 +821,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/sebi-and-whatsapp-strengthen-collaboration-on-investment-scams-awarene-d4e817.md
   title: SEBI and WhatsApp strengthen collaboration on investment scams awareness; WhatsApp launches Scam Alert
   checked: true
-  group: SEBI WhatsApp Scam Alert
+  group: SEBI and WhatsApp strengthen collaboration on investment scams awareness; WhatsApp launches Scam Alert
   npci_relevant: true
   is_scam: true
   is_law: false
@@ -764,10 +833,11 @@
   impact_type: opportunity
   size: medium
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/sensex-falls-400-points-nifty-below-25-800-what-is-weighing-on-dalal-s-9ae0be.md
   title: 'Sensex falls 400 points, Nifty below 25,800: What is weighing on Dalal Street?'
   checked: true
-  group: Dalal Street Market Performance
+  group: 'Dalal Street Ends In Red, IT Stocks Drag: Sensex Down 700 Points, Nifty Tests 25,700'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -775,10 +845,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/sensex-today-nifty-50-stock-market-live-updates-sensex-falls-over-500-20df05.md
   title: 'Sensex Today / Nifty 50 / Stock Market Live Updates: Sensex falls over 500 pts, Nifty below 25,750; IT stocks decline'
   checked: true
-  group: NSE Market Capitalization
+  group: 'BTC at $50,000 Level Despite Rate Hike: How to Interpret the FOMC Decision'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -786,10 +857,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/share-buyback-transaction-details-december-3-december-9-2026-e028da.md
   title: Share Buyback Transaction Details December 3 – December 9, 2026
   checked: true
-  group: Wolters Kluwer Share Buyback
+  group: Share Buyback Transaction Details December 3 – December 9, 2026
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -797,10 +869,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/sme-alert-tng-ewallet-to-start-charging-0-5pc-fee-from-january-1-9554d0.md
   title: 'SME alert: TNG eWallet to start charging 0.5pc fee from January 1'
   checked: true
-  group: Touch 'n Go eWallet Fees
+  group: 'SME alert: TNG eWallet to start charging 0.5pc fee from January 1'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -808,10 +881,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/south-korea-construction-finance-needs-roles-before-systems-private-fu-ede7df.md
   title: 'South Korea Construction Finance Needs Roles Before Systems: Private Funds, Public Safety Net'
   checked: true
-  group: South Korea Construction Finance
+  group: 'South Korea Construction Finance Needs Roles Before Systems: Private Funds, Public Safety Net'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -819,10 +893,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/spicejet-crisis-why-airlines-shareholders-cant-sell-their-shares-and-w-17b9f8.md
   title: 'SpiceJet crisis: Why airline’s shareholders can’t sell their shares, and what happens next'
   checked: true
-  group: SpiceJet
+  group: BSE suspends SpiceJet stock trading as crisis-hit airline extends flight cancellations
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -830,10 +905,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/spicejet-seeks-government-backed-funding-support-as-financial-strain-d-19cad3.md
   title: SpiceJet seeks government-backed funding support as financial strain deepens in India
   checked: true
-  group: SpiceJet
+  group: BSE suspends SpiceJet stock trading as crisis-hit airline extends flight cancellations
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -841,6 +917,7 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/spicejet-shareholders-may-get-weekly-trading-window-after-15-day-suspe-51190f.md
   title: SpiceJet Shareholders May Get Weekly Trading Window After 15-Day Suspension; Here’s What It Means
   checked: true
@@ -852,6 +929,7 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/spicejet-stock-suspended-from-trading-on-bse-co-appeals-order-before-s-1633b2.md
   title: SpiceJet stock suspended from trading on BSE; co appeals order before SAT
   checked: true
@@ -863,6 +941,7 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/stock-market-erases-losses-after-hawkish-fed-hikes-rates-cpi-inflation-fc458f.md
   title: Stock Market Erases Losses After Hawkish Fed Hikes Rates; CPI Inflation Report Next
   checked: true
@@ -874,6 +953,7 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/stock-market-news-from-dec-9-2026-stocks-stage-comeback-but-hawkish-fe-a9135c.md
   title: 'Stock Market News From Dec. 9, 2026: Stocks Stage Comeback, but Hawkish Fed Could Spell Trouble'
   checked: true
@@ -885,10 +965,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/stock-market-today-sensex-opens-above-84-600-nifty-hovers-near-26-000-8074b1.md
   title: 'Stock Market Today: Sensex opens above 84,600, Nifty hovers near 26,000; IT stocks drag'
   checked: true
-  group: Dalal Street Market Performance
+  group: 'Dalal Street Ends In Red, IT Stocks Drag: Sensex Down 700 Points, Nifty Tests 25,700'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -896,10 +977,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/swiss-central-bank-holds-key-rate-with-inflationary-pressures-in-check-73062b.md
   title: Swiss central bank holds key rate with inflationary pressures in check
   checked: true
-  group: Swiss National Bank Interest Rate
+  group: Swiss central bank holds key rate with inflationary pressures in check
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -907,10 +989,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/swiss-central-bank-keeps-rate-unchanged-at-0-61321a.md
   title: Swiss central bank keeps rate unchanged at 0%
   checked: true
-  group: Swiss National Bank Interest Rate
+  group: Swiss central bank holds key rate with inflationary pressures in check
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -918,10 +1001,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/swiss-national-bank-keeps-rates-unchanged-despite-rising-inflation-ris-65ffdb.md
   title: Swiss National Bank keeps rates unchanged despite rising inflation risks
   checked: true
-  group: Swiss National Bank Interest Rate
+  group: Swiss central bank holds key rate with inflationary pressures in check
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -929,10 +1013,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/the-clock-is-ticking-supreme-court-sets-48-hour-refund-deadline-for-ba-8a0b74.md
   title: 'The Clock Is Ticking: Supreme Court Sets 48-Hour Refund Deadline for Banks on Frozen Funds'
   checked: true
-  group: Digital Arrest Fraud
+  group: 'The Clock Is Ticking: Supreme Court Sets 48-Hour Refund Deadline for Banks on Frozen Funds'
   npci_relevant: true
   is_scam: true
   is_law: true
@@ -940,10 +1025,11 @@
   impact_type: risk
   size: high
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/the-langham-london-launches-investigation-into-whatsapp-scam-targeting-3014c4.md
   title: The Langham, London launches investigation into ‘Whatsapp scam’ targeting guests
   checked: true
-  group: Langham London WhatsApp Scam
+  group: The Langham, London launches investigation into ‘Whatsapp scam’ targeting guests
   npci_relevant: false
   is_scam: true
   is_law: false
@@ -951,10 +1037,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/think-you-can-t-afford-health-insurance-here-s-what-nj-will-do-for-you-9d33ed.md
   title: Think you can't afford health insurance? Here's what NJ will do for you
   checked: true
-  group: New York Health Insurance
+  group: 'New York health insurance changes in 2027: What to know'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -962,10 +1049,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/todays-gold-rate-in-india-december-10-gold-prices-up-in-coimbatore-nag-cbee52.md
   title: 'Today’s Gold Rate in India December 10: Gold prices up in Coimbatore, Nagpur, Visakhapatnam, Surat, Jaipur'
   checked: true
-  group: Gold Price Prediction 2027
+  group: 'Today’s Gold Rate in India December 10: Gold prices up in Coimbatore, Nagpur, Visakhapatnam, Surat, Jaipur'
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -973,10 +1061,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/toss-bank-wins-fss-chief-award-for-cutting-fraud-accounts-in-half-4347fa.md
   title: Toss Bank wins FSS chief award for cutting fraud accounts in half
   checked: true
-  group: Toss Bank
+  group: Toss Bank wins FSS chief award for cutting fraud accounts in half
   npci_relevant: false
   is_scam: true
   is_law: false
@@ -984,6 +1073,7 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/treasury-yields-are-little-changed-after-fed-hike-as-traders-await-inf-bca083.md
   title: Treasury yields are little changed after Fed hike as traders await inflation data
   checked: true
@@ -995,10 +1085,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/two-held-in-mp-for-laundering-8-10-lakh-cyber-fraud-proceeds-through-c-640333.md
   title: Two held in MP for laundering ₹8.10 lakh cyber fraud proceeds through CSC platform
   checked: true
-  group: CSC Cyber Fraud Case
+  group: Two held in MP for laundering ₹8.10 lakh cyber fraud proceeds through CSC platform
   npci_relevant: true
   is_scam: true
   is_law: false
@@ -1006,6 +1097,7 @@
   impact_type: risk
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/u-s-federal-open-market-committee-fomc-member-thomas-barkin-speaks-4b7eb6.md
   title: U.S. Federal Open Market Committee (FOMC) Member Thomas Barkin Speaks
   checked: true
@@ -1017,10 +1109,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/under-the-clarity-act-who-counts-as-the-operator-of-a-defi-exchange-93fed9.md
   title: Under the CLARITY Act, who counts as the operator of a DeFi exchange?
   checked: true
-  group: CLARITY Act
+  group: Under the CLARITY Act, who counts as the operator of a DeFi exchange?
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -1028,10 +1121,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/upl-s-rejig-plan-allays-a-key-investor-worry-but-there-is-another-risk-ea8e94.md
   title: UPL's rejig plan allays a key investor worry. But there is another risk
   checked: true
-  group: UPL Corporate Restructuring
+  group: UPL's rejig plan allays a key investor worry. But there is another risk
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -1039,10 +1133,11 @@
   impact_type: neutral-watch
   size: low
   horizon: months
+  reviewed: true
 - raw: raw/2026/12/10/16/usdt-to-inr-converter-e92fb2.md
   title: USDT to INR Converter
   checked: true
-  group: Tether USDT Stability
+  group: Bitcoin and Gold Selloff Puts Tether’s USDT Safety Net to the Test
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -1050,10 +1145,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/utkarsh-small-finance-bank-f17d9e.md
   title: utkarsh small finance bank
   checked: true
-  group: Utkarsh Small Finance Bank
+  group: utkarsh small finance bank
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -1061,6 +1157,7 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/want-spicejet-back-on-its-feet-says-aviation-minister-after-shares-sus-7fc69c.md
   title: Want SpiceJet back on its feet, says aviation minister after shares suspended by BSE
   checked: true
@@ -1072,10 +1169,11 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
 - raw: raw/2026/12/10/16/washington-s-stock-trading-ban-has-a-catch-can-traders-front-run-the-p-39250f.md
   title: 'Washington''s Stock Trading Ban Has a Catch: Can Traders Front-Run the President?'
   checked: true
-  group: US Stock Trading Ban
+  group: 'Washington''s Stock Trading Ban Has a Catch: Can Traders Front-Run the President?'
   npci_relevant: false
   is_scam: false
   is_law: true
@@ -1083,10 +1181,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/why-india-s-esop-buyback-legal-playbook-needs-a-rewrite-7cf5d7.md
   title: Why India's ESOP buyback legal playbook needs a rewrite
   checked: true
-  group: ESOP Buyback Legal Issues
+  group: Why India's ESOP buyback legal playbook needs a rewrite
   npci_relevant: false
   is_scam: false
   is_law: false
@@ -1094,10 +1193,11 @@
   impact_type: neutral-watch
   size: low
   horizon: long term
+  reviewed: true
 - raw: raw/2026/12/10/16/wig-wearing-crypto-fraudster-pleads-guilty-to-62m-scheme-1761ef.md
   title: Wig-Wearing Crypto Fraudster Pleads Guilty to $62M Scheme
   checked: true
-  group: Crypto Scammer Ferrari
+  group: Wig-Wearing Crypto Fraudster Pleads Guilty to $62M Scheme
   npci_relevant: false
   is_scam: true
   is_law: false
@@ -1105,3 +1205,717 @@
   impact_type: neutral-watch
   size: low
   horizon: now
+  reviewed: true
+- raw: raw/companies-and-markets/2026/12/11/sachin-bansal-led-navi-files-drhp-for-3-000-crore-ipo-prosus-elevation-21d2d8.md
+  title: Sachin Bansal-led Navi files DRHP for ₹3,000-crore IPO; Prosus, Elevation among key investors
+  checked: true
+  group: CERT-In flags vulnerabilities on Navi’s web portal ahead of IPO
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: medium
+  horizon: months
+  summary: Sachin Bansal-led Navi Ltd has filed its draft red herring prospectus (DRHP) with SEBI to raise up to ₹3,000 crore through an initial public offering. The company plans to list on the BSE and
+    NSE, with JM Financial, Axis Capital, Goldman Sachs, and JP Morgan India as book-running lead managers. This follows a recent $100-million Series B funding round led by Elevation Capital.
+  reviewed: true
+- raw: raw/financial-services-and-technology/2026/12/11/scamsters-dupe-ludhiana-woman-of-rs-18-lakh-using-her-son-s-voice-with-b70605.md
+  title: Scamsters dupe Ludhiana woman of Rs 18 lakh using her son's voice with AI cloning
+  checked: true
+  group: Scamsters dupe Ludhiana woman of Rs 18 lakh using her son's voice with AI cloning
+  npci_relevant: true
+  is_scam: true
+  is_law: false
+  law_status: not applicable
+  impact_type: risk
+  size: low
+  horizon: now
+  summary: Fraudsters in Ludhiana used AI voice cloning to impersonate a woman's son and duped her of Rs 18.50 lakh under the guise of an emergency bail payment. The Cyber Crime Police have registered a
+    case and warned the public about this emerging threat.
+  reviewed: true
+- raw: raw/financial-services-and-technology/2026/12/11/federal-reserve-rate-hike-impact-on-india-global-economy-gold-rupee-an-c61c17.md
+  title: 'Federal Reserve Rate Hike: Impact on India, Global Economy, Gold, Rupee and Investments'
+  checked: true
+  group: 'BTC at $50,000 Level Despite Rate Hike: How to Interpret the FOMC Decision'
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: risk
+  size: medium
+  horizon: months
+  summary: The US Federal Reserve raised its benchmark interest rate by 25 basis points on 9 December 2026, bringing the target range to 4–4.25% amid persistent inflation. This decision strengthens the
+    US dollar and increases borrowing costs globally, putting depreciation pressure on emerging-market currencies like the Indian rupee. The move also raises the cost of dollar-denominated debt for developing
+    nations and influences capital flows between US Treasuries and emerging markets.
+  reviewed: true
+- raw: raw/2026/12/10/16/sbi-to-levy-up-to-1-200-annual-fee-on-select-rupay-debit-cards-check-w-5226a5.md
+  title: SBI to levy up to ₹1,200 annual fee on select RuPay debit cards; check who is affected
+  checked: true
+  group: SBI RuPay debit cards won't be free for some customers; check new charges from January 2027
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: medium
+  horizon: months
+  summary: State Bank of India (SBI) announced revised annual maintenance charges for select RuPay Platinum and Select debit cards, effective January 2027. The new fees of ₹800 plus GST and ₹1,200 plus
+    GST will apply to customers whose salary package accounts are converted into regular or non-salary package accounts.
+  reviewed: true
+- raw: raw/2026/12/10/16/stock-market-today-live-december-10-sensex-drops-over-400-pts-nifty-sl-63d2c0.md
+  title: 'Stock Market Today Live, December 10: Sensex drops over 400 pts, Nifty slumps to 25,800 as IT stocks drag'
+  checked: true
+  group: 'Stock Market Today Live, December 10: Sensex drops over 400 pts, Nifty slumps to 25,800 as IT stocks drag'
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: opportunity
+  size: medium
+  horizon: months
+  summary: BLS E-Services has expanded its Business Correspondent network to over 74,400 touchpoints across more than 700 districts as of September 2026. The company plans to scale this footprint to over
+    1 lakh centres by FY29, supported by investments in AI-enabled technology platforms and digital onboarding tools.
+  reviewed: true
+- raw: raw/2026/12/10/16/msmes-as-catalysts-for-building-a-resilient-and-inclusive-economy-addr-547354.md
+  title: MSMEs as Catalysts for Building a Resilient and Inclusive Economy – Address by Shri Sanjay Malhotra, Governor at the SME Finance & Investment Summit on November 27, 2026 -
+  checked: true
+  group: MSMEs as Catalysts for Building a Resilient and Inclusive Economy – Address by Shri Sanjay Malhotra, Governor at the SME Finance & Investment Summit on November 27, 2026 -
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: opportunity
+  size: medium
+  horizon: months
+  summary: RBI Governor Sanjay Malhotra highlighted the Unified Lending Interface (ULI) as a key digital infrastructure tool to improve MSME credit access by pooling data from GST, bank statements, and
+    utility records. He noted that ULI, built by the RBI Innovation Hub, aims to bring a change to credit assessment similar to how UPI transformed payments.
+  reviewed: true
+- raw: raw/fraud-and-cybersecurity/2026/12/11/opinion-cyber-thugs-on-the-prowl-how-to-protect-yourself-6aefa9.md
+  title: 'OPINION: Cyber thugs on the prowl: How to protect yourself'
+  checked: true
+  group: 'OPINION: Cyber thugs on the prowl: How to protect yourself'
+  npci_relevant: true
+  is_scam: true
+  is_law: false
+  law_status: not applicable
+  impact_type: risk
+  size: medium
+  horizon: now
+  summary: The Indian Cyber Crime Coordination Centre (I4C) arrested 49 cyber criminals across eight states in connection with APK frauds, which have resulted in Rs 133 crore in losses from over 26,000
+    complaints this year. These scams involve victims downloading malicious Android installer files via WhatsApp or SMS, leading to unauthorized access to their devices and bank accounts. The article provides
+    advice on avoiding such malware and reporting incidents to the 1930 helpline.
+  reviewed: true
+- raw: raw/2026/12/10/16/mlff-implementation-on-nhs-to-add-rs-15-000-crore-to-nhai-s-kitty-gadk-62c27a.md
+  title: 'MLFF implementation on NHs to add Rs 15,000 crore to NHAI''s kitty: Gadkari'
+  checked: true
+  group: 'MLFF implementation on NHs to add Rs 15,000 crore to NHAI''s kitty: Gadkari'
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: opportunity
+  size: high
+  horizon: months
+  summary: Union Minister Nitin Gadkari stated that the implementation of Multi-Lane Free Flow (MLFF) barrier-less tolling on national highways will add Rs 15,000 crore in annual revenue to the National
+    Highways Authority of India (NHAI). This technology replaces traditional toll plazas with free-flow systems.
+  reviewed: true
+- raw: raw/payments/2026/12/11/police-ask-jewellers-pawn-brokers-to-install-ai-enabled-surveillance-s-5dd3a6.md
+  title: Police ask jewellers, pawn brokers to install AI-enabled surveillance systems at shops
+  checked: true
+  group: Police ask jewellers, pawn brokers to install AI-enabled surveillance systems at shops
+  npci_relevant: true
+  is_scam: true
+  is_law: false
+  law_status: not applicable
+  impact_type: risk
+  size: low
+  horizon: now
+  summary: The Greater Chennai Police have issued guidelines requiring jewellery and pawn shop owners to install AI-enabled surveillance systems, including facial recognition and motion sensors, to prevent
+    thefts. The Commissioner also advised merchants to verify digital payments before handing over goods and remain vigilant against UPI and QR code frauds.
+  reviewed: true
+- raw: raw/financial-services-and-technology/2026/12/11/niyogin-fintech-ltd-9aaecc.md
+  title: Niyogin Fintech Ltd
+  checked: true
+  group: Niyogin Fintech Ltd
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: Niyogin Fintech Ltd is an RBI-registered NBFC listed on the Bombay Stock Exchange that provides unsecured loans to MSMEs and wealth tech services. The company launched its proprietary switching
+    platform, iSwitch, on NPCI's NFS network in partnership with IndusInd Bank in 2023. It is currently undergoing a composite scheme of arrangement for demerger involving its subsidiary Niyogin Finserve
+    Limited.
+  reviewed: true
+- raw: raw/companies-and-markets/2026/12/11/navi-files-for-3-000-crore-ipo-593a2c.md
+  title: Navi Files for ₹3,000 Crore IPO
+  checked: true
+  group: CERT-In flags vulnerabilities on Navi’s web portal ahead of IPO
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: medium
+  horizon: months
+  summary: Fintech company Navi has filed its draft red herring prospectus with SEBI for a ₹3,000 crore initial public offering, marking its second attempt to enter India's public markets. The company plans
+    to use the proceeds primarily to strengthen the capital base of its lending subsidiary, Navi Finserv, and repay borrowings. This filing follows recent institutional funding rounds and reports of improved
+    profitability in the first half of FY27.
+  reviewed: true
+- raw: raw/2026/12/10/16/tamil-nadu-pillow-seller-completes-sale-from-moving-truck-accepts-upi-c0aa32.md
+  title: Tamil Nadu Pillow Seller Completes Sale From Moving Truck, Accepts UPI Payment; Video Goes Viral
+  checked: true
+  group: Tamil Nadu Pillow Seller Completes Sale From Moving Truck, Accepts UPI Payment; Video Goes Viral
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: opportunity
+  size: low
+  horizon: now
+  summary: A viral video shows a pillow seller in Tamil Nadu completing a transaction via UPI while both his moving truck and the buyer's scooter are in motion. The incident highlights the extreme convenience
+    of real-time digital payments but has sparked debate on social media regarding road safety risks.
+  reviewed: true
+- raw: raw/2026/12/10/16/annual-report-of-ombudsman-scheme-2025-26-d72e02.md
+  title: Annual Report of Ombudsman Scheme, 2025-26
+  checked: true
+  group: Annual Report of Ombudsman Scheme, 2025-26
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: medium
+  horizon: now
+  summary: The Reserve Bank of India has published the Annual Report for its Ombudsman Scheme for the period 2025-26. The report details the functioning and outcomes of the scheme, which addresses customer
+    grievances against regulated entities.
+  reviewed: true
+- raw: raw/financial-services-and-technology/2026/12/11/govt-eases-sim-binding-mandate-directs-whatsapp-other-apps-to-adopt-ph-d63618.md
+  title: Govt eases SIM-binding mandate, directs WhatsApp, other apps to adopt phased rollout
+  checked: true
+  group: Govt eases SIM-binding mandate, directs WhatsApp, other apps to adopt phased rollout
+  npci_relevant: true
+  is_scam: false
+  is_law: true
+  law_status: proposed
+  impact_type: opportunity
+  size: medium
+  horizon: months
+  summary: The Indian government has clarified its SIM-binding rules for messaging apps, directing platforms like WhatsApp to implement the requirement through a phased rollout rather than immediate restrictions.
+    The Department of Telecommunications aims to prevent online fraud by ensuring accounts remain linked to active SIM cards, with full enforcement scheduled for January 1, 2027. This approach allows existing
+    users to continue using services during a transition period ending December 31, 2026.
+  reviewed: true
+- raw: raw/fraud-and-cybersecurity/2026/12/11/dot-eases-sim-binding-rollout-to-curb-cyber-fraud-whatsapp-telegram-ex-459bc3.md
+  title: DoT eases SIM-binding rollout to curb cyber fraud; WhatsApp, Telegram existing users get transition window
+  checked: true
+  group: Govt eases SIM-binding mandate, directs WhatsApp, other apps to adopt phased rollout
+  npci_relevant: true
+  is_scam: false
+  is_law: true
+  law_status: proposed
+  impact_type: risk
+  size: high
+  horizon: months
+  summary: The Department of Telecommunications (DoT) has proposed a phased rollout of SIM-binding requirements for messaging platforms like WhatsApp and Telegram to curb cyber fraud. Existing users are
+    granted a transition window with automated checks and support mechanisms, while new registrations must bind accounts to active SIMs immediately. Platforms must complete compliance by December 31, 2026.
+  reviewed: true
+- raw: raw/2026/12/10/16/upi-failure-keralam-bank-told-to-pay-rs-75-000-compensation-cdab64.md
+  title: 'UPI failure: Keralam Bank told to pay Rs 75,000 compensation'
+  checked: true
+  group: 'UPI failure: Keralam Bank told to pay Rs 75,000 compensation'
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: risk
+  size: low
+  horizon: now
+  summary: A consumer commission in Kerala has directed Keralam Gramin Bank to refund Rs 50,000 lost by a customer due to a UPI failure. The bank was also ordered to pay Rs 25,000 as compensation for the
+    incident.
+  reviewed: true
+- raw: raw/companies-and-markets/2026/12/11/phonepe-may-list-in-late-january-at-a-valuation-of-up-to-15-billion-af-129088.md
+  title: PhonePe may list in late January at a valuation of up to $15 billion after achieving profitability
+  checked: true
+  group: PhonePe To Buy Flipkart Finance In ₹56.7 Crore Deal, RBI Nod Pending Ahead Of IPO
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: risk
+  size: medium
+  horizon: months
+  summary: Walmart-owned PhonePe is preparing to file its second updated draft prospectus for an IPO, targeting a listing in late January or early February 2027 at a valuation of $12 billion to $15 billion.
+    The company reported its first consolidated net profit of Rs 201.2 crore for the six months ended September 2026, driven by growth in lending and merchant revenue alongside cost reductions. The IPO
+    will be an offer for sale by existing shareholders including Walmart, Microsoft, and Tiger Global, with no fresh capital raised by PhonePe.
+  reviewed: true
+- raw: raw/2026/12/10/16/phonepe-turns-profitable-in-h1-fy27-clocks-rs-201-cr-profit-after-wind-15d998.md
+  title: PhonePe turns profitable in H1 FY27, clocks Rs 201 cr profit after winding down Pincode
+  checked: true
+  group: PhonePe turns profitable in H1 FY27, clocks Rs 201 cr profit after winding down Pincode
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: opportunity
+  size: medium
+  horizon: now
+  summary: PhonePe reported a consolidated net profit of Rs 201.2 crore for H1 FY27, marking a significant turnaround from its previous loss, aided by cost controls and the winding down of its hyperlocal
+    e-commerce app Pincode. The fintech giant also earned Rs 259 crore in other income, primarily from incentives received from the RBI and NPCI for deploying payment-accepting devices and participating
+    in specific schemes. These financial disclosures were included in an addendum to its draft red herring prospectus filed with SEBI as it prepares for an IPO.
+  reviewed: true
+- raw: raw/companies-and-markets/2026/12/11/phonepe-targets-12-15-billion-ipo-valuation-eyes-1-billion-fundraise-i-efafa8.md
+  title: PhonePe targets $12-15 billion IPO valuation, eyes $1 billion fundraise in January 2027
+  checked: true
+  group: PhonePe To Buy Flipkart Finance In ₹56.7 Crore Deal, RBI Nod Pending Ahead Of IPO
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: medium
+  horizon: months
+  summary: Walmart-backed PhonePe is targeting a $12 billion to $15 billion valuation for its proposed initial public offering, with plans to raise approximately $1 billion in January or February 2027.
+    The company has filed its second updated draft red herring prospectus after reporting its first-ever half-year net profit of Rs 201 crore for the period ended September.
+  reviewed: true
+- raw: raw/2026/12/10/16/rebasing-the-key-macro-series-from-better-measurement-to-better-policy-9d4827.md
+  title: 'Rebasing the Key Macro Series: From Better Measurement to Better Policy<sup>1</sup> - Inaugural Address by Dr. Poonam Gupta, Deputy Governor, at the ‘Data Users Conference on the new series of
+    GDP, CPI and IIP’, Organised by the Ministry of Statistics and Programme Implementation (MoSPI) in Mumbai on November 23, 2026 -'
+  checked: true
+  group: 'Rebasing the Key Macro Series: From Better Measurement to Better Policy<sup>1</sup> - Inaugural Address by Dr. Poonam Gupta, Deputy Governor, at the ‘Data Users Conference on the new series of
+    GDP, CPI and IIP’, Organised by the Ministry of Statistics and Programme Implementation (MoSPI) in Mumbai on November 23, 2026 -'
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: opportunity
+  size: medium
+  horizon: now
+  summary: RBI Deputy Governor Poonam Gupta stated that the central bank uses FASTag electronic transaction records to track freight and mobility as high-frequency indicators for economic momentum. This
+    usage is part of a broader strategy to combine official statistics with real-time data sources like GST, digital payments, and satellite imagery for better monetary policy calibration.
+  reviewed: true
+- raw: raw/2026/12/10/16/rbi-payments-regulatory-board-reviews-digital-payment-security-measure-a55fb5.md
+  title: RBI Payments Regulatory Board reviews digital payment security measures, cross-border payment developments
+  checked: true
+  group: RBI Board Reviews Digital Payment Security Measures
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: medium
+  horizon: months
+  summary: The Reserve Bank of India's Payments Regulatory Board held its second meeting in Mumbai, chaired by Governor Sanjay Malhotra, to review policy changes and developments in domestic and cross-border
+    payments. The Board focused on measures being explored to strengthen digital payment security and curb fraud amid the expansion of digital payment systems. The press release did not specify individual
+    policy changes or implementation timelines.
+  reviewed: true
+- raw: raw/2026/12/10/16/npci-likely-to-extend-30-upi-market-share-cap-deadline-again-7ab3ef.md
+  title: NPCI Likely To Extend 30% UPI Market Share Cap Deadline Again
+  checked: true
+  group: NPCI Likely To Extend 30% UPI Market Share Cap Deadline Again
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: high
+  horizon: months
+  summary: NPCI is likely to extend the deadline for implementing the 30% UPI market share cap beyond December 2026. The full details of the extension were not available due to a connection error.
+  reviewed: true
+- raw: raw/2026/12/10/16/second-meeting-of-payments-regulatory-board-7399f2.md
+  title: Second Meeting of Payments Regulatory Board
+  checked: true
+  group: Second Meeting of Payments Regulatory Board
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: medium
+  horizon: months
+  summary: The Reserve Bank of India held the second meeting of the Payments Regulatory Board (PRB) in Mumbai, chaired by Governor Sanjay Malhotra. The Board reviewed major policy changes in payment systems
+    and developments in domestic and cross-border payments, while exploring measures to safeguard digital payments and curb frauds.
+  reviewed: true
+- raw: raw/companies-and-markets/2026/12/11/cert-in-flags-vulnerabilities-on-navis-web-portal-ahead-of-ipo-fe5d40.md
+  title: CERT-In flags vulnerabilities on Navi’s web portal ahead of IPO
+  checked: true
+  group: CERT-In flags vulnerabilities on Navi’s web portal ahead of IPO
+  npci_relevant: true
+  is_scam: true
+  is_law: false
+  law_status: not applicable
+  impact_type: risk
+  size: medium
+  horizon: now
+  summary: Navi's draft red herring prospectus for its Rs 3,000 crore IPO disclosed that CERT-In flagged two medium-severity vulnerabilities on its web portal ahead of the listing. The filing also highlighted
+    a past UPI fraud loss of Rs 14.37 crore and regulatory actions by the RBI against its lending arm, Navi Finserv. Additionally, promoter Sachin Bansal faces an Enforcement Directorate notice regarding
+    alleged foreign investment violations linked to Flipkart's acquisition of Myntra.
+  reviewed: true
+- raw: raw/2026/12/10/16/93-indians-open-to-ai-shopping-but-only-20-trust-it-with-payments-surv-942f7c.md
+  title: '93% Indians open to AI shopping, but only 20% trust it with payments: survey'
+  checked: true
+  group: '93% Indians open to AI shopping, but only 20% trust it with payments: survey'
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: risk
+  size: medium
+  horizon: months
+  summary: A Visa survey indicates that while 93% of Indian consumers are open to AI-assisted holiday shopping, only 20% trust it with payments. The article highlights a significant gap between willingness
+    to use AI for shopping and confidence in using it for financial transactions.
+  reviewed: true
+- raw: raw/2026/12/10/16/paisabazaar-partners-with-central-bank-of-india-to-offer-home-loans-at-93288f.md
+  title: Paisabazaar Partners with Central Bank of India, to Offer Home Loans at 7.75% p.a.
+  checked: true
+  group: Paisabazaar Partners with Central Bank of India, to Offer Home Loans at 7.75% p.a.
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: Paisabazaar has partnered with Central Bank of India to offer home loans starting at an interest rate of 7.75% p.a. through its platform and PB Connect network. This collaboration aims to expand
+    the reach of Central Bank of India's housing finance offerings to a wider customer base across more than 350 cities.
+  reviewed: true
+- raw: raw/2026/12/10/16/infra-stock-trades-in-green-as-company-wins-rs-132-75-crore-nhai-toll-6636e8.md
+  title: Infra stock trades in green as company wins Rs 132.75 crore NHAI toll plaza contract in Tamil Nadu
+  checked: true
+  group: Infra stock trades in green as company wins Rs 132.75 crore NHAI toll plaza contract in Tamil Nadu
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: Infra secured a Rs 132.75 crore contract from the National Highways Authority of India (NHAI) for toll plaza operations in Tamil Nadu, adding to previous wins including a Rs 27 crore work order.
+  reviewed: true
+- raw: raw/companies-and-markets/2026/12/11/encube-ethicals-shares-decline-over-2-on-day-2-of-listing-here-s-how-i-04a5a5.md
+  title: Encube Ethicals shares decline over 2% on day 2 of listing; here's how it is performing vs issue price
+  checked: true
+  group: Encube Ethicals shares list at nearly 45% premium over IPO price; what Anil Singhvi advises investors
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: Encube Ethicals shares declined over 2% on the second day of its listing, underperforming compared to its issue price. The article provides standard regulatory disclaimers and investor awareness
+    guidelines from Upstox Securities.
+  reviewed: true
+- raw: raw/global-finance/2026/12/11/india-moves-towards-introducing-polymer-banknotes-from-202728-rbi-targ-081f9f.md
+  title: India Moves Towards Introducing Polymer Banknotes from 2027–28; RBI Targets April 2027
+  checked: true
+  group: India Moves Towards Introducing Polymer Banknotes from 2027–28; RBI Targets April 2027
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: medium
+  horizon: months
+  summary: The Reserve Bank of India (RBI) is targeting April 2027 to introduce polymer banknotes for Rs 10 and Rs 20 denominations, following Union Government approval. The initiative involves field trials
+    by Bharatiya Reserve Bank Note Mudran Private Limited (BRBNMPL) to test durability and security features before wider circulation.
+  reviewed: true
+- raw: raw/payments/2026/12/11/karix-valuefirst-dial-truecaller-violate-pnb-bid-conditions-data-priva-071aed.md
+  title: 'Karix, ValueFirst dial Truecaller, violate PNB bid conditions, data privacy: Whistleblower'
+  checked: true
+  group: 'Karix, ValueFirst dial Truecaller, violate PNB bid conditions, data privacy: Whistleblower'
+  npci_relevant: false
+  is_scam: false
+  is_law: true
+  law_status: in force
+  impact_type: neutral-watch
+  size: medium
+  horizon: now
+  summary: A whistleblower alleges that Karix Mobile and ValueFirst, subsidiaries of Tanla Platforms, bypassed mandatory carrier SMS channels to deliver Punjab National Bank's transactional alerts via Truecaller
+    Business Chat without prior approval. This move reportedly violates PNB's procurement conditions, the RBI's outsourcing guidelines, and data privacy laws, while potentially causing revenue loss to telecom
+    operators by diverting traffic from regulated SMS routes.
+  reviewed: true
+- raw: raw/2026/12/10/16/oyo-ipo-a-complete-guide-to-ipo-application-and-allotment-status-1e0748.md
+  title: 'OYO IPO: A Complete Guide to IPO Application and Allotment Status'
+  checked: true
+  group: 'OYO IPO: A Complete Guide to IPO Application and Allotment Status'
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: Oravel Stays Limited, branded as PRISM, is launching its maiden Initial Public Offering (IPO) with a price band of ₹12 to ₹13 per share, valuing the company at up to ₹22,957 crore. The issue
+    opens on 11 December 2026 and closes on 15 December 2026, with listing scheduled for 18 December 2026 on the National Stock Exchange of India (NSE).
+  reviewed: true
+- raw: raw/global-finance/2026/12/11/worldline-sa-d492f0.md
+  title: WORLDLINE SA
+  checked: true
+  group: WORLDLINE SA
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: Worldline has relaunched its cross-border payments business under the Global Collect brand, targeting travel and digital commerce. The company also announced the successful completion of a tender
+    offer for its €500 million notes due in June 2027.
+  reviewed: true
+- raw: raw/2026/12/10/16/upi-payments-making-you-overspend-5-ways-to-track-expenses-and-control-6edb0f.md
+  title: UPI payments making you overspend? 5 ways to track expenses and control impulsive purchases
+  checked: true
+  group: UPI payments making you overspend? 5 ways to track expenses and control impulsive purchases
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: An article suggests that the convenience of UPI payments can lead to unnoticed overspending due to frequent small transactions. It offers five ways for users to track expenses and control impulsive
+    purchases.
+  reviewed: true
+- raw: raw/companies-and-markets/2026/12/11/travelstack-tech-shares-debut-at-0-6-discount-on-nse-here-s-how-much-i-1202d7.md
+  title: Travelstack Tech shares debut at 0.6% discount on NSE; here's how much investors lost per lot
+  checked: true
+  group: Integris Medtech shares list at 1.5% premium on NSE; here's how much investors made per lot
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: Travelstack Tech shares debuted on the NSE at a slight discount, resulting in initial losses for investors who subscribed to the lot. The article includes standard risk disclosures and regulatory
+    warnings from Upstox Securities regarding securities trading.
+  reviewed: true
+- raw: raw/companies-and-markets/2026/12/11/smallcap-stock-with-75-market-share-1-151-crore-cash-pile-and-a-divers-a3789d.md
+  title: Smallcap Stock With 75% Market Share, ₹1,151 Crore Cash Pile and a Diversifying Business to Add to Your Watchlist
+  checked: true
+  group: Smallcap Stock With 75% Market Share, ₹1,151 Crore Cash Pile and a Diversifying Business to Add to Your Watchlist
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: months
+  summary: Ajax Engineering, a manufacturer of concrete construction equipment, reported strong financial performance in H1 FY27 with revenue growth and increased market share in its flagship self-loading
+    concrete mixer segment. The company is diversifying its product portfolio beyond mixers into concrete pumps and batching plants while expanding its export presence in Africa and Southeast Asia. Despite
+    challenges from raw material costs and subdued state government spending, the firm maintains a robust cash balance of ₹1,151 crore to fund future expansion.
+  reviewed: true
+- raw: raw/2026/12/10/16/amfi-november-2026-data-equity-inflows-fall-79-to-rs-6-929-crore-as-au-174fa6.md
+  title: 'AMFI November 2026 data: Equity inflows fall 79% to Rs 6,929 crore as AUM rises to Rs 88.89 lakh crore'
+  checked: true
+  group: 'AMFI November 2026 data: Equity inflows fall 79% to Rs 6,929 crore as AUM rises to Rs 88.89 lakh crore'
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: AMFI reported that equity mutual fund inflows fell by 79% to Rs 6,929 crore in November 2026, while the total Assets Under Management (AUM) rose to Rs 88.89 lakh crore. The article also includes
+    standard risk disclosures and compliance information from Upstox Securities.
+  reviewed: true
+- raw: raw/policy-and-regulation/2026/12/11/taxpayer-s-written-admission-during-investigation-qualifies-under-svld-c8e6f8.md
+  title: 'Taxpayer''s Written Admission During Investigation Qualifies Under SVLDRS: Calcutta High Court'
+  checked: true
+  group: 'Taxpayer''s Written Admission During Investigation Qualifies Under SVLDRS: Calcutta High Court'
+  npci_relevant: false
+  is_scam: false
+  is_law: true
+  law_status: in force
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: The Calcutta High Court ruled that a taxpayer's written admission of tax liability during an investigation qualifies as valid quantification under the Sabka Vishwas (Legacy Dispute Resolution)
+    Scheme, even if a formal show-cause notice is issued later. The court quashed the rejection of Kejriwal Mining Private Limited's declaration and directed authorities to process it on merits.
+  reviewed: true
+- raw: raw/companies-and-markets/2026/12/11/new-ipo-alert-navi-files-drhp-with-sebi-to-raise-3-000-crore-via-publi-1222a4.md
+  title: 'New IPO Alert: Navi files DRHP with SEBI to raise ₹3,000 crore via public offer'
+  checked: true
+  group: CERT-In flags vulnerabilities on Navi’s web portal ahead of IPO
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: months
+  summary: Navi Finserv has filed its Draft Red Herring Prospectus (DRHP) with the Securities and Exchange Board of India (SEBI) to raise ₹3,000 crore through a public offer. The article is published by
+    Upstox Securities as an investment alert for its clients.
+  reviewed: true
+- raw: raw/companies-and-markets/2026/12/11/tmc-transformers-shares-list-at-9-premium-on-nse-here-s-how-much-inves-2e8959.md
+  title: TMC Transformers shares list at 9% premium on NSE; here's how much investors made per lot
+  checked: true
+  group: Integris Medtech shares list at 1.5% premium on NSE; here's how much investors made per lot
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: Shares of TMC Transformers listed on the National Stock Exchange (NSE) at a 9% premium to its issue price. The article provides details on the listing performance and potential gains for investors
+    who subscribed to the initial public offering.
+  reviewed: true
+- raw: raw/2026/12/10/16/how-ed-uncovered-rs-1-413-crore-money-laundering-in-yes-bank-case-e0bec7.md
+  title: How ED Uncovered Rs 1,413 Crore Money Laundering In Yes Bank Case
+  checked: true
+  group: ED attaches Rs 1,414 cr assets linked to businessman Valia in Yes Bank money laundering case
+  npci_relevant: false
+  is_scam: false
+  is_law: true
+  law_status: in force
+  impact_type: neutral-watch
+  size: medium
+  horizon: months
+  summary: The Enforcement Directorate has provisionally attached assets worth Rs 1,413.94 crore linked to Sudhir Valia and Suraksha ARC in a money laundering case involving Yes Bank and former MD Rana
+    Kapoor. The probe alleges circular funding arrangements where Yes Bank indirectly funded Suraksha ARC's contributions to acquire stressed loans from HDIL and other entities. These findings may impact
+    the ongoing Corporate Insolvency Resolution Process of HDIL by challenging the validity of claims submitted against it.
+  reviewed: true
+- raw: raw/companies-and-markets/2026/12/11/integris-medtech-shares-list-at-1-5-premium-on-nse-here-s-how-much-inv-f60b09.md
+  title: Integris Medtech shares list at 1.5% premium on NSE; here's how much investors made per lot
+  checked: true
+  group: Integris Medtech shares list at 1.5% premium on NSE; here's how much investors made per lot
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: Integris Medtech shares listed on the National Stock Exchange (NSE) at a 1.5% premium to its issue price, allowing early investors to realize gains per lot.
+  reviewed: true
+- raw: raw/global-finance/2026/12/11/paymodum-launches-closed-loop-ach-with-rtp-and-fednow-payouts-for-the-59ba61.md
+  title: PayModum Launches Closed-Loop ACH with RTP and FedNow Payouts for the US Market
+  checked: true
+  group: PayModum Launches Closed-Loop ACH with RTP and FedNow Payouts for the US Market
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: Payment technology provider PayModum has launched a closed-loop ACH solution for the US market, enabling real-time payouts via RTP and FedNow rails. The service targets high-volume digital merchants
+    by offering direct bank-to-bank payments with integrated identity verification to reduce costs and fraud risks.
+  reviewed: true
+- raw: raw/payments/2026/12/11/iren-limited-a6b0a0.md
+  title: IREN LIMITED
+  checked: true
+  group: IREN LIMITED
+  npci_relevant: false
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: neutral-watch
+  size: low
+  horizon: now
+  summary: IREN Limited, a Bitcoin miner pivoting to AI cloud infrastructure, is facing stock volatility and analyst scrutiny regarding its neocloud business model and project delays. The company's shares
+    have been affected by broader market concerns over AI monetization and interest rates, with some analysts downgrading or warning about the risks of its pivot.
+  reviewed: true
+- raw: raw/2026/12/10/16/sbi-rupay-debit-cards-won-t-be-free-for-some-customers-check-new-charg-964817.md
+  title: SBI RuPay debit cards won't be free for some customers; check new charges from January 2027
+  checked: true
+  group: SBI RuPay debit cards won't be free for some customers; check new charges from January 2027
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: risk
+  size: medium
+  horizon: now
+  summary: State Bank of India will introduce charges for SBI RuPay debit cards for a specific segment of customers starting January 2, 2027. The bank is ending the free card facility for this group, making
+    the product more expensive for them.
+  reviewed: true
+- raw: raw/payments/2026/12/11/sbi-card-big-news-for-customers-rupay-debit-card-charges-to-change-fro-7d4269.md
+  title: 'SBI Card: Big News for Customers, RuPay Debit Card Charges to Change from January 2'
+  checked: true
+  group: SBI RuPay debit cards won't be free for some customers; check new charges from January 2027
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: risk
+  size: medium
+  horizon: months
+  summary: State Bank of India (SBI) has proposed introducing annual maintenance fees for specific SBI RuPay debit cardholders, including Rs 800 plus GST for RuPay Platinum and Rs 1,200 plus GST for RuPay
+    Select cards. This change is scheduled to take effect on January 2, 2027, and will apply only to customers whose salary package accounts have been converted to regular or non-salary package accounts.
+  reviewed: true
+- raw: raw/2026/12/10/16/rbi-and-npci-data-centre-projects-2-843-crore-order-book-is-this-it-in-56b651.md
+  title: 'RBI and NPCI Data Centre Projects, ₹2,843 Crore Order Book: Is This IT Infrastructure Smallcap Worth Watching?'
+  checked: true
+  group: 'RBI and NPCI Data Centre Projects, ₹2,843 Crore Order Book: Is This IT Infrastructure Smallcap Worth Watching?'
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: opportunity
+  size: low
+  horizon: months
+  summary: An article highlights a small-cap IT infrastructure company with a ₹2,843 crore order book linked to data centre projects for the RBI and NPCI. The text notes that banks and courts rely on external
+    providers for hardware, network connectivity, and maintenance.
+  reviewed: true
+- raw: raw/2026/12/10/16/no-bank-sms-for-payments-below-rs-500-what-changes-from-2027-4774d8.md
+  title: 'No bank SMS for payments below Rs 500: What changes from 2027'
+  checked: true
+  group: 'No bank SMS for payments below Rs 500: What changes from 2027'
+  npci_relevant: true
+  is_scam: false
+  is_law: true
+  law_status: in force
+  impact_type: neutral-watch
+  size: medium
+  horizon: now
+  summary: The Reserve Bank of India has revised its framework to exempt banks from sending SMS alerts for electronic banking transactions below Rs 500, requiring email alerts instead where customers have
+    provided an email ID. This change is part of a broader effort to reduce costs and encourage digital communication channels for low-value transactions.
+  reviewed: true
+- raw: raw/2026/12/10/16/rbi-panel-proposes-21-point-setu-framework-to-make-financial-sector-qu-a8d94c.md
+  title: RBI panel proposes 21-point SETU framework to make financial sector quantum-safe
+  checked: true
+  group: RBI panel proposes 21-point SETU framework to make financial sector quantum-safe
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: risk
+  size: high
+  horizon: months
+  summary: The RBI's expert committee on Quantum Secure and Adaptive Financial Ecosystem (Q-SAFE) has submitted a report proposing the SETU framework, comprising 21 recommendations across eight pillars
+    to prepare India's financial sector for quantum computing risks. The report highlights that most surveyed financial entities lack cryptographic inventories and have not begun migrating to post-quantum
+    cryptography (PQC). It urges institutions to adopt crypto-agility, manage vendor dependencies, and establish testing labs to mitigate 'harvest now, decrypt later' attacks.
+  reviewed: true
+- raw: raw/global-finance/2026/12/11/gubernur-mirza-tekankan-kesiapsiagaan-daerah-jaga-harga-dan-pasokan-pa-45239e.md
+  title: Gubernur Mirza Tekankan Kesiapsiagaan Daerah Jaga Harga dan Pasokan Pangan Jelang Nataru
+  checked: true
+  group: Gubernur Mirza Tekankan Kesiapsiagaan Daerah Jaga Harga dan Pasokan Pangan Jelang Nataru
+  npci_relevant: true
+  is_scam: false
+  is_law: false
+  law_status: not applicable
+  impact_type: opportunity
+  size: medium
+  horizon: months
+  summary: The Government of Lampung is accelerating the digitalization of local government transactions, specifically directing the expansion of QRIS usage down to the village level and promoting non-cash
+    payments for taxes and fees. This initiative aims to increase transparency in regional revenue collection and improve public service delivery through the Tim Percepatan dan Perluasan Digitalisasi Daerah
+    (TP2DD).
+  reviewed: true
+- raw: raw/financial-services-and-technology/2026/12/11/hyderabad-cybercrime-police-arrest-61-in-operation-octopus-4-0-6b3403.md
+  title: Hyderabad Cybercrime Police arrest 61 in Operation Octopus 4.0
+  checked: true
+  group: Hyderabad Cybercrime Police arrest 61 in Operation Octopus 4.0
+  npci_relevant: true
+  is_scam: true
+  is_law: false
+  law_status: not applicable
+  impact_type: risk
+  size: medium
+  horizon: now
+  summary: Hyderabad Cybercrime Police arrested 61 individuals, including four bank employees and mule account holders, in Operation Octopus 4.0, a nationwide crackdown on an organised cyber fraud network.
+    The operation targeted the financial and technological infrastructure used to facilitate fraud across nine states, linking suspects to approximately 350 cybercrime cases involving around Rs 80 crore.
+  reviewed: true

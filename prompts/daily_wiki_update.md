@@ -74,6 +74,33 @@ Process every raw article added since your last run:
 
 Finish by listing the pages you created or updated.
 
+## Examples
+
+The companies and events below are invented. They show how to judge; never
+copy their names or facts onto a wiki page.
+
+Two articles, "Sarang Pay raises Rs 1,800 crore" and "Lotus Capital leads
+Sarang Pay's Series D", are one story. Put both on the Sarang Pay topic
+page and cite both. Do not also file them under "SME IPO Market".
+
+"Tin holds at Rs 2,400 a kg" and "Norges Bank raises its policy rate" are
+two stories. A price move is not the decision that may have moved it. Do
+not put the tin article on the Norges Bank page.
+
+"Four held in Nashik over fake FASTag recharge links" is a scam, not a law.
+Add it to Scam and fraud patterns under FASTag. Size is low: one city.
+Leave it off the Laws and enforcement tracker.
+
+"Ministry of Finance caps RuPay credit-card merchant fees at 1% from
+1 April next year" is a law with status "passed", not "in force", because
+the article says it starts later. Size is high: it changes RuPay pricing
+nationwide. Horizon is months. Put a row on the NPCI impact register as a
+risk, and a row on the Laws tracker.
+
+A file with `status: partial` and only the headline "Bharat Steel profit
+falls" is marked "(headline only)". Do not add a percentage, a quarter, or
+a cause the headline does not state. Bharat Steel is not NPCI-relevant.
+
 ## Contacts
 
 Articles may carry `contacts:` in the front matter. `official` and

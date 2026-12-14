@@ -108,6 +108,11 @@ def load_profile(settings: dict, name: str | None) -> tuple[str, dict]:
     return name, profiles[name]
 
 
+# Same article, same answer: no sampling and a fixed seed. At temperature 0.1
+# NPCI relevance flipped on 9 of 149 articles between two runs (eval 2026-12-14).
+MODEL_OPTIONS = {"temperature": 0, "seed": 42}
+
+
 def ask_model(url: str, model: str, num_ctx: int, system: str, user: str,
               think: bool | str = False) -> dict:
     res = requests.post(f"{url}/api/chat", timeout=600, json={
@@ -117,7 +122,7 @@ def ask_model(url: str, model: str, num_ctx: int, system: str, user: str,
         "format": SCHEMA,
         "stream": False,
         "think": think,
-        "options": {"temperature": 0.1, "num_ctx": num_ctx, "num_predict": 4000 if think else 1400},   # reasoning counts too
+        "options": {**MODEL_OPTIONS, "num_ctx": num_ctx, "num_predict": 4000 if think else 1400},   # reasoning counts too
     })
     res.raise_for_status()
     return json.loads(res.json()["message"]["content"])
@@ -133,7 +138,7 @@ def _short_call(url: str, model: str, num_ctx: int, system: str, user: str, thin
         "think": think,
         # Same num_ctx as ask_model: a different value makes Ollama reload the model, which costs
         # time and is where the CUDA runner has crashed (flash-attention init on reload).
-        "options": {"temperature": 0.1, "num_ctx": num_ctx, "num_predict": 3000 if think else 800},
+        "options": {**MODEL_OPTIONS, "num_ctx": num_ctx, "num_predict": 3000 if think else 800},
     }
     res = requests.post(f"{url}/api/chat", timeout=300, json=body)
     if res.status_code >= 500:
@@ -143,6 +148,70 @@ def _short_call(url: str, model: str, num_ctx: int, system: str, user: str, thin
         res = requests.post(f"{url}/api/chat", timeout=300, json=body)
     res.raise_for_status()
     return json.loads(res.json()["message"]["content"])
+
+
+TOPIC_SCHEMA = {"type": "object", "properties": {"topic": {"type": "string"}}, "required": ["topic"]}
+
+
+# A one-word product or regulator is not a page that should absorb every
+# longer title that starts with it. A company name should.
+_PAGE_HUBS = {"upi", "rupay", "fastag", "imps", "npci", "rbi", "sebi", "payu", "nach", "aeps"}
+
+
+def _prefix_page(a: str, b: str) -> bool:
+    """True when one topic name is the other plus a modifier: "SpiceJet share
+    suspension" is the SpiceJet page. "Gold and silver..." is not the
+    "Silver Price" page, because the extra name is not at the front."""
+    a, b = clean(a), clean(b)
+    if not a or not b or a.lower() == b.lower():
+        return False
+    short, long = (a, b) if len(a) < len(b) else (b, a)
+    if len(short) < 6 or short.lower() in _PAGE_HUBS:
+        return False
+    return long.lower().startswith(short.lower() + " ")
+
+
+def _shorter_page(name: str, known) -> str:
+    """The shortest existing page that this name is only a longer form of."""
+    best = clean(name)
+    for other in known:
+        other = clean(str(other))
+        if _prefix_page(best, other) and len(other) < len(best):
+            best = other
+    return best
+
+
+def topic_problem(topic: str, title: str) -> str | None:
+    """Why a topic is not a subject name, or None. The page name should be
+    the subject (a company, product, rule or issue), not the headline:
+    "SpiceJet", not "SpiceJet woes reveal risk in India's airline graveyard"."""
+    words = str(topic).split()
+    if len(words) > 6:
+        return f"has {len(words)} words"
+    if any(ch in topic for ch in ":;?!|"):
+        return "reads like a headline"
+    return None
+
+
+def ask_topic(url: str, model: str, num_ctx: int, system: str, user: str, first: dict,
+              problem: str, think: bool | str = False) -> str:
+    """One short follow-up when the topic is a headline: only a new topic."""
+    fix = (f'The topic "{first.get("topic")}" {problem}. Give only a new topic: two to six words '
+           "naming the subject (the company, product, institution, rule or issue), not the headline "
+           "or the event. Reuse an existing topic, copied exactly, if it is the same subject.")
+    res = requests.post(f"{url}/api/chat", timeout=300, json={
+        "model": model,
+        "messages": [{"role": "system", "content": system},
+                     {"role": "user", "content": user},
+                     {"role": "assistant", "content": json.dumps(first, ensure_ascii=False)},
+                     {"role": "user", "content": fix}],
+        "format": TOPIC_SCHEMA,
+        "stream": False,
+        "think": think,
+        "options": {**MODEL_OPTIONS, "num_ctx": num_ctx, "num_predict": 3000 if think else 100},
+    })
+    res.raise_for_status()
+    return " ".join(str(json.loads(res.json()["message"]["content"]).get("topic") or "").split())
 
 
 def ask_links(url: str, model: str, num_ctx: int, system: str, user: str,
@@ -197,7 +266,16 @@ def link_articles(idx, entries: dict, store: EntryStore, url: str, model: str, p
                 if isinstance(n, int) and 1 <= n <= len(cands) and kind in newsindex.LINK_TYPES \
                         and cands[n - 1]["raw"] not in {f["raw"] for f in found}:
                     other = cands[n - 1]
-                    found.append({"raw": other["raw"], "type": kind, "why": clean(link.get("why") or "")[:200]})
+                    if not _shares_subject(entries[rel], entries[other["raw"]]):
+                        print(f"  not linked: {entries[rel]['title'][:40]} / {other['title'][:40]}"
+                              " (no specific subject on both sides)")
+                        continue
+                    both = " ".join(str(entries[x].get(k) or "") for x in (rel, other["raw"])
+                                    for k in ("title", "summary"))
+                    why = clean(link.get("why") or "")[:200]
+                    if why and _ungrounded(why, both):
+                        why = ""
+                    found.append({"raw": other["raw"], "type": kind, "why": why})
                     print(f"  {entries[rel]['title'][:60]} -> {kind} -> {other['title'][:60]}")
             idx.add_links(aid, [(article_node_id(f["raw"]), f["type"], f["why"]) for f in found])
             if found:   # both ends show the link in the tree
@@ -244,7 +322,10 @@ def relevant_topics(idx, finder, counts: Counter, newest: list[str], title: str,
         scored = sorted(((len(words & _topic_tokens(t)), n, t) for t, n in counts.items()), reverse=True)
         picked += [t for shared, _, t in scored[:25] if shared]
     picked += newest[:60]
-    return list(dict.fromkeys(t for t in picked if t and t in counts))[:limit]
+    # A headline-style page name is not offered: the model copies what it is shown,
+    # which is how "Gold and silver prices fall after Fed decision" kept coming back.
+    return list(dict.fromkeys(t for t in picked if t and t in counts
+                              and not topic_problem(t, "")))[:limit]
 
 
 # One shared word of this kind is not a story. "Fed" plus "gold", or "tax"
@@ -315,6 +396,80 @@ def _shortening(word: str, tokens: set[str]) -> bool:
     return len(word) >= 3 and any(t.startswith(word) and t != word for t in tokens)
 
 
+_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_ACRONYM = re.compile(r"\b[A-Z]{2,}\b")
+
+
+def _claim_bits(text: str) -> list[tuple[str, str]]:
+    """Figures and proper names in a model sentence. Citation marks are not figures."""
+    bare = re.sub(r"\[\d+\]", " ", str(text))
+    bits = [("num", re.sub(r"\D", "", m)) for m in _NUMBER.findall(bare)]
+    bits += [("word", m) for m in _ACRONYM.findall(bare)]
+    for sent in re.split(r"(?<=[.!?])\s+|\n+", bare):
+        words = re.findall(r"[A-Za-z][A-Za-z0-9&'-]*", sent)
+        for word in words[1:]:
+            if word[0].isupper() and len(word) > 2 and word.lower() not in newsindex.STOP_WORDS:
+                bits.append(("word", word))
+    return [(k, v) for k, v in bits if v]
+
+
+def _ungrounded(claim: str, source: str) -> bool:
+    """True when the claim states a figure or name the source does not."""
+    numbers = {re.sub(r"\D", "", m) for m in _NUMBER.findall(source)}
+    for kind, bit in _claim_bits(claim):
+        if kind == "num":
+            if bit not in numbers:
+                return True
+        elif not re.search(rf"(?<!\w){re.escape(bit)}s?(?!\w)", source, re.I):
+            return True
+    return False
+
+
+def _name_in(name: str, source: str) -> bool:
+    words = [w for w in re.findall(r"[A-Za-z0-9]+", name) if len(w) > 2 or w.isupper()]
+    return bool(words) and all(
+        re.search(rf"(?<!\w){re.escape(w)}s?(?!\w)", source, re.I) for w in words)
+
+
+def _keep_grounded(text: str, source: str) -> str:
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", str(text).strip()) if p.strip()]
+    return " ".join(p for p in parts if not _ungrounded(p, source))
+
+
+def ground_reply(reply: dict, source: str, partial: bool = False) -> dict:
+    """Drop figures, dates and names the article does not contain. A headline-only
+    article keeps no relations: the headline is not enough to assert one."""
+    reply = dict(reply)
+    summary = _keep_grounded(reply.get("summary") or "", source)
+    if not summary:
+        summary = clean(re.sub(r"^#+\s*", "", source.split("\n", 1)[0]))[:240] or "Headline only."
+    reply["summary"] = summary
+    reply["why"] = _keep_grounded(reply.get("why") or "", source)
+    names = [n for n in reply.get("organisations") or [] if isinstance(n, str) and _name_in(n, source)]
+    if "organisations" in reply:
+        reply["organisations"] = names
+    relations = []
+    if not partial:
+        for r in reply.get("relations") or []:
+            if not (isinstance(r, dict) and _name_in(r.get("subject") or "", source)
+                    and _name_in(r.get("object") or "", source)):
+                continue
+            if r.get("detail") and _ungrounded(r["detail"], source):
+                r = {k: v for k, v in r.items() if k != "detail"}
+            relations.append(r)
+    if "relations" in reply:
+        reply["relations"] = relations
+    return reply
+
+
+def _shares_subject(a: dict, b: dict) -> bool:
+    """A follow-up needs a specific word on both sides. A shared regulator,
+    the word fraud, or a rate is not a connection."""
+    def side(e: dict) -> set[str]:
+        return _content_tokens(" ".join([str(e.get("title") or ""), str(e.get("summary") or "")]))
+    return bool(side(a) & side(b))
+
+
 def merge_request(batch: list[tuple[str, list[str]]], counts, titles: dict[str, list[str]]) -> str:
     """The user message of a duplicate check: each topic, its candidates, sample headlines."""
     lines = []
@@ -348,6 +503,29 @@ def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, pr
     stats = {"checked": 0, "merged": 0, "calls": 0, "changed": 0}
     counts = Counter(e["topic"] for e in entries.values())
     reviewed = store.reviewed()
+    # A longer name of a page that already exists is folded without a model
+    # call. A name already reviewed, including one just undone, is left alone.
+    # Different names for one event are still left to the model.
+    folded: dict[str, str] = {}
+    for topic in list(counts):
+        if topic in reviewed:
+            continue
+        short = _shorter_page(topic, counts)
+        if short != topic and short in counts:
+            folded[topic] = short
+    if folded:
+        moved = {old: [rel for rel, e in entries.items() if e["topic"] == old] for old in folded}
+        for rel, e in entries.items():
+            if e["topic"] in folded:
+                e["topic"] = folded[e["topic"]]
+        for old, new in folded.items():
+            store.add_alias(old, new)
+            store.log_merge(old, new, new, moved[old])
+            print(f'  topic "{old}" merged into "{new}" (same page, longer name)')
+        store.put_many({rel: e for rel, e in entries.items() if any(rel in raws for raws in moved.values())})
+        stats["merged"] += len(folded)
+        stats["changed"] += sum(len(raws) for raws in moved.values())
+        counts = Counter(e["topic"] for e in entries.values())
     new = sorted(t for t in counts if t not in reviewed)
     if not new:
         return stats
@@ -420,7 +598,9 @@ def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, pr
     if changed:
         store.put_many(changed)
     store.mark_reviewed({final(t) for t in done})
-    stats.update(checked=len(done), merged=len(mapping), changed=len(changed))
+    stats["checked"] = len(done)
+    stats["merged"] += len(mapping)
+    stats["changed"] += len(changed)
     return stats
 
 
@@ -495,6 +675,7 @@ def make_entry(rel: str, meta: dict, reply: dict, topics, resolve=None) -> dict:
     if resolve:
         topic = resolve(topic)
     topic = next((t for t in topics if slug(t) == slug(topic)), topic)
+    topic = _shorter_page(topic, topics)
     # Facts about the source come from the front matter, never from the model.
     return {
         **{k: reply[k] for k in SCHEMA["properties"]},
@@ -508,6 +689,7 @@ def make_entry(rel: str, meta: dict, reply: dict, topics, resolve=None) -> dict:
         "global": bool(meta.get("global", meta.get("tier") == "global")),
         "keyword_matched": bool(meta.get("matched_keywords")),
         "entities": [str(e) for e in meta.get("npci_entities") or []],
+        "topic_checked": bool(reply.get("topic_checked")),
     }
 
 
@@ -1041,6 +1223,12 @@ def _run(args, cfg, profile: dict, model: str, url: str, max_files: int, base: P
     print(f"{len(new)} new articles")
     # max_files 0 = no limit: every new article is summarised in this run.
     batch = new[:max_files] if max_files > 0 else list(new)
+    # Articles read before the topic check whose topic is a headline: read again once.
+    redo = sorted(rel for rel, e in entries.items()
+                  if not e.get("topic_checked") and topic_problem(e.get("topic") or "", e.get("title") or ""))
+    if redo:
+        print(f"{len(redo)} articles have a headline for a topic; reading them again")
+        batch = redo + batch
     if args.dry_run:
         for rel in batch:
             print("  ", rel)
@@ -1123,7 +1311,20 @@ def _summarise(args, profile, model, url, max_files, base, store, entries, batch
                 print(f"Ollama error, retrying once: {ex.response.text.strip()}", file=sys.stderr)
                 time.sleep(10)
                 reply = ask_model(url, model, profile['num_ctx'], system, user, profile.get('think', False))
-            reply = check(reply)
+            reply = ground_reply(check(reply), f"{meta.get('title') or ''}\n{body}",
+                                 partial=meta.get("status") == "partial")
+            title = str(meta.get("title") or "")
+            problem = topic_problem(reply["topic"], title)
+            if problem:
+                try:
+                    better = ask_topic(url, model, profile['num_ctx'], system, user, reply, problem,
+                                       profile.get('think', False))
+                    if slug(better) and not topic_problem(better, title):
+                        print(f'  topic "{reply["topic"]}" {problem}; now "{better}"')
+                        reply["topic"] = better
+                except (requests.RequestException, ValueError, KeyError):
+                    pass                                    # keep the first topic
+            reply["topic_checked"] = True
         except requests.ConnectionError:
             print(f"cannot reach Ollama at {url}; is it running?", file=sys.stderr)
             failed += 1

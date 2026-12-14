@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+from collections import Counter
 import sys
 import tempfile
 from unittest.mock import patch
@@ -31,9 +32,39 @@ def stored(base: Path) -> dict:
         store.close()
 
 
+REAL_ASK_MODEL, REAL_SHORT_CALL = wiki_update.ask_model, wiki_update._short_call
+
+
 def main() -> None:
     wiki_update.ask_links = lambda *a, **k: {"links": []}   # no Ollama in tests
     wiki_update.ask_merges = lambda *a, **k: {"merges": []}
+    wiki_update.ask_topic = lambda *a, **k: "UPI fraud"     # follow-up for headline topics
+
+    # A headline as the topic: one follow-up asks for a subject name; an
+    # entry from before the check with a headline topic is read again once.
+    assert wiki_update.topic_problem("Stock markets turn negative after initial gains; IT, metal stocks drag", "x")
+    assert wiki_update.topic_problem("Tata Sons vs Tata Trusts", "Tata Sons vs Tata Trusts: the rules") is None
+    assert wiki_update.topic_problem("Fino Payments Bank Limited", "Fino Payments Bank Limited") is None   # a name is fine
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        now = dt.datetime.now(dt.timezone.utc).isoformat()
+        p1 = save_article(base, {"title": "Fraudsters drain UPI accounts in Pune via fake KYC calls", "source": "E",
+                                 "url": "https://ex.com/h1", "published": now, "status": "full"}, "UPI fraud text.")
+        p2 = save_article(base, {"title": "Old one", "source": "E", "url": "https://ex.com/h2", "published": now,
+                                 "status": "full"}, "UPI fraud text two.")
+        rel2 = p2.relative_to(base).as_posix()
+        st = EntryStore(base / "wiki_entries.db")
+        st.put(rel2, {**GOOD, "topic": "Fraudsters drain UPI accounts in Pune via fake KYC calls", "title": "Old one",
+                      "date": now[:10], "raw": rel2, "source": "E", "url": "", "partial": False})
+        st.close()
+        asked = []
+        wiki_update.ask_model = lambda *a: (asked.append(1), dict(GOOD, topic="Fraudsters drain UPI accounts in Pune via fake KYC calls"))[1]
+        assert wiki_update.main(["--output-dir", tmp, "--max-files", "0"]) == 0
+        got = stored(base)
+        assert {e["topic"] for e in got.values()} == {"UPI fraud"}, {e["topic"] for e in got.values()}
+        assert all(e["topic_checked"] for e in got.values()) and len(asked) == 2, len(asked)
+        assert wiki_update.main(["--output-dir", tmp, "--max-files", "0"]) == 0 and len(asked) == 2   # not again
+
     long_body = ("# Background\n\n" + ("A detailed background statement. " * 50) +
                  "\n\n## Findings\n\n" + ("A separate finding with evidence. " * 50))
     sections = wiki_update.article_content_sections(long_body, "raw/long.md", max_chars=500)
@@ -60,16 +91,16 @@ def main() -> None:
         for name, status in (("one", "full"), ("two", "partial"), ("bad", "full")):
             save_article(base, {"title": name, "source": "Example", "url": f"https://ex.com/{name}",
                                 "published": now, "status": status, "npci_entities": ["NPCI"],
-                                "global": name == "two"}, name)
+                                "global": name == "two"}, f"NPCI issued new rules. {name}")
         # An older article without a `contacts:` field: found in the text instead.
         save_article(base, {"title": "legacy", "source": "Example", "url": "https://ex.com/legacy",
                             "published": now, "status": "full"},
-                     "Fraudsters called from 9876543210. Helpline 1800-120-1740. Ravi (9123456789) spoke.")
+                     "NPCI issued new rules. Fraudsters called from 9876543210. Helpline 1800-120-1740. Ravi (9123456789) spoke.")
         # A newer one with the crawler's field.
         save_article(base, {"title": "fresh", "source": "Example", "url": "https://ex.com/fresh", "published": now,
                             "status": "partial", "contacts": [
                                 {"type": "phone", "value": "9876543210", "category": "scam_reported", "context": "x"},
-                                {"type": "phone", "value": "9876543233", "category": "private"}]}, "two")
+                                {"type": "phone", "value": "9876543233", "category": "private"}]}, "NPCI issued new rules. two")
 
         assert len(list(base.glob("raw/*/????/??/??/*.md"))) == 5, "expected domain/year/month/day folders"
 
@@ -234,6 +265,10 @@ def main() -> None:
         "Dalal Street", "Sensex Today", sensex, "Dalal Street Market Performance", dalal)
     assert wiki_update._merge_allowed(
         "SpiceJet", "SpiceJet Share Suspension", ["SpiceJet stock suspended"], "SpiceJet", ["SpiceJet seeks funding"])
+    assert wiki_update._shorter_page("SpiceJet share suspension", ["SpiceJet", "UPI"]) == "SpiceJet"
+    assert wiki_update._shorter_page("Gold and silver prices fall after Fed decision", ["Silver Price"]) == \
+        "Gold and silver prices fall after Fed decision"
+    assert wiki_update._shorter_page("UPI market share cap", ["UPI"]) == "UPI market share cap"
     assert not wiki_update._merge_allowed(
         "Impact of Fed rate decisions on gold", "Gold Price Correction",
         ["Gold prices fall after the Fed decision"], "Fed Interest Rate Decision",
@@ -318,6 +353,36 @@ def main() -> None:
         used, profile = wiki_update.load_profile(settings, name)
         assert used == name and {"model", "url", "num_ctx", "max_chars", "max_files"} <= set(profile)
     assert wiki_update.load_profile(settings, None)[0] in ("mac_16gb", "rtx_5080")
+
+    # Same article, same answer: every model call is sent with temperature 0 and a fixed seed.
+    sent = []
+
+    class _Resp:
+        status_code = 200
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"content": json.dumps({"topic": "UPI"})}}
+
+    real_post = wiki_update.requests.post
+    wiki_update.requests.post = lambda url, json=None, **k: sent.append(json["options"]) or _Resp()
+    try:
+        REAL_ASK_MODEL("u", "m", 4096, "s", "u")
+        REAL_SHORT_CALL("u", "m", 4096, "s", "u", False, {})
+    finally:
+        wiki_update.requests.post = real_post
+    assert [(o["temperature"], o["seed"]) for o in sent] == [(0, 42), (0, 42)], sent
+
+    # A headline-style page name is never offered to the model as an existing topic.
+    class _Idx:
+        def _hubs(self):
+            return set()
+    counts = Counter({"Gold Prices": 3, "Gold and silver prices fall after Fed decision": 2,
+                      "Gold: what next?": 1, "UPI": 5})
+    offered = wiki_update.relevant_topics(_Idx(), None, counts, list(counts), "Gold prices rise again", "")
+    assert offered == ["Gold Prices", "UPI"], offered
     print("ALL TESTS PASSED")
 
 

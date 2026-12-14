@@ -1,6 +1,9 @@
 """Offline checks for the wiki eval scores. No Ollama."""
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import sys
 from pathlib import Path
 
@@ -104,6 +107,26 @@ def main() -> None:
     rel = Relevance(config_mod.load(ROOT))
     assert eval_wiki.would_keep(rel, "NPCI tightens UPI fraud checks", "Banks must apply the new UPI rule.")
     assert not eval_wiki.would_keep(rel, "XYZ IPO Allotment Status", "Check your allotment.")
+
+    # --only questions runs the question test alone and saves just that block.
+    import tempfile
+    real_q, real_dir = eval_wiki.eval_questions, eval_wiki.RESULTS_DIR
+    seen = {}
+    eval_wiki.eval_questions = lambda cfg, profile_name=None, model=None: seen.update(model=model) or {
+        "n": 1, "recall_at_k": 0.5, "any_hit": 1.0,
+        "questions": [{"question": "Why?", "k": 8, "gold": 2, "hit": 1, "recall": 0.5}]}
+    with tempfile.TemporaryDirectory() as tmp:
+        eval_wiki.RESULTS_DIR = Path(tmp)
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                assert eval_wiki.main(["--only", "questions", "--model", "test-model"]) == 0
+            saved = json.loads(next(Path(tmp).glob("*.json")).read_text(encoding="utf-8"))
+        finally:
+            eval_wiki.eval_questions, eval_wiki.RESULTS_DIR = real_q, real_dir
+    assert seen == {"model": "test-model"}, seen
+    assert set(saved) == {"model", "profile", "at", "questions"}, saved.keys()
+    assert "1/2  Why?" in out.getvalue(), out.getvalue()
 
     print("eval scores ok")
 

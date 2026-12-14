@@ -39,7 +39,8 @@ import yaml
 from crawler.graph import RELATION_TYPES, SYMMETRIC, acronym_of, name_key, name_problem, normalise_relation, tidy_name
 from crawler.taxonomy import FALLBACK_TOPIC, classify_domains
 
-INDEX_VERSION = 3          # 2: relation types, name keys, aliases; 3: article links
+INDEX_VERSION = 4          # 2: relation types, name keys, aliases; 3: article links;
+                           # 4: word stems in headline matching, stories joined when an article bridges them
 LINK_WINDOW_DAYS = 30      # earlier articles a new one is compared with
 LINK_TYPES = ("follows up", "reaction to", "contradicts")          # judged by the model
 RULE_LINK_TYPES = ("same circular", "same scam identifier", "rule moved on")
@@ -195,6 +196,19 @@ def places_for(entry: dict) -> list[tuple[str, str]]:
 
 def _tokens(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", str(text).lower()) if len(w) > 2 and w not in STOP_WORDS}
+
+
+def stem(word: str) -> str:
+    """A crude stem, enough for headlines: 'suspended', 'suspends' and
+    'suspension' -> 'suspen'; 'stocks' -> 'stock'. Plural s off, then the
+    first six letters."""
+    if len(word) > 4 and word.endswith("s") and not word.endswith("ss"):
+        word = word[:-1]
+    return word[:6]
+
+
+def _stems(text: str) -> set[str]:
+    return {stem(w) for w in _tokens(text)}
 
 
 def fts_query(text: str, names: list[str] = ()) -> str:
@@ -372,7 +386,7 @@ class NewsIndex:
         self._hub_cache = None
         self._title_df = {}
         for e in entries.values():
-            for t in _tokens(e.get("title", "")):
+            for t in _stems(e.get("title", "")):
                 self._title_df[t] = self._title_df.get(t, 0) + 1
         self._n_titles = max(1, len(entries))
         for rel in todo:
@@ -598,7 +612,7 @@ class NewsIndex:
         each other while "X IPO allotment status: check online" headlines
         for different companies do not. A shared uncommon name (Apple Pay,
         PayPak) or the same model topic lowers the bar."""
-        toks = _tokens(title)
+        toks = _stems(title)
         n = getattr(self, "_n_titles", 0) or max(1, self.count())
         df = getattr(self, "_title_df", None) or {}
         idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 0.5))
@@ -641,11 +655,11 @@ class NewsIndex:
                 ):
                     story_rare.setdefault(sid, set()).add(eid)
 
-        best, best_score = None, 0.0
+        best, best_score, matching = None, 0.0, []
         for sid, members in story_members.items():
             sim = 0.0
             for m in members:
-                other = _tokens(m["title"])
+                other = _stems(m["title"])
                 union = sum(idf(t) for t in toks | other)
                 if union:
                     sim = max(sim, sum(idf(t) for t in toks & other) / union)
@@ -659,10 +673,24 @@ class NewsIndex:
             else:
                 ok = sim >= 0.35 or (sim >= 0.2 and bool(rare_shared))
             if ok:
+                matching.append(sid)
                 score = sim + 0.1 * len(rare_shared) + 0.1 * same_topic
                 if score > best_score:
                     best, best_score = sid, score
         if best is not None:
+            # This article continues more than one story: they were one story
+            # all along (it came in pieces), so join them.
+            others = [sid for sid in matching if sid != best]
+            if others:
+                marks = ",".join("?" * len(others))
+                self.touched_days |= {day_of(r[0]) for r in self.db.execute(
+                    f"SELECT date FROM articles WHERE story_id IN ({marks})", others)}
+                self.db.execute(f"UPDATE articles SET story_id = ? WHERE story_id IN ({marks})", [best, *others])
+                span = self.db.execute(f"SELECT MIN(first_date), MAX(last_date) FROM stories WHERE id IN ({marks})",
+                                       others).fetchone()
+                self.db.execute(f"DELETE FROM stories WHERE id IN ({marks})", others)
+                self.db.execute("UPDATE stories SET first_date = MIN(first_date, ?), last_date = MAX(last_date, ?) "
+                                "WHERE id = ?", (span[0] or "9999", span[1] or "0000", best))
             self.db.execute("UPDATE stories SET first_date = MIN(first_date, ?), last_date = MAX(last_date, ?) "
                             "WHERE id = ?", (date or "9999", date or "0000", best))
             return best

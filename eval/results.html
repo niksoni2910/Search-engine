@@ -96,7 +96,7 @@
   <div id="runs"></div>
 
   <section>
-    <h2>Articles, 11 Dec 18:13</h2>
+    <h2>Articles, 14 Dec 15:00</h2>
     <div class="card" id="articles"></div>
   </section>
 
@@ -120,9 +120,86 @@ const RUNS = [
   {
     "model": "qwen3.6:35b",
     "profile": "rtx_5080",
+    "at": "2026-12-14T15:00:54",
+    "file": "eval/results/2026-12-14T150054-qwen3.6_35b.json",
+    "title": "Latest run",
+    "blurb": "Eight merges kept, all of them right. The two Dalal Street pairs were missed. Same scores as 14:29.",
+    "merges": {
+      "pairs": 51,
+      "duplicates": 10,
+      "failed_batches": 0,
+      "after_check": {"merges": 8, "right": 8, "precision": 1.0, "recall": 0.8, "f0_5": 0.952},
+      "wrong_merges": [],
+      "missed": [
+        "Sensex Today -> Dalal Street Market Performance",
+        "Stock markets turn negative after initial gains; IT, metal stocks drag -> Dalal Street Market Performance"
+      ]
+    }
+  },
+  {
+    "model": "qwen3.6:35b",
+    "profile": "rtx_5080",
+    "at": "2026-12-14T14:29:24",
+    "file": "eval/results/2026-12-14T142924-qwen3.6_35b.json",
+    "title": "14 Dec 14:29",
+    "blurb": "Eight merges kept, all of them right. The two Dalal Street pairs were missed.",
+    "merges": {
+      "pairs": 51,
+      "duplicates": 10,
+      "failed_batches": 0,
+      "after_check": {"merges": 8, "right": 8, "precision": 1.0, "recall": 0.8, "f0_5": 0.952},
+      "wrong_merges": [],
+      "missed": [
+        "Sensex Today -> Dalal Street Market Performance",
+        "Stock markets turn negative after initial gains; IT, metal stocks drag -> Dalal Street Market Performance"
+      ]
+    }
+  },
+  {
+    "model": "qwen3.6:35b",
+    "profile": "rtx_5080",
+    "at": "2026-12-14T13:14:43",
+    "file": "eval/results/2026-12-14T131443-qwen3.6_35b.json",
+    "title": "14 Dec 13:14",
+    "blurb": "Eight merges kept, all of them right. The two Dalal Street pairs were missed.",
+    "merges": {
+      "pairs": 51,
+      "duplicates": 10,
+      "failed_batches": 0,
+      "after_check": {"merges": 8, "right": 8, "precision": 1.0, "recall": 0.8, "f0_5": 0.952},
+      "wrong_merges": [],
+      "missed": [
+        "Sensex Today -> Dalal Street Market Performance",
+        "Stock markets turn negative after initial gains; IT, metal stocks drag -> Dalal Street Market Performance"
+      ]
+    }
+  },
+  {
+    "model": "qwen3.6:35b",
+    "profile": "rtx_5080",
+    "at": "2026-12-14T11:46:48",
+    "file": "eval/results/2026-12-14T114648-qwen3.6_35b.json",
+    "title": "14 Dec 11:46",
+    "blurb": "Seven merges kept, all of them right. Sensex, the stock-market headline, and Tata Sons were missed.",
+    "merges": {
+      "pairs": 51,
+      "duplicates": 10,
+      "failed_batches": 0,
+      "after_check": {"merges": 7, "right": 7, "precision": 1.0, "recall": 0.7, "f0_5": 0.921},
+      "wrong_merges": [],
+      "missed": [
+        "Sensex Today -> Dalal Street Market Performance",
+        "Stock markets turn negative after initial gains; IT, metal stocks drag -> Dalal Street Market Performance",
+        "Tata Sons Listing -> Tata Sons vs Tata Trusts"
+      ]
+    }
+  },
+  {
+    "model": "qwen3.6:35b",
+    "profile": "rtx_5080",
     "at": "2026-12-11T18:38:29",
     "file": "eval/results/2026-12-11T183829-qwen3.6_35b.json",
-    "title": "Latest run",
+    "title": "11 Dec 18:38",
     "blurb": "Eight merges kept, all of them right. The two Dalal Street pairs were missed.",
     "merges": {
       "pairs": 51,
@@ -267,11 +344,11 @@ const QUESTIONS = {
   at: "2026-12-11",
   file: "eval/questions.yml",
   n: 8,
-  recall_at_k: 0.922,
+  recall_at_k: 0.891,
   any_hit: 1.0,
-  note: "Scored 11 Dec 2026 18:38 on the 919-article index. The model picks up to 8 titles. Named articles are ordered by question words in the title, then by date. At least one is the share of questions that kept a labelled article.",
+  note: "Scored 14 Dec 2026 15:00 on the 919-article index. The model picks up to 8 titles. Named articles are ordered by question words in the title, then by date. At least one is the share of questions that kept a labelled article.",
   questions: [
-    {question: "Why was SpiceJet stock suspended?", k: 8, gold: 8, hit: 5, recall: 0.625, missed: ["BSE suspends SpiceJet share trading", "SpiceJet crisis: shareholders can't sell", "Aviation minister on SpiceJet suspension"]},
+    {question: "Why was SpiceJet stock suspended?", k: 8, gold: 8, hit: 3, recall: 0.375, missed: ["BSE suspends SpiceJet share trading", "SpiceJet crisis: shareholders can't sell", "SpiceJet shares suspended, contests ruling", "SpiceJet stock suspended, appeals to SAT", "Aviation minister on SpiceJet suspension"]},
     {question: "Why is Tata Sons facing pressure to list?", k: 8, gold: 2, hit: 2, recall: 1, missed: []},
     {question: "What did the World Bank agree to finance in India?", k: 8, gold: 1, hit: 1, recall: 1, missed: []},
     {question: "What did the EU agree on the digital euro?", k: 8, gold: 4, hit: 3, recall: 0.75, missed: ["Digital euro could reprice Nexi stock"]},
@@ -283,25 +360,25 @@ const QUESTIONS = {
 };
 
 const ARTICLES = {
-  file: "eval/results/2026-12-11T181315-qwen3.6_35b.json",
+  file: "eval/results/2026-12-14T150054-qwen3.6_35b.json",
   seconds: 5.2,
   flags: [
-    ["NPCI relevant", "98% accuracy", "P 83%  R 83%  F1 83%", "6 positive cases"],
-    ["Scam", "99% accuracy", "P 93%  R 100%  F1 96%", "14 positive cases"],
-    ["Law", "97% accuracy", "P 100%  R 83%  F1 91%", "18 positive cases"],
-    ["Impact type", "99% accuracy", "macro-F1 66% (neutral-watch 96, risk 3, opportunity 1)", "The one opportunity was missed, so that class scores 0"],
-    ["Size", "94% accuracy", "macro-F1 56% (low 90, medium 8, high 2)", "Both high cases were missed, so that class scores 0"],
-    ["Horizon", "78% accuracy", "macro-F1 72% (now 54, months 26, long term 20)", "22 articles moved between now, months, and long term"],
-    ["Law status", "50% of 18 laws", "macro-F1 40% (in force 8, proposed 6, passed 4)", "9 laws were given a different stage from the seed label"]
+    ["NPCI relevant", "94% accuracy", "P 91%  R 84%  F1 88%", "38 positive cases"],
+    ["Scam", "96% accuracy", "P 93%  R 74%  F1 82%", "19 positive cases"],
+    ["Law", "95% accuracy", "P 100%  R 67%  F1 80%", "24 positive cases"],
+    ["Impact type", "89% accuracy", "macro-F1 69% (neutral-watch 124, risk 16, opportunity 10)", "Most articles are neutral-watch"],
+    ["Size", "88% accuracy", "macro-F1 74% (low 111, medium 33, high 6)", "111 of 150 are low"],
+    ["Horizon", "71% accuracy", "macro-F1 64% (now 81, months 49, long term 20)", "Articles moved between now, months, and long term"],
+    ["Law status", "38% of 24 laws", "macro-F1 41% (in force 12, proposed 8, passed 4)", "The stage often disagrees with the label"]
   ],
-  topicsBefore: "66 topics for 65 stories. Pair precision 58%, recall 81%.",
-  topicsAfter: "62 topics for 65 stories. Pair precision 50%, recall 86%. Four topics merged, 6 articles moved.",
-  stories: "73 story clusters. Pair precision 58%, recall 51%.",
-  words: "64% of each summary's words also appear in the article."
+  topicsBefore: "100 topics for 109 stories. Pair precision 46%, recall 81%.",
+  topicsAfter: "98 topics for 109 stories. Pair precision 45%, recall 85%. Two topics merged, 2 articles moved.",
+  stories: "105 story clusters. Pair precision 61%, recall 83%.",
+  words: "77% of each summary's words also appear in the article."
 };
 document.getElementById("articles").innerHTML =
-  "<p class=\"note\">100 of 100 articles summarised, " + ARTICLES.seconds +
-  " s each. Labels are still the model's own answers from seeding, so these scores measure agreement with that earlier reading. Source: " +
+  "<p class=\"note\">150 of 150 articles summarised, " + ARTICLES.seconds +
+  " s each. Source: " +
   esc(ARTICLES.file) + ".</p>" +
   "<table><thead><tr><th>Field</th><th>Accuracy</th><th>Class score</th><th>Why it looks low</th></tr></thead><tbody>" +
   ARTICLES.flags.map((row) => "<tr>" + row.map((cell) => "<td>" + esc(cell) + "</td>").join("") + "</tr>").join("") +

@@ -3,6 +3,7 @@
     python eval/eval_wiki.py                 # both tests, the profile's model
     python eval/eval_wiki.py --model gemma4:e4b --only merges
     python eval/eval_wiki.py --skip-merge    # article flags and first-pass topics only
+    python eval/eval_wiki.py --only questions   # question retrieval only, about a minute
     python eval/eval_wiki.py seed            # pick ~100 articles for the article test
     python eval/eval_wiki.py rescore         # add the new merge scores to saved results
 
@@ -19,7 +20,9 @@ Two tests, each with its own answer file in eval/:
                     Precision matters most: a wrong merge hides articles.
 
   articles.yml      articles with the right flags and a `group` per story. Only
-                    entries with `checked: true` are scored. Optional fields, scored
+                    entries with `checked: true` are scored. Check them by hand in
+                    Excel: `python eval/labels.py export`, edit eval/labels.xlsx,
+                    then `python eval/labels.py import`. Optional fields, scored
                     when set and not null: business_lines, organisations, relations,
                     summary_facts.
                     Flags: accuracy, and precision / recall / F1 of the positive class
@@ -73,6 +76,7 @@ ARTICLE_DIR = HERE / "articles"
 RESULTS_DIR = HERE / "results"
 LINKS_FILE = HERE / "links.yml"
 QUESTIONS_FILE = HERE / "questions.yml"
+FOLLOWUPS_FILE = HERE / "followups.yml"
 KEEP_FILE = HERE / "keep.yml"
 FLAGS = ("npci_relevant", "is_scam", "is_law", "law_status", "impact_type", "size", "horizon")
 BOOL_FLAGS = ("npci_relevant", "is_scam", "is_law")
@@ -538,17 +542,19 @@ def eval_links(cfg) -> dict | None:
             "extra": sorted(f"{a} -{t}-> {b}" for a, b, t in pred - gold)}
 
 
-def eval_questions(cfg) -> dict | None:
+def eval_questions(cfg, profile_name: str | None = None, model: str | None = None,
+                   path: Path | None = None) -> dict | None:
     """Recall@k after the model picks titles. Full-text search is only the fallback."""
-    if not QUESTIONS_FILE.exists():
+    src = path or QUESTIONS_FILE
+    if not src.exists():
         return None
-    rows = yaml.safe_load(QUESTIONS_FILE.read_text(encoding="utf-8")) or []
+    rows = yaml.safe_load(src.read_text(encoding="utf-8")) or []
     db = cfg.path("output_dir") / "news_index.db"
     if not db.exists():
         return {"skipped": "no news index; run a wiki update first"}
     import wiki_query  # local: it pulls the query stack only when this file exists
-    _name, profile = wiki_update.load_profile(cfg.settings, None)
-    model, url = profile["model"], profile["url"]
+    _name, profile = wiki_update.load_profile(cfg.settings, profile_name)
+    model, url = model or profile["model"], profile["url"]
     think, num_ctx = profile.get("think", False), profile["num_ctx"]
     idx = newsindex.NewsIndex(db, EntityFinder(cfg))
     try:
@@ -752,17 +758,21 @@ def report(res: dict) -> None:
             print(f"  merge step: {info['checked']} topics checked, {info['merged']} merged, "
                   f"{info['changed']} articles moved")
         _print_clusters("index stories", a.get("stories"), "clusters")
-    for key, title in (("links", "links"), ("questions", "questions"), ("keep", "crawl filter")):
+    for key, title in (("links", "links"), ("questions", "questions"),
+                       ("followups", "follow-ups"), ("keep", "crawl filter")):
         block = res.get(key)
         if not block:
             continue
         if "skipped" in block:
             print(f"{title}: skipped, {block['skipped']}")
-        elif key == "questions":
+        elif key in ("questions", "followups"):
             line = f"{title}: recall@k {pct(block['recall_at_k'])} over {block['n']}"
             if block.get("any_hit") is not None:
                 line += f", at least one gold article {pct(block['any_hit'])}"
             print(line)
+            for q in block.get("questions") or []:
+                if q.get("recall") is not None and q["recall"] < 1:
+                    print(f"  {q['hit']}/{q['gold']}  {q['question']}")
         else:
             print(f"{title}: n {block['n']}  precision {pct(block['precision'])}  "
                   f"recall {pct(block['recall'])}  F1 {pct(block['f1'])}")
@@ -796,7 +806,7 @@ def rescore_saved(cfg) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("command", nargs="?", default="run", choices=("run", "seed", "rescore"))
-    ap.add_argument("--only", choices=("merges", "articles"))
+    ap.add_argument("--only", choices=("merges", "articles", "questions", "followups"))
     ap.add_argument("--profile")
     ap.add_argument("--model")
     ap.add_argument("--skip-merge", action="store_true",
@@ -813,12 +823,25 @@ def main(argv: list[str] | None = None) -> int:
     model = args.model or profile["model"]
     res = {"model": model, "profile": name, "at": dt.datetime.now().isoformat(timespec="seconds")}
     finder = EntityFinder(cfg)
-    if args.only != "articles":
+    if args.only == "questions":
+        block = eval_questions(cfg, args.profile, model)
+        if block is None:
+            raise SystemExit(f"no {QUESTIONS_FILE.relative_to(ROOT)}")
+        res["questions"] = block
+    if args.only == "followups":
+        block = eval_questions(cfg, args.profile, model, FOLLOWUPS_FILE)
+        if block is None:
+            raise SystemExit(f"no {FOLLOWUPS_FILE.relative_to(ROOT)}")
+        res["followups"] = block
+    if args.only in (None, "merges"):
         res["merges"] = eval_merges(profile["url"], model, profile, finder)
-    if args.only != "merges":
+    if args.only in (None, "articles"):
         res["articles"] = eval_articles(model, args.profile, profile, cfg, skip_merge=args.skip_merge)
         if args.only is None:
-            for key, fn in (("links", eval_links), ("questions", eval_questions), ("keep", eval_keep)):
+            questions = lambda c: eval_questions(c, args.profile, model)  # noqa: E731
+            followups = lambda c: eval_questions(c, args.profile, model, FOLLOWUPS_FILE)  # noqa: E731
+            for key, fn in (("links", eval_links), ("questions", questions),
+                            ("followups", followups), ("keep", eval_keep)):
                 block = fn(cfg)
                 if block is not None:
                     res[key] = block
@@ -826,7 +849,7 @@ def main(argv: list[str] | None = None) -> int:
     out = RESULTS_DIR / f"{res['at'].replace(':', '')}-{model.replace(':', '_').replace('/', '_')}.json"
     out.write_text(json.dumps(res, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     report(res)
-    print(f"\nsaved {out.relative_to(ROOT)}")
+    print(f"\nsaved {out.relative_to(ROOT) if out.is_relative_to(ROOT) else out}")
     return 0
 
 

@@ -98,6 +98,43 @@ def main() -> int:
     del reply["organisations"], reply["relations"]
     check("older reply without extras accepted", wiki_update.check(reply)["relations"], [])
 
+    source = "The Reserve Bank of India fined Paytm Payments Bank Rs 2 crore for KYC lapses."
+    grounded = wiki_update.ground_reply({
+        "summary": "The Reserve Bank of India fined Paytm Payments Bank Rs 2 crore. It also froze Rs 9 crore.",
+        "why": "NPCI must change UPI checks.",
+        "organisations": ["Paytm Payments Bank", "NPCI"],
+        "relations": [
+            {"subject": "Reserve Bank of India", "relation": "penalised", "object": "Paytm Payments Bank",
+             "detail": "Rs 2 crore for KYC lapses"},
+            {"subject": "Reserve Bank of India", "relation": "penalised", "object": "NPCI", "detail": "Rs 9 crore"},
+        ],
+    }, source)
+    check("summary drops a figure the article does not contain",
+          "9" not in grounded["summary"] and "2" in grounded["summary"], True)
+    check("why drops a name the article does not contain", grounded["why"], "")
+    check("relation kept only when both names are in the article",
+          [(r["object"], r.get("detail")) for r in grounded["relations"]],
+          [("Paytm Payments Bank", "Rs 2 crore for KYC lapses")])
+    headline = wiki_update.ground_reply({
+        "summary": "RBI fined the bank Rs 2 crore after a long investigation.",
+        "why": "", "organisations": ["Paytm Payments Bank"],
+        "relations": [{"subject": "RBI", "relation": "penalised", "object": "Paytm Payments Bank"}],
+    }, "RBI fines Paytm Payments Bank", partial=True)
+    check("headline-only article keeps no relations", headline["relations"], [])
+    check("links need a specific shared name, not just RBI or fraud",
+          (wiki_update._shares_subject(
+              {"title": "HDFC Bank stops SMS alerts", "summary": "HDFC Bank will stop SMS alerts for UPI."},
+              {"title": "RBI finalises SMS alert rules", "summary": "HDFC Bank may stop SMS alerts."}),
+           wiki_update._shares_subject(
+              {"title": "Assam investment fraud", "summary": "ED traces money from Assam depositors."},
+              {"title": "GoMillions fraud case", "summary": "ED attaches flats in Guwahati."})),
+          (True, False))
+    check("a cited figure must be in that source",
+          wiki_query.scrub_citations(
+              "RBI fined Paytm Payments Bank Rs 2 crore [1]. The fine was Rs 9 crore [1].",
+              ["RBI fined Paytm Payments Bank Rs 2 crore for KYC lapses."]),
+          "RBI fined Paytm Payments Bank Rs 2 crore [1].")
+
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
         entries = {}
@@ -129,6 +166,19 @@ def main() -> int:
         story = lambda rel: idx.article(newsindex.article_node_id(rel))["story_id"]
         check("stories: follow-ups grouped", story("raw/a/navi1.md") == story("raw/a/navi2.md"), True)
         check("stories: look-alike headlines kept apart", story("raw/a/ipo1.md") == story("raw/a/ipo2.md"), False)
+        # An article that continues two stories joins them: they were one story in pieces.
+        b2 = base / "bridge"
+        bridge = {}
+        for rel, day, title in [("raw/s/s1.md", "2026-12-10", "BSE suspends SpiceJet shares"),
+                                ("raw/s/s2.md", "2026-12-10", "Airline seeks government loan for revival"),
+                                ("raw/s/s3.md", "2026-12-11", "SpiceJet seeks government loan after BSE suspension")]:
+            write(b2, rel, title, title + FILLER)
+            bridge[rel] = entry(rel, title, "SpiceJet", date=day, summary=title)
+        bidx = newsindex.NewsIndex(b2 / "news_index.db", finder)
+        bidx.update(b2, bridge)
+        check("stories: an article continuing two stories joins them",
+              len({bidx.article(newsindex.article_node_id(r))["story_id"] for r in bridge}), 1)
+        bidx.close()
         facts = idx.relations_about([e["id"] for e in idx.entities_in("What did RBI do to Paytm Payments Bank?")])
         check("graph: relation stored with canonical names",
               [(f["subject"], f["relation"], f["object"]) for f in facts], [("RBI", "penalised", "Paytm Payments Bank")])
@@ -138,6 +188,9 @@ def main() -> int:
 
         entries["raw/a/navi2.md"]["summary"] = "Changed summary."
         del entries["raw/a/ipo2.md"]
+        check("stems: suspended / suspends / suspension, stock / stocks",
+              (newsindex._stems("SpiceJet stock suspended") == newsindex._stems("SpiceJet stocks suspends"),
+               newsindex.stem("suspension")), (True, "suspen"))
         check("index: changed and removed articles", idx.update(base, entries),
               {"added": 1, "removed": 1, "total": 4, "unreadable": 0})
 
@@ -348,6 +401,7 @@ def main() -> int:
                 return Resp(__import__("json").dumps({"selected_ids": ["made-up", *ids[:2]]}))
             calls.append("answer")
             fake_post.prompt = user
+            fake_post.system = json["messages"][0]["content"]
             return Resp("RBI fined Paytm Payments Bank [1].")
 
         wiki_query.requests.post = fake_post
@@ -361,6 +415,12 @@ def main() -> int:
         check("query: at most 8 model calls (+1 retry)", len(calls) <= 9 and calls[-1] == "answer", True)
         check("query: right article first, cited as [1]",
               "[1] 2026-12-07 - RBI fines Paytm Payments Bank" in text, True)
+        check("query: answer prompt asks for every source, every change, plain text",
+              all(s in fake_post.system for s in ("Read every source", "each distinct change", "No headings, no bold")), True)
+        check("query: list lines survive the citation check; unsupported line dropped",
+              wiki_query.scrub_citations("Both raised funds [1].\n- A raised Rs 5 crore [1].\n- B raised Rs 7 crore [1].\n- B raised Rs 9 crore [1].",
+                                         ["A raised Rs 5 crore. B raised Rs 9 crore."]),
+              "Both raised funds [1].\n- A raised Rs 5 crore [1].\n- B raised Rs 9 crore [1].")
         check("query: graph fact given to the model",
               "- RBI penalised Paytm Payments Bank (fined) [1]" in fake_post.prompt,
               True)

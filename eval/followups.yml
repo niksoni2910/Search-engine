@@ -1,0 +1,29 @@
+# Follow-up questions. Each gold list is an older rule and the later circular
+# or report that updates it. Recall counts an article only when that file is
+# in the model's pick, so a full score needs both ends of the chain.
+# Run: python eval/eval_wiki.py --only followups
+- question: What did the RBI change when it issued the final directions on concentration norms for rural co-operative banks?
+  k: 8
+  note: The final directions replace the amendment directions and the repeal directions.
+  raws:
+    - raw/policy-and-regulation/2026/12/11/reserve-bank-of-india-rural-co-operative-banks-credit-facilities-amend-ba8803.md
+    - raw/policy-and-regulation/2026/12/11/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-ac1430.md
+    - raw/policy-and-regulation/2026/12/11/final-directions-on-concentration-norms-of-rcbs-1d6d0a.md
+- question: What low-value cross-border transfer limit did the South African Reserve Bank finally set in the Common Monetary Area, and what had been proposed before?
+  k: 8
+  note: The final notice cuts the limit. The earlier article is the draft tightening.
+  raws:
+    - raw/policy-and-regulation/2026/12/11/the-reserve-bank-other-regulators-tighten-the-screws-on-cross-border-c-c6ff42.md
+    - raw/global-finance/2026/12/11/reserve-bank-cuts-the-low-value-cross-border-eft-limit-in-the-common-m-3ec078.md
+- question: Who does Hong Kong's expanded crypto tax break pay, after the first announcement of the expansion?
+  k: 8
+  note: The later article updates who the break covers.
+  raws:
+    - raw/2026/12/10/16/hong-kong-expands-tax-breaks-to-bitcoin-and-ethereum-investments-b1560a.md
+    - raw/2026/12/10/16/hong-kong-s-crypto-tax-break-pays-fund-managers-not-coin-holders-4ec845.md
+- question: What did the FDIC's final stablecoin rules under the GENIUS Act say, and how did the G20 task force follow that up?
+  k: 8
+  note: The G20 note follows the final US rules. It is not a second US circular.
+  raws:
+    - raw/policy-and-regulation/2026/12/11/fdic-approves-final-stablecoin-rules-for-supervised-banks-under-the-ge-7d14ef.md
+    - raw/policy-and-regulation/2026/12/11/g20-digital-assets-task-force-recommends-mutual-recognition-of-stablec-55af99.md

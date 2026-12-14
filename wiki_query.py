@@ -133,7 +133,7 @@ def _request_json(url: str, model: str, num_ctx: int, system: str, user: str,
         "format": schema,
         "stream": False,
         "think": think,
-        "options": {"temperature": 0.1, "num_ctx": num_ctx, "num_predict": num_predict},
+        "options": {**wiki_update.MODEL_OPTIONS, "num_ctx": num_ctx, "num_predict": num_predict},
     })
     response.raise_for_status()
     result = json.loads(response.json()["message"]["content"])
@@ -197,8 +197,11 @@ def pick_articles(url: str, model: str, num_ctx: int, think, question: str,
     } for a in articles]
     user = (f"Question: {question}\n"
             f"Choose up to {limit} ids that contain evidence for answering the question, "
-            "best first. Prefer the most recent items when several cover the same matter, "
-            "and full articles over headline-only ones. "
+            "best first. First take the items that directly answer what was asked: for a why or "
+            "how question, the articles reporting the event itself and its cause come before "
+            "later follow-ups. Use dates only to choose between items that answer it equally "
+            "well, and then prefer the newer one, since news gets updated. Prefer full articles "
+            "over headline-only ones. "
             "Return an empty list if none are relevant. Use only these ids:\n"
             f"{json.dumps(options, ensure_ascii=False, default=str)}")
     system = ("You choose news articles that can answer a question. Select relevant items, "
@@ -298,11 +301,11 @@ def navigate_tree(root: dict, query: str, choose, max_articles: int = 6, max_cal
 
 def newsindex_rank(nodes: list[dict], query: str) -> list[dict]:
     """Cheap word-overlap ranking so the model sees the likeliest nodes first."""
-    q = newsindex._tokens(query)
+    q = newsindex._stems(query)
 
     def overlap(n):
         text = " ".join(str(n.get(k) or "") for k in ("title", "summary")) + " " + " ".join(n.get("entities") or [])
-        return len(q & newsindex._tokens(text))
+        return len(q & newsindex._stems(text))
     newest = sorted(nodes, key=lambda n: str((n.get("date_range") or {}).get("to") or n.get("date") or ""),
                     reverse=True)
     return sorted(newest, key=overlap, reverse=True)   # stable: newest first among equals
@@ -332,7 +335,7 @@ def gather(idx: newsindex.NewsIndex, tree: dict | None, question: str, dates, ch
     # This is not a search of the rest of the archive.
     named = idx.entity_articles(ids, dates, limit=None, newest=True)
     for a in rank_named(named, question):
-        overlap = len(newsindex._tokens(question) & newsindex._tokens(a.get("title") or ""))
+        overlap = len(newsindex._stems(question) & newsindex._stems(a.get("title") or ""))
         add(a, "names: " + ", ".join(e["name"] for e in specific[:3]), weight + overlap)
     facts = idx.relations_about(ids, dates, limit=30)
     if use_tree and tree:
@@ -356,9 +359,9 @@ def gather(idx: newsindex.NewsIndex, tree: dict | None, question: str, dates, ch
 def rank_named(articles: list[dict], question: str, limit: int = MAX_SHORTLIST) -> list[dict]:
     """Articles that already name the question's entities: more question words
     in the title first, then newer. Not a search of the rest of the archive."""
-    words = newsindex._tokens(question)
+    words = newsindex._stems(question)      # 'suspended' also finds 'suspends', 'suspension'
     ranked = sorted(articles, key=lambda a: (
-        len(words & newsindex._tokens(a.get("title") or "")),
+        len(words & newsindex._stems(a.get("title") or "")),
         str(a.get("date") or ""),
     ), reverse=True)
     return ranked[:limit]
@@ -433,21 +436,67 @@ def answer_query(url: str, model: str, num_ctx: int, think, question: str,
             {"role": "system", "content": (
                 "Answer the user's question using only the supplied news evidence. "
                 "Cite factual claims with bracketed source numbers such as [1]. "
-                "Sources are numbered newest first. News is often updated: when sources disagree "
-                "or a later one updates an earlier one, treat the latest as the current position "
-                "and say what changed and when. Mention dates when the timing matters. If evidence "
-                "is insufficient or headline-only, say so explicitly.")},
+                "A source marked OFFICIAL is the regulator or government text. When the question "
+                "asks what a circular, direction, or rule changed, answer from those official texts: "
+                "name the earlier instrument, what the later one changed, and the date it takes effect "
+                "when the text gives that date. A news report may supply a figure only when no official "
+                "text in the evidence states it, and the citation must be the news report. "
+                "Do not write a Sources list. Stop when the answer is complete. Do not repeat a sentence. "
+                "If evidence is insufficient or headline-only, say so explicitly. "
+                "Read every source before answering, not only the longest one. For a question about "
+                "what changed or what was decided, cover each distinct change the sources report "
+                "(limits, deadlines, start dates, who is covered, what was dropped), not just one "
+                "part of it, and say when it takes effect. A change only one source states is still "
+                "included: say it comes from that source alone. Do not say a rule is new or changed "
+                "unless a source says what it was before. Say what the sources do not cover. "
+                "Write plain text for a terminal: short paragraphs, and simple lines starting with "
+                "'- ' for lists. No headings, no bold, no numbered lists, no tables.")},
             {"role": "user", "content": f"Question: {question}\n\n{graph}Evidence:\n\n" + "\n\n".join(material)},
         ],
         "stream": False,
         "think": think,
-        "options": {"temperature": 0.1, "num_ctx": num_ctx, "num_predict": 1800},
+        "options": {**wiki_update.MODEL_OPTIONS, "num_ctx": num_ctx, "num_predict": 1600 if not think else 4000},   # with think on, reasoning counts too
     })
     response.raise_for_status()
     text = response.json()["message"]["content"]
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Ollama returned an empty answer")
-    return text.strip()
+    return scrub_citations(_cut_source_list(text.strip()), material)
+
+
+def _cut_source_list(answer: str) -> str:
+    """The program prints the source list. Drop one the model started itself."""
+    kept = []
+    for line in answer.splitlines():
+        if re.match(r"\s*sources\s*:?\s*$", line, re.I):
+            break
+        kept.append(line)
+    return "\n".join(kept).strip()
+
+
+def scrub_citations(answer: str, materials: list[str]) -> str:
+    """Drop a sentence whose cited source does not contain its names and figures.
+    An uncited sentence is kept only when those bits appear in some source."""
+    kept: list[tuple[str, str]] = []                  # (whitespace before it, sentence)
+    parts = re.split(r"(?<=[.!?])(\s+)", answer.strip())
+    for i in range(0, len(parts), 2):
+        sent = parts[i]
+        gap = parts[i - 1] if i else ""
+        if not sent.strip():
+            continue
+        cites = [int(n) for n in re.findall(r"\[(\d+)\]", sent)]
+        if cites:
+            sources = [materials[n - 1] for n in cites if 1 <= n <= len(materials)]
+            # A figure may sit in only one of the cited texts. Keep the sentence
+            # when every name and figure appears in at least one of them.
+            if len(sources) != len(cites) or wiki_update._ungrounded(sent, "\n".join(sources)):
+                continue
+        elif wiki_update._ungrounded(sent, "\n".join(materials)):
+            continue
+        kept.append((gap, sent.strip()))
+    # Keep the model's own line breaks (list items, paragraphs); other gaps become a space.
+    text = "".join((gap if "\n" in gap else " ") * bool(n) + sent for n, (gap, sent) in enumerate(kept))
+    return text or "The articles do not support a specific figure or name for this."
 
 
 def load_tree(tree_dir: Path) -> dict | None:
@@ -598,11 +647,28 @@ def main(argv: list[str] | None = None) -> int:
         for n, c in enumerate(chosen, 1):
             numbers[c["id"]] = n
             text = read_evidence(idx, base, c, question, name_list, budget, url, model, num_ctx, think)
-            material.append(f"[{n}] {c['title']} | {c['date']} | {c['source']}"
+            official = " | OFFICIAL" if re.search(
+                r"\brbi\b|sebi|npci|ministry|gazette|notification|press release|pib|reserve bank",
+                str(c.get("source") or ""), re.I) else ""
+            material.append(f"[{n}] {c['title']} | {c['date']} | {c['source']}{official}"
                             f"{' | HEADLINE ONLY' if c['partial'] else ''} | URL: {c['url']}\n{text}")
-        rel_lines = [f"- {r['subject']} {r['relation']} {r['object']}"
-                     + (f" ({r['detail']})" if r.get("detail") else "") + f" [{numbers[r['article_id']]}]"
-                     for r in idx.relations_in(list(numbers)) if r["article_id"] in numbers][:25]
+        partial_ids = {c["id"] for c in chosen if c.get("partial")}
+        rel_lines = []
+        for r in idx.relations_in(list(numbers)):
+            n = numbers.get(r["article_id"])
+            if not n or r["article_id"] in partial_ids:
+                continue
+            src = material[n - 1]
+            if not (wiki_update._name_in(r.get("subject") or "", src)
+                    and wiki_update._name_in(r.get("object") or "", src)):
+                continue
+            detail = r.get("detail") or ""
+            if detail and wiki_update._ungrounded(detail, src):
+                detail = ""
+            rel_lines.append(f"- {r['subject']} {r['relation']} {r['object']}"
+                             + (f" ({detail})" if detail else "") + f" [{n}]")
+            if len(rel_lines) >= 25:
+                break
         rel_lines += [f"- [{numbers[x['article_id']]}] {x['type']} [{numbers[x['other_id']]}]"
                       + (f": {x['why']}" if x.get("why") else "")
                       for x in idx.links_of(list(numbers))

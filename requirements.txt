@@ -3,3 +3,4 @@ trafilatura>=1.12
 requests>=2.31
 PyYAML>=6.0
 googlenewsdecoder>=0.1.7
+openpyxl>=3.1      # eval/labels.py only

@@ -235,6 +235,15 @@ stop re-checking.
      duplicates ("UPI scam cases" into "UPI fraud"); merged names are
      remembered so later articles land on the merged topic. Each topic is
      checked once; `--skip-topic-check` leaves it for a later run.
+   - **A topic names the subject, not the headline:** a topic of more than
+     six words or with `: ; ? !` gets one short follow-up asking only for a
+     subject name ("SpiceJet", not "SpiceJet woes reveal risk..."). Articles
+     read before this check that have such a topic are read again once.
+     Headline-style topics that already exist are not offered to the model,
+     so new articles don't keep landing on them.
+   - **Same article, same answer:** every model call uses temperature 0 and
+     a fixed seed (`MODEL_OPTIONS` in `wiki_update.py`), so NPCI relevance,
+     horizon and law status don't change between runs of the same article.
    - The model also lists the main organisations, people and laws in each
      article, and up to 8 relations between them ("RBI → penalised → X",
      detail "Rs 2 crore for KYC lapses").
@@ -267,7 +276,9 @@ new or changed articles are processed; about 5 ms each). It holds:
 - **Stories:** articles about the same event within 3 days are grouped
   (headlines weighted by how rare their words are, plus shared uncommon
   names and the model's topic), so 5 "Navi raises $100m" articles are one
-  story and look-alike "X IPO allotment status" headlines are not.
+  story and look-alike "X IPO allotment status" headlines are not. Words
+  are compared by their stem ("suspended" = "suspends" = "suspension"), and
+  an article that continues two stories joins them into one.
 
 `wiki\pageindex\` is the tree for browsing and for the query tool, filed
 by year, month and day like `raw\`:
