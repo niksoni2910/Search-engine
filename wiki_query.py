@@ -327,10 +327,13 @@ def gather(idx: newsindex.NewsIndex, tree: dict | None, question: str, dates, ch
             c["reasons"].append(reason)
         c["score"] += score
 
-    # Newest articles that name the question's entities, not the ones with
-    # the most graph facts. The model picks among these titles.
-    for a in idx.entity_articles(ids, dates, limit=MAX_SHORTLIST, newest=True):
-        add(a, "names: " + ", ".join(e["name"] for e in specific[:3]), weight)
+    # Articles that name the question's entities. Titles that share the
+    # question's words come first, then newer ones, and only then the cap.
+    # This is not a search of the rest of the archive.
+    named = idx.entity_articles(ids, dates, limit=None, newest=True)
+    for a in rank_named(named, question):
+        overlap = len(newsindex._tokens(question) & newsindex._tokens(a.get("title") or ""))
+        add(a, "names: " + ", ".join(e["name"] for e in specific[:3]), weight + overlap)
     facts = idx.relations_about(ids, dates, limit=30)
     if use_tree and tree:
         pruned = _prune(tree["root"], dates)
@@ -348,6 +351,17 @@ def gather(idx: newsindex.NewsIndex, tree: dict | None, question: str, dates, ch
         for rank, a in enumerate(idx.search(question, [e["name"] for e in names], dates, limit=25)):
             add(a, "keyword search (fallback)", 0.6 / (1 + rank * 0.15))
     return cands, names, facts
+
+
+def rank_named(articles: list[dict], question: str, limit: int = MAX_SHORTLIST) -> list[dict]:
+    """Articles that already name the question's entities: more question words
+    in the title first, then newer. Not a search of the rest of the archive."""
+    words = newsindex._tokens(question)
+    ranked = sorted(articles, key=lambda a: (
+        len(words & newsindex._tokens(a.get("title") or "")),
+        str(a.get("date") or ""),
+    ), reverse=True)
+    return ranked[:limit]
 
 
 def shortlist(cands: dict[str, dict], limit: int = MAX_SHORTLIST) -> list[dict]:

@@ -409,3 +409,35 @@
   - Conviction by the Special Court in the prosecution case SEBI vs. Four Season Farms Ltd. and Others
   into_headlines:
   - SEBI and WhatsApp strengthen collaboration on investment scams awareness; WhatsApp launches Scam Alert
+# Wrong merges kept on 11 December. A shared word (silver, IPO, commerce, RBI)
+# was not the same story.
+- topic: Silver Price
+  into: Gold and silver prices fall after Fed decision
+  same: false
+  topic_headlines:
+  - Silver price crashes 64% from record high! Will 2026 be worst year for white metal since 1981?
+  - 'Silver Price Today, December 11, 2026: Silver Holds at Rs 1,75,000/kg Despite Global Sell-off'
+  into_headlines:
+  - 'Gold and silver prices fall after Fed decision: Can bullion recover in the near term'
+  - Gold falls from 3-week peak as Fed's hawkish outlook dents appeal
+- topic: Six Mainboard IPOs Open On December 11
+  into: OYO IPO
+  same: false
+  topic_headlines:
+  - Six Mainboard IPOs Open On December 11 As Atomberg And OYO Begin Bidding
+  into_headlines:
+  - 'Beyond SoftBank: Oyo IPO faces toughest investor scrutiny yet'
+- topic: RBI Monetary Policy December 2026
+  into: RBI RAAI Guidance 2026
+  same: false
+  topic_headlines:
+  - 'Edited Transcript of the Reserve Bank of India’s Post-Monetary Policy Press Conference: December 4, 2026'
+  into_headlines:
+  - Guidance on Responsible Adoption of Artificial Intelligence (RAAI Guidance) in the Financial Sector, 2026
+- topic: Unnati Agri Commerce
+  into: Universal Commerce Protocol
+  same: false
+  topic_headlines:
+  - Agri commerce platform Unnati begins lending to crop input retailers via its NBFC arm
+  into_headlines:
+  - Commerce Enables BigCommerce Merchants to Integrate UCP Across Google AI Mode & Gemini

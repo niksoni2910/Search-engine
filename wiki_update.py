@@ -35,7 +35,7 @@ from crawler import config as config_mod  # noqa: E402
 from crawler import contacts as contacts_mod  # noqa: E402
 from crawler import taxonomy  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
-from crawler.graph import RELATION_TYPES, normalise_relation  # noqa: E402
+from crawler.graph import RELATION_TYPES, acronym_of, normalise_relation  # noqa: E402
 from crawler.runlock import AlreadyRunning, run_lock  # noqa: E402
 import newsindex  # noqa: E402
 from entrystore import EntryStore  # noqa: E402
@@ -251,7 +251,14 @@ def relevant_topics(idx, finder, counts: Counter, newest: list[str], title: str,
 # on both sides, was enough to merge different stories (eval 2026-12-11).
 _BROAD_SUBJECT = {
     "fraud", "tax", "gold", "rate", "market", "bank", "india", "indian",
-    "insurance", "sebi", "rbi",
+    "insurance", "sebi", "rbi", "ipo", "price",
+}
+# These describe a page. They are not a second company, case, or metal,
+# so they do not count as an extra name on the destination topic.
+_LOOSE_NAME = {
+    "performance", "today", "live", "open", "update", "review", "digital",
+    "fall", "outlook", "forecast", "prediction", "conference", "meeting",
+    "share", "decision",
 }
 
 
@@ -278,8 +285,11 @@ def _merge_allowed(subject: str, topic: str, headlines: list[str],
                    into: str, into_headlines: list[str]) -> bool:
     """Keep a merge only when the same specific subject word is on both sides,
     and each topic name places one of its own specific words on the other side.
-    Requiring every subject word stopped right merges such as Sensex into
-    Dalal Street; one different word on each side let gold prices into the Fed."""
+
+    The destination may be the shorter name inside the source ("SpiceJet"
+    inside "SpiceJet share suspension"). A longer destination may not add a
+    name the source and the shared subject both lack: "silver" does not make
+    "Gold and silver prices fall after Fed decision" the same story."""
     want = _content_tokens(subject)
     left = _content_tokens(" ".join([topic, *headlines]))
     right = _content_tokens(" ".join([into, *into_headlines]))
@@ -290,7 +300,19 @@ def _merge_allowed(subject: str, topic: str, headlines: list[str],
         return False
     if right_name and not (right_name & left):
         return False
-    return True
+    if right_name and right_name <= left_name:
+        return True
+    extra = right_name - left_name - want - _LOOSE_NAME
+    extra = {w for w in extra if not acronym_of(w.upper(), topic)}
+    extra = {w for w in extra if not _shortening(w, left)}
+    # Two specific words in both names is one wording of the same story
+    # (Fed and FOMC, Tata Sons). One word is not (silver, commerce).
+    return not extra or len(right_name & left_name) >= 2
+
+
+def _shortening(word: str, tokens: set[str]) -> bool:
+    """'fed' is a shortening of 'federal' already written on the other side."""
+    return len(word) >= 3 and any(t.startswith(word) and t != word for t in tokens)
 
 
 def merge_request(batch: list[tuple[str, list[str]]], counts, titles: dict[str, list[str]]) -> str:

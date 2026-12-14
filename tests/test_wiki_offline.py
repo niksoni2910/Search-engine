@@ -246,6 +246,35 @@ def main() -> None:
         "ED fraud actions", "Assam Investment Fraud",
         ["ED traces money from Assam depositors"], "GoMillions Fraud Case",
         ["ED attaches flats in Guwahati"])
+    assert not wiki_update._merge_allowed(
+        "silver price", "Silver Price",
+        ["Silver price crashes 64 percent from its record high"],
+        "Gold and silver prices fall after Fed decision",
+        ["Gold falls from a 3-week peak as the Fed outlook dents appeal"])
+    assert not wiki_update._merge_allowed(
+        "OYO IPO", "Six Mainboard IPOs Open On December 11",
+        ["Six Mainboard IPOs Open On December 11 As Atomberg And OYO Begin Bidding"],
+        "OYO IPO", ["Beyond SoftBank: Oyo IPO faces toughest investor scrutiny yet"])
+    assert not wiki_update._merge_allowed(
+        "Unnati Agri Commerce", "Unnati Agri Commerce",
+        ["Agri commerce platform Unnati begins lending to crop input retailers"],
+        "Universal Commerce Protocol",
+        ["Commerce Enables BigCommerce Merchants to Integrate UCP Across Google"])
+    assert wiki_update._merge_allowed(
+        "Fed Interest Rate Decision", "FOMC Interest Rate Decision",
+        ["December FOMC Meeting: Unanimous Rate Hike, Interest Rate Forecast at 4.6 percent"],
+        "Fed Interest Rate Decision",
+        ["Stock market today: Major indexes fall after Fed raises interest rates"])
+    assert wiki_update._merge_allowed(
+        "Payments Regulatory Board", "Payments Regulatory Board",
+        ["Second Meeting of Payments Regulatory Board"],
+        "RBI PRB Digital Payment Review",
+        ["RBI Payments Regulatory Board reviews digital payment security measures"])
+    ranked = wiki_query.rank_named([
+        {"title": "NSE changes tick size", "date": "2026-12-11"},
+        {"title": "NSE market value tops Rs 6 lakh crore", "date": "2026-12-10"},
+    ], "Why did the NSE market value cross Rs 6 lakh crore?", limit=1)
+    assert ranked[0]["title"].startswith("NSE market value")
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
         now = dt.datetime.now(dt.timezone.utc).isoformat()

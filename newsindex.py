@@ -756,18 +756,22 @@ class NewsIndex:
         return [dict(r, hub=i in hubs) for i in ids
                 for r in [self.db.execute("SELECT * FROM entities WHERE id=?", (i,)).fetchone()]]
 
-    def entity_articles(self, entity_ids: list[int], dates=None, limit: int = 15,
+    def entity_articles(self, entity_ids: list[int], dates=None, limit: int | None = 15,
                         newest: bool = False) -> list[dict]:
-        """Articles naming these entities. By mention count, unless `newest`."""
+        """Articles naming these entities. By mention count, unless `newest`.
+        `limit` None returns every match."""
         if not entity_ids:
             return []
         dsql, dargs = self._date_sql(dates)
         marks = ",".join("?" * len(entity_ids))
         order = "a.date DESC, a.id" if newest else "hits DESC, a.date DESC"
-        rows = self.db.execute(
-            f"SELECT a.*, COUNT(*) hits FROM mentions m JOIN articles a ON a.id = m.article_id "
-            f"WHERE m.entity_id IN ({marks}){dsql} GROUP BY a.id ORDER BY {order} LIMIT ?",
-            [*entity_ids, *dargs, limit]).fetchall()
+        sql = (f"SELECT a.*, COUNT(*) hits FROM mentions m JOIN articles a ON a.id = m.article_id "
+               f"WHERE m.entity_id IN ({marks}){dsql} GROUP BY a.id ORDER BY {order}")
+        args: list = [*entity_ids, *dargs]
+        if limit is not None:
+            sql += " LIMIT ?"
+            args.append(limit)
+        rows = self.db.execute(sql, args).fetchall()
         return [dict(r) for r in rows]
 
     def relations_about(self, entity_ids: list[int], dates=None, limit: int = 30) -> list[dict]:

@@ -410,7 +410,9 @@ def eval_merges(url: str, model: str, profile: dict, finder=None) -> dict:
     counts = Counter({t: len(h) for t, h in titles.items()})
     topics = list(cands)
     asked, said, kept, errors = [], set(), set(), 0
+    batches = (len(topics) + 7) // 8
     for start in range(0, len(topics), 8):
+        print(f"  merge batch {start // 8 + 1}/{batches}", flush=True)
         batch = [(t, cands[t]) for t in topics[start:start + 8]]
         chunk = [p for p in pairs if p["topic"] in dict(batch)]
         try:
@@ -551,7 +553,8 @@ def eval_questions(cfg) -> dict | None:
     idx = newsindex.NewsIndex(db, EntityFinder(cfg))
     try:
         scored = []
-        for row in rows:
+        for n, row in enumerate(rows, 1):
+            print(f"  question {n}/{len(rows)}", flush=True)
             question = row["question"]
             k = int(row.get("k") or 8)
             gold = set(row.get("raws") or [])
@@ -574,14 +577,17 @@ def eval_questions(cfg) -> dict | None:
             hit = len(gold & top)
             missed = sorted(Path(raw).name for raw in gold - top)
             scored.append({"question": question, "k": k, "gold": len(gold), "hit": hit,
-                           "recall": ratio(hit, len(gold)), "missed": missed})
+                           "recall": ratio(hit, len(gold)), "any_hit": hit > 0, "missed": missed})
     finally:
         idx.close()
     recalls = [s["recall"] for s in scored if s["recall"] is not None]
+    covered = [s for s in scored if s["any_hit"]]
     return {"n": len(scored), "recall_at_k": round(sum(recalls) / len(recalls), 3) if recalls else None,
+            "any_hit": round(len(covered) / len(scored), 3) if scored else None,
             "questions": scored,
-            "note": "The model picks up to 8 titles from articles that name the question's entities. "
-                    "Full-text search runs only when fewer than 8 articles match, or the pick fails. "
+            "note": "The model picks up to 8 titles. Named articles are ordered by how many "
+                    "question words are in the title, then by date. Full-text search runs only "
+                    "when fewer than 8 articles match, or the pick fails. "
                     "The page tree is not walked and the model does not write the answer."}
 
 
@@ -689,17 +695,16 @@ def report(res: dict) -> None:
     if m:
         print(f"merges: {m['pairs']} labelled pairs, {m['duplicates']} real duplicates"
               + (f", {m['failed_batches']} batches failed" if m["failed_batches"] else ""))
-        for k, label in (("model", "model alone"), ("after_check", "after the subject check")):
-            s = m[k]
-            print(f"  {label:24} {s['merges']:3} merges  precision {pct(s['precision'])}  "
-                  f"recall {pct(s['recall'])}  F0.5 {pct(s.get('f0_5'))}")
+        s = m["after_check"]
+        print(f"  {s['merges']:3} merges kept  precision {pct(s['precision'])}  "
+              f"recall {pct(s['recall'])}  F0.5 {pct(s.get('f0_5'))}")
         c = m.get("candidate_shortlist")
         if c:
             print(f"  candidate shortlist      {c['in_shortlist']:3}/{c['duplicates']} real duplicates  "
                   f"recall {pct(c['recall'])}")
             for x in c.get("missed") or []:
                 print(f"    missed by shortlist: {x}")
-        for k in ("wrong_merges", "missed", "stopped_by_check"):
+        for k in ("wrong_merges", "missed"):
             if m[k]:
                 print(f"  {k.replace('_', ' ')}:")
                 for x in m[k]:
@@ -718,6 +723,11 @@ def report(res: dict) -> None:
                          f"  ({s['support']} positive)" if s["support"] else "   no positive cases")
             elif s.get("macro_f1") is not None:
                 line += f"   macro-F1 {pct(s['macro_f1'])}"
+                support = ", ".join(f"{lab} {info['support']}" for lab, info in
+                                     sorted((s.get("per_class") or {}).items(),
+                                            key=lambda kv: (-kv[1]["support"], kv[0])))
+                if support:
+                    line += f"  ({support})"
                 if s.get("when"):
                     line += f"  ({s['when']})"
             print(line)
@@ -749,7 +759,10 @@ def report(res: dict) -> None:
         if "skipped" in block:
             print(f"{title}: skipped, {block['skipped']}")
         elif key == "questions":
-            print(f"{title}: recall@k {pct(block['recall_at_k'])} over {block['n']}")
+            line = f"{title}: recall@k {pct(block['recall_at_k'])} over {block['n']}"
+            if block.get("any_hit") is not None:
+                line += f", at least one gold article {pct(block['any_hit'])}"
+            print(line)
         else:
             print(f"{title}: n {block['n']}  precision {pct(block['precision'])}  "
                   f"recall {pct(block['recall'])}  F1 {pct(block['f1'])}")
