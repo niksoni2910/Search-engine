@@ -63,7 +63,7 @@ class Store:
                 url        TEXT,
                 title      TEXT,
                 norm_title TEXT,
-                status     TEXT,      -- saved / partial / filtered / old / duplicate / blocked / failed
+                status     TEXT,      -- saved / filtered / old / duplicate / blocked / failed
                 reason     TEXT,
                 attempts   INTEGER DEFAULT 0,
                 saved_path TEXT,
@@ -128,7 +128,7 @@ class Store:
             )
             self.db.execute("DELETE FROM queue WHERE url_hash=?", (h,))
             self.db.commit()
-        if status in ("saved", "partial") and nt:
+        if status == "saved" and nt:
             for cached in self._recent_titles_cache.values():
                 cached.append((cleaned, nt))
 
@@ -138,7 +138,7 @@ class Store:
         row = self.db.execute(
             "SELECT status, saved_path, COALESCE(version, 1), first_seen, COALESCE(last_checked, updated) "
             "FROM links WHERE url_hash=?", (url_hash(url),)).fetchone()
-        if not row or row[0] not in ("saved", "partial") or not row[1]:
+        if not row or row[0] != "saved" or not row[1]:
             return None
         now = dt.datetime.now(dt.timezone.utc)
         if now - dt.datetime.fromisoformat(row[3]) > dt.timedelta(days=days):
@@ -167,7 +167,7 @@ class Store:
         if rows is None:
             since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=window_days)).isoformat()
             rows = self.db.execute(
-                "SELECT url, norm_title FROM links WHERE status IN ('saved','partial') AND first_seen >= ?",
+                "SELECT url, norm_title FROM links WHERE status = 'saved' AND first_seen >= ?",
                 (since,),
             ).fetchall()
             self._recent_titles_cache[window_days] = list(rows)

@@ -65,7 +65,7 @@ Each keyword looks back to the last time that same query ran, with a 30-minute o
 
 `crawler/store.py` keeps `data/crawler.db`, a SQLite record of every link already handled. Near-duplicate headlines are skipped as well. Known articles can be downloaded again, at most once per `versions.recheck_hours`, and saved as `<name>-v2.md` when the text has changed enough. Older files are left in place.
 
-`crawler/fetch.py` downloads pages. It honours `robots.txt`, waits between requests to the same site, and identifies itself with `fetch.user_agent`. Google News links are decoded to the publisher URL one at a time. Trafilatura extracts the article text. With `filter.save_partial: false` (the current setting), a page without full text (paywalled, blocked or too short) is not saved; it is recorded as failed and retried up to `fetch.max_attempts`. With `true` it is saved as `status: partial` (headline and summary only).
+`crawler/fetch.py` downloads pages. It honours `robots.txt`, waits between requests to the same site, and identifies itself with `fetch.user_agent`. Google News links are decoded to the publisher URL one at a time. Trafilatura extracts the article text. A page without full text (paywalled, blocked or too short) is not saved; it is recorded as failed and retried up to `fetch.max_attempts`.
 
 `crawler/relevance.py` decides what is kept. An article needs one keyword, or weak finance terms from at least two different families. Ambiguous terms need their context words. Junk headline patterns and negative keywords are dropped first. `crawler/language.py` drops pages that are not English. `crawler/contacts.py` pulls phone numbers, emails, UPI IDs, and scam websites out of the text and labels each one official, scam-reported, or private.
 
@@ -82,8 +82,6 @@ The run log is `logs/crawler.log`.
 ## Wiki update
 
 `wiki_update.py` runs after a crawl. It will not start while another update holds `<output_dir>/.wiki_update.lock`. Hardware profiles live under `wiki:` in `config/settings.yml` (`mac_16gb`, `rtx_5080`). `auto` picks by operating system.
-
-With `wiki.full_text_only: true` (the current setting) headline-only files are skipped, and any already indexed are dropped from the wiki. The files stay on disk.
 
 For each new file under `raw/` (`--first FILE` indexes the listed files before the rest):
 

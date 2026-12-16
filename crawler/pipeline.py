@@ -554,25 +554,19 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
         counts["filtered"] += 1
         return
 
-    # Full article or only headline/summary?
+    # Only full articles are kept. "failed" lets a later run try this link again,
+    # up to fetch.max_attempts times.
     words = rel.word_count(text)
-    if page.get("ok") and words >= fcfg.get("min_words", 150):
-        status, body = "full", text
-    elif matched or weak_ok or c.keep_all:
-        reason = page.get("error") or f"only {words} words extracted (paywall or video page?)"
-        if not fcfg.get("save_partial", True):
-            # Full text only: nothing is saved. "failed" lets a later run try this link again,
-            # up to fetch.max_attempts times.
+    if not (page.get("ok") and words >= fcfg.get("min_words", 150)):
+        if matched or weak_ok or c.keep_all:
+            reason = page.get("error") or f"only {words} words extracted (paywall or video page?)"
             _rec(store, original, url, "failed", title, f"no full text: {reason}")
             counts["no_full_text"] += 1
-            return
-        status = "partial"
-        body = "\n\n".join(x for x in [c.summary, text] if x) or "_Only the headline was available._"
-        body += f"\n\n_Note: full text not saved ({reason})._"
-    else:
-        _rec(store, original, url, "failed", title, page.get("error", "no text"))
-        counts["failed"] += 1
+        else:
+            _rec(store, original, url, "failed", title, page.get("error", "no text"))
+            counts["failed"] += 1
         return
+    status, body = "full", text
 
     final_url = page.get("final_url") or url
     host = urlsplit(final_url).netloc
@@ -616,8 +610,8 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
         "words": words,
     }
     path = save_article(out_dir, meta, body)
-    _rec(store, original, final_url, "saved" if status == "full" else "partial", title, "", str(path))
-    counts["saved_full" if status == "full" else "saved_partial"] += 1
+    _rec(store, original, final_url, "saved", title, "", str(path))
+    counts["saved_full"] += 1
     log.info("saved [%s] %s", status, title[:90])
 
 
@@ -631,7 +625,7 @@ def _read_saved(path: str) -> tuple[dict, str]:
         return {}, ""
 
 
-def _recheck(c, net, cfg, store, rel, fcfg, out_dir, counts, force=False):
+def _recheck(c, net, cfg, store, rel, fcfg, out_dir, counts):
     """A saved article was seen again. If its text has changed, save the new
     version as an extra file ("-v2"). The old file is never changed or deleted,
     and a failed or unreadable download never changes the article's record."""
@@ -646,13 +640,12 @@ def _recheck(c, net, cfg, store, rel, fcfg, out_dir, counts, force=False):
         store.mark_checked(old_path)
         counts["recheck_unreadable"] += 1
         return
-    if not force:
-        threshold = float(cfg.settings.get("versions", {}).get("similarity_below", 0.95))
-        same = difflib.SequenceMatcher(None, old_body.split()[:3000], text.split()[:3000], autojunk=False).ratio()
-        if same >= threshold:
-            store.mark_checked(old_path)
-            counts["recheck_unchanged"] += 1
-            return
+    threshold = float(cfg.settings.get("versions", {}).get("similarity_below", 0.95))
+    same = difflib.SequenceMatcher(None, old_body.split()[:3000], text.split()[:3000], autojunk=False).ratio()
+    if same >= threshold:
+        store.mark_checked(old_path)
+        counts["recheck_unchanged"] += 1
+        return
     published = meta.get("published") or page.get("date")
     if not published:   # an article without a date is never kept
         store.mark_checked(old_path)
@@ -708,71 +701,6 @@ def _recheck(c, net, cfg, store, rel, fcfg, out_dir, counts, force=False):
 def _rec(store, original, url, status, title, reason, saved_path=""):
     for u in {original, url}:
         store.record(u, status, title, reason, saved_path)
-
-
-def refetch_partial(cfg: Config, only_undecoded: bool = True) -> Counter:
-    """Try again for articles saved as headline-only ("partial").
-
-    By default only those whose Google News link could not be decoded
-    (the bug fixed in Dec 2026). If the article can now be read in full, the
-    full text is saved as a new version; the headline-only file is kept.
-    """
-    import yaml
-    from pathlib import Path
-
-    s = cfg.settings
-    store = Store(cfg.path("data_dir") / "crawler.db")
-    fetcher = Fetcher(s["fetch"])
-    rel = Relevance(cfg)
-    fcfg = s.get("filter", {})
-    out_dir = cfg.path("output_dir")
-    counts: Counter = Counter()
-
-    rows = store.db.execute(
-        "SELECT url_hash, url, title, saved_path FROM links WHERE status='partial' AND saved_path != ''"
-    ).fetchall()
-    seen_paths = set()
-    for h, url, title, saved_path in rows:
-        if saved_path in seen_paths:  # same article recorded under two links
-            store.db.execute("DELETE FROM links WHERE url_hash=?", (h,))
-            continue
-        seen_paths.add(saved_path)
-        path = Path(saved_path)
-        if not path.exists():
-            continue
-        text = path.read_text(encoding="utf-8")
-        if only_undecoded and "Google News link could not be decoded" not in text:
-            continue
-        try:
-            meta = yaml.safe_load(text.split("---", 2)[1]) or {}
-        except Exception:
-            meta = {}
-        published = None
-        if meta.get("published"):
-            try:
-                published = dt.datetime.fromisoformat(str(meta["published"]))
-            except ValueError:
-                pass
-        c = discover.Candidate(
-            url=meta.get("url") or url,
-            title=meta.get("title") or title,
-            published=published,
-            source_name=meta.get("source", ""),
-            source_host=meta.get("source_domain", ""),
-            found_via=meta.get("found_via", ""),
-            query=meta.get("query", ""),
-            tier=meta.get("tier", ""),
-        )
-        c.extra["recheck"] = {"saved_path": saved_path, "version": int(meta.get("version") or 1)}
-        try:
-            net = _download(c, cfg, fetcher, threading.Semaphore(1))
-            _recheck(c, net, cfg, store, rel, fcfg, out_dir, counts, force=True)
-        except Exception:
-            log.exception("unexpected error re-fetching %s", c.url)
-            counts["recheck_error"] += 1
-    store.db.commit()
-    log.info("re-fetch finished: %s", dict(counts))
-    return counts
 
 
 def refresh_contacts(cfg: Config) -> Counter:

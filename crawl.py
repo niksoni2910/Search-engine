@@ -9,8 +9,6 @@ Finance / NPCI news crawler.
   python crawl.py --check-feeds   test every feed in settings.yml
   python crawl.py --check-searxng test the connection to SearXNG
   python crawl.py --stats         counts of saved / filtered / failed links
-  python crawl.py --refetch-partial   retry headline-only articles whose
-                                  Google News link could not be decoded
 """
 from __future__ import annotations
 
@@ -88,8 +86,6 @@ def main() -> int:
     ap.add_argument("--sources", help="only these sources this run: google,searxng,feeds")
     ap.add_argument("--check-feeds", action="store_true", help="test the feeds in settings.yml")
     ap.add_argument("--check-searxng", action="store_true", help="test the connection to SearXNG")
-    ap.add_argument("--refetch-partial", action="store_true",
-                    help="retry articles saved as headline-only because the Google link wasn't decoded")
     ap.add_argument("--refresh-contacts", action="store_true",
                     help="update the contacts: field of every saved article with the current rules")
     ap.add_argument("--stats", action="store_true", help="show counts from the database")
@@ -123,8 +119,6 @@ def main() -> int:
         with run_lock(cfg.path("data_dir") / "crawler.lock"):
             if args.refresh_contacts:
                 pipeline.refresh_contacts(cfg)
-            elif args.refetch_partial:
-                pipeline.refetch_partial(cfg)
             else:
                 pipeline.run(cfg, force_tiers=force, dry_run=args.dry_run, sources=sources)
     except AlreadyRunning as e:

@@ -35,19 +35,9 @@ def stored(base: Path) -> dict:
 REAL_ASK_MODEL, REAL_SHORT_CALL = wiki_update.ask_model, wiki_update._short_call
 
 
-_real_load = wiki_update.config_mod.load
-
-
-def _load_with(full_text_only: bool):
-    def load(root):
-        c = _real_load(root)
-        c.settings.setdefault("wiki", {})["full_text_only"] = full_text_only
-        return c
-    return load
 
 
 def main() -> None:
-    wiki_update.config_mod.load = _load_with(False)   # the scenarios below index headline-only articles too
     wiki_update.ask_links = lambda *a, **k: {"links": []}   # no Ollama in tests
     wiki_update.ask_merges = lambda *a, **k: {"merges": []}
     wiki_update.ask_topic = lambda *a, **k: "UPI fraud"     # follow-up for headline topics
@@ -67,7 +57,7 @@ def main() -> None:
         rel2 = p2.relative_to(base).as_posix()
         st = EntryStore(base / "wiki_entries.db")
         st.put(rel2, {**GOOD, "topic": "Fraudsters drain UPI accounts in Pune via fake KYC calls", "title": "Old one",
-                      "date": now[:10], "raw": rel2, "source": "E", "url": "", "partial": False})
+                      "date": now[:10], "raw": rel2, "source": "E", "url": ""})
         st.close()
         asked = []
         wiki_update.ask_model = lambda *a: (asked.append(1), dict(GOOD, topic="Fraudsters drain UPI accounts in Pune via fake KYC calls"))[1]
@@ -100,7 +90,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
         now = dt.datetime.now(dt.timezone.utc).isoformat()
-        for name, status in (("one", "full"), ("two", "partial"), ("bad", "full")):
+        for name, status in (("one", "full"), ("two", "full"), ("bad", "full")):
             save_article(base, {"title": name, "source": "Example", "url": f"https://ex.com/{name}",
                                 "published": now, "status": status, "npci_entities": ["NPCI"],
                                 "global": name == "two"}, f"NPCI issued new rules. {name}")
@@ -110,7 +100,7 @@ def main() -> None:
                      "NPCI issued new rules. Fraudsters called from 9876543210. Helpline 1800-120-1740. Ravi (9123456789) spoke.")
         # A newer one with the crawler's field.
         save_article(base, {"title": "fresh", "source": "Example", "url": "https://ex.com/fresh", "published": now,
-                            "status": "partial", "contacts": [
+                            "status": "full", "contacts": [
                                 {"type": "phone", "value": "9876543210", "category": "scam_reported", "context": "x"},
                                 {"type": "phone", "value": "9876543233", "category": "private"}]}, "NPCI issued new rules. two")
 
@@ -135,7 +125,7 @@ def main() -> None:
             "fraud-and-cybersecurity/upi-fraud.md"
         ], topics
         page = topics[0].read_text(encoding="utf-8")
-        assert page.count("- **") == 4 and "(headline only)" in page
+        assert page.count("- **") == 4
         # Links in depth-2 topic pages must resolve back to raw/.
         import re as _re
         raw_refs = _re.findall(r"\[raw\]\(<([^>]+)>\)", page)
@@ -221,9 +211,9 @@ def main() -> None:
         # Undated entries must never leak into this-week.md or this-week-global.md.
         undated_pages = wiki_update.build_pages([
             {**GOOD, "date": "undated", "title": "Undated local", "source": "Ex", "url": "https://ex.com/u1",
-             "raw": "raw/u1.md", "partial": False, "global": False, "entities": []},
+             "raw": "raw/u1.md", "global": False, "entities": []},
             {**GOOD, "date": "undated", "title": "Undated global", "source": "Ex", "url": "https://ex.com/u2",
-             "raw": "raw/u2.md", "partial": False, "global": True, "entities": []},
+             "raw": "raw/u2.md", "global": True, "entities": []},
         ])
         assert "Undated local" not in undated_pages["this-week.md"]
         assert "Undated global" not in undated_pages["this-week-global.md"]
@@ -264,31 +254,6 @@ def main() -> None:
                                 "published": now, "status": "full"}, name)
         assert wiki_update.main(["--output-dir", tmp, "--max-files", "2"]) == 0
         assert len(stored(base)) == 6
-
-    # wiki.full_text_only: headline-only articles are not indexed, and one already indexed is dropped.
-    wiki_update.config_mod.load = _load_with(True)
-    with tempfile.TemporaryDirectory() as tmp:
-        base = Path(tmp)
-        now = dt.datetime.now(dt.timezone.utc).isoformat()
-        pf = save_article(base, {"title": "full one", "source": "E", "url": "https://ex.com/f1", "published": now,
-                                 "status": "full"}, "UPI fraud text full.")
-        ph = save_article(base, {"title": "headline one", "source": "E", "url": "https://ex.com/h1", "published": now,
-                                 "status": "partial"}, "UPI fraud headline.")
-        pold = save_article(base, {"title": "indexed headline", "source": "E", "url": "https://ex.com/h2",
-                                   "published": now, "status": "partial"}, "UPI fraud old headline.")
-        relold = pold.relative_to(base).as_posix()
-        st = EntryStore(base / "wiki_entries.db")
-        st.put(relold, {**GOOD, "title": "indexed headline", "date": now[:10], "raw": relold, "source": "E",
-                        "url": "", "partial": True})
-        st.close()
-        asked = []
-        wiki_update.ask_model = lambda *a: asked.append(a[4]) or GOOD
-        assert wiki_update.main(["--output-dir", tmp, "--max-files", "0"]) == 0
-        got = set(stored(base))
-        assert got == {pf.relative_to(base).as_posix()}, got
-        assert len(asked) == 1 and "headline" not in asked[0].lower().replace("headline-only", ""), asked
-        assert ph.exists() and pold.exists(), "headline-only files stay on disk"
-    wiki_update.config_mod.load = _load_with(False)
 
     # Topic merges: the shared subject must be named on both sides; merges are
     # logged and can be undone, after which the topic is not merged again.
@@ -569,7 +534,7 @@ def main() -> None:
 
     # Options are sent as one plain line each, without empty fields.
     line = wiki_query.option_lines([{"id": "a1", "date": "2026-12-10", "title": "Final | directions", "summary": "x" * 500,
-                                     "headline_only": None, "linked": None}])
+                                     "linked": None}])
     assert line == "a1 | 2026-12-10 | Final / directions | " + "x" * 160, line
     assert wiki_query.option_lines([{"id": "t", "title": "Topic", "kind": "topic", "articles": 3}]) == "t | - | Topic | topic, 3 articles"
 

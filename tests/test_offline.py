@@ -53,7 +53,7 @@ def cand(url, title, published=NOW, tier="all"):
 CANDS = [
     cand("https://ex.com/upi-fraud", "NPCI issues new rules on UPI fraud"),            # saved full
     cand("https://ex.com/fastag", "FASTag annual pass sales hit record"),              # saved full
-    cand("https://ex.com/short", "SBI UPI payments outage"),                           # saved partial
+    cand("https://ex.com/short", "SBI UPI payments outage"),                           # no full text
     cand("https://ex.com/cricket", "Playing XI for the final"),                        # filtered (negative)
     cand("https://ex.com/bhim-army", "Bhim Army protest"),                             # filtered (negative)
     cand("https://ex.com/press-upi", "Weather update"),                                # filtered (UPI no context)
@@ -83,7 +83,6 @@ def main() -> int:
         cfg = config.load(ROOT)
         cfg.settings["output_dir"] = str(tmp / "out")
         cfg.settings["data_dir"] = str(tmp / "data")
-        cfg.settings["filter"]["save_partial"] = True   # this scenario keeps headline-only articles
         ok = True
 
         fetched_urls = []
@@ -100,20 +99,11 @@ def main() -> int:
             return dict(pipeline.run(c, force_tiers=["all"], sources={"google"}))
 
         counts = run_tracked(cfg)
-        ok &= check("pipeline", counts, {"filtered": 3, "old": 1, "saved_full": 2, "saved_partial": 1,
+        ok &= check("pipeline", counts, {"filtered": 3, "old": 1, "saved_full": 2, "no_full_text": 1,
                                          "duplicate": 1, "blocked": 1})
-        # Full text only: the headline-only article is not saved, and nothing else changes.
-        cfg_full = config.load(ROOT)
-        cfg_full.settings["output_dir"] = str(tmp / "out_full")
-        cfg_full.settings["data_dir"] = str(tmp / "data_full")
-        cfg_full.settings["filter"]["save_partial"] = False
-        full_counts = run_tracked(cfg_full)
-        ok &= check("save_partial off: headline-only not saved",
-                    (full_counts.get("saved_full"), full_counts.get("saved_partial"), full_counts.get("no_full_text")),
-                    (2, None, 1))
-        ok &= check("save_partial off: only full articles on disk",
+        ok &= check("only full articles on disk",
                     sorted({yaml.safe_load(p.read_text(encoding="utf-8").split("---")[1])["status"]
-                            for p in (tmp / "out_full").rglob("*.md")}), ["full"])
+                            for p in (tmp / "out").rglob("*.md")}), ["full"])
         fetched_urls.clear()
         ok &= check("duplicate title skipped before downloading",
                     "https://ex.com/fastag-copy" not in fetched_urls, True)

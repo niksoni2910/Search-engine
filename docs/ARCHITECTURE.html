@@ -80,14 +80,14 @@
 <ul>
   <li><code>crawler/store.py</code> records every handled link in <code>data/crawler.db</code> and skips near-duplicate headlines. Changed articles are saved as <code>&lt;name&gt;-v2.md</code>.</li>
   <li><code>crawler/fetch.py</code> honours <code>robots.txt</code>, waits between requests to a site and identifies itself. Trafilatura extracts the text.</li>
-  <li>With <code>filter.save_partial: false</code> (current), a page without full text is not saved; it is recorded as failed and retried up to <code>fetch.max_attempts</code>.</li>
+  <li>A page without full text is not saved; it is recorded as failed and retried up to <code>fetch.max_attempts</code>.</li>
   <li><code>crawler/relevance.py</code> decides what is kept; <code>language.py</code> drops non-English pages; <code>contacts.py</code> collects phone numbers, emails, UPI IDs and scam websites.</li>
 </ul>
 <pre><code>&lt;output_dir&gt;/raw/&lt;domain&gt;/&lt;YYYY&gt;/&lt;MM&gt;/&lt;DD&gt;/&lt;slug&gt;.md</code></pre>
 <p>Dates are India Standard Time. The run log is <code>logs/crawler.log</code>.</p>
 
 <h2 id="wiki">Wiki update</h2>
-<p><code>wiki_update.py</code> runs after a crawl, one at a time (<code>&lt;output_dir&gt;/.wiki_update.lock</code>). Hardware profiles are under <code>wiki:</code> in the settings (<code>mac_16gb</code>, <code>rtx_5080</code>). With <code>wiki.full_text_only: true</code>, headline-only files are skipped. <code>--first FILE</code> indexes listed files first.</p>
+<p><code>wiki_update.py</code> runs after a crawl, one at a time (<code>&lt;output_dir&gt;/.wiki_update.lock</code>). Hardware profiles are under <code>wiki:</code> in the settings (<code>mac_16gb</code>, <code>rtx_5080</code>). <code>--first FILE</code> indexes listed files first.</p>
 <ol class="steps">
   <li><b>Screen.</b> An article whose text tries to instruct a model is not indexed; it is listed in <code>quarantine.txt</code>.</li>
   <li><b>Summarise.</b> One model call returns topic, summary, NPCI relevance and impact, business lines, law or scam flags, organisations and relations.</li>

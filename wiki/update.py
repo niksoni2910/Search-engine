@@ -454,27 +454,25 @@ def _keep_grounded(text: str, source: str) -> str:
     return " ".join(p for p in parts if not _ungrounded(p, source))
 
 
-def ground_reply(reply: dict, source: str, partial: bool = False) -> dict:
-    """Drop figures, dates and names the article does not contain. A headline-only
-    article keeps no relations: the headline is not enough to assert one."""
+def ground_reply(reply: dict, source: str) -> dict:
+    """Drop figures, dates and names the article does not contain."""
     reply = dict(reply)
     summary = _keep_grounded(reply.get("summary") or "", source)
     if not summary:
-        summary = clean(re.sub(r"^#+\s*", "", source.split("\n", 1)[0]))[:240] or "Headline only."
+        summary = clean(re.sub(r"^#+\s*", "", source.split("\n", 1)[0]))[:240] or "No summary."
     reply["summary"] = summary
     reply["why"] = _keep_grounded(reply.get("why") or "", source)
     names = [n for n in reply.get("organisations") or [] if isinstance(n, str) and _name_in(n, source)]
     if "organisations" in reply:
         reply["organisations"] = names
     relations = []
-    if not partial:
-        for r in reply.get("relations") or []:
-            if not (isinstance(r, dict) and _name_in(r.get("subject") or "", source)
-                    and _name_in(r.get("object") or "", source)):
-                continue
-            if r.get("detail") and _ungrounded(r["detail"], source):
-                r = {k: v for k, v in r.items() if k != "detail"}
-            relations.append(r)
+    for r in reply.get("relations") or []:
+        if not (isinstance(r, dict) and _name_in(r.get("subject") or "", source)
+                and _name_in(r.get("object") or "", source)):
+            continue
+        if r.get("detail") and _ungrounded(r["detail"], source):
+            r = {k: v for k, v in r.items() if k != "detail"}
+        relations.append(r)
     if "relations" in reply:
         reply["relations"] = relations
     return reply
@@ -703,7 +701,6 @@ def make_entry(rel: str, meta: dict, reply: dict, topics, resolve=None) -> dict:
         "source": clean(str(meta.get("source") or "unknown")),
         "url": str(meta.get("url") or ""),
         "raw": rel,
-        "partial": meta.get("status") == "partial",
         "global": bool(meta.get("global", meta.get("tier") == "global")),
         "keyword_matched": bool(meta.get("matched_keywords")),
         "entities": [str(e) for e in meta.get("npci_entities") or []],
@@ -781,10 +778,9 @@ def topic_link(e: dict, up: str = "", topic_paths: dict[str, str] | None = None)
 
 
 def bullet(e: dict, up: str = "", with_topic: bool = False, topic_paths: dict[str, str] | None = None) -> str:
-    note = " (headline only)" if e["partial"] else ""
     topic = f" Topic: {topic_link(e, up, topic_paths)}." if with_topic else ""
     why = f" *For NPCI:* {clean(e['why'])}" if e["npci_relevant"] and e["why"].strip() else ""
-    return (f"- **{e['date']}** {e['title']}{note}: {clean(e['summary'])}{why}{topic} "
+    return (f"- **{e['date']}** {e['title']}: {clean(e['summary'])}{why}{topic} "
             f"({links(e, up)})")
 
 
@@ -1163,21 +1159,6 @@ def write_wiki(wiki: Path, entries: list[dict], contacts: tuple[list[dict], int]
     return len(pages)
 
 
-def _headline_only(path: Path) -> bool:
-    """True if the article's front matter says status: partial (headline and summary only)."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            for _ in range(60):
-                line = f.readline()
-                if line.startswith("status:"):
-                    return line.split(":", 1)[1].strip() == "partial"
-                if not line or (_ and line.strip() == "---"):
-                    break
-    except OSError:
-        pass
-    return False
-
-
 # ---------- run ----------
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -1242,22 +1223,13 @@ def _run(args, cfg, profile: dict, model: str, url: str, max_files: int, base: P
         if moved:
             print(f"moved {moved} wiki entries from .wiki_entries.json to wiki_entries.db")
         entries = store.all()
-    # An article re-fetched with --refetch-partial is saved under a new name;
-    # forget the entry of the file it replaced.
+    # Forget the entries of article files that are no longer on disk.
     gone = [rel for rel in entries if not (base / rel).exists()]
     for rel in gone:
         del entries[rel]
     if gone and not args.dry_run:
         print(f"{len(gone)} wiki entries dropped (their article file was replaced or removed)")
         store.delete(gone)
-    if cfg.settings.get("wiki", {}).get("full_text_only", False):
-        # Headline-only articles stay on disk but are not part of the wiki or the index.
-        heads = [rel for rel, e in entries.items() if e.get("partial")]
-        for rel in heads:
-            del entries[rel]
-        if heads and not args.dry_run:
-            print(f"{len(heads)} headline-only articles removed from the wiki (wiki.full_text_only is on)")
-            store.delete(heads)
     if args.list_merges:
         for m in store.merges():
             print(f'{m["at"]}  "{m["topic"]}" -> "{m["into"]}"  ({len(m["raws"])} articles; {m["subject"]})')
@@ -1269,12 +1241,10 @@ def _run(args, cfg, profile: dict, model: str, url: str, max_files: int, base: P
     done = set(json.loads(old_state.read_text())) if old_state.exists() else set()
     done = {d.replace("\\", "/") for d in done}
 
-    full_only = bool(cfg.settings.get("wiki", {}).get("full_text_only", False))
 
     def pending() -> tuple[list[str], list[str]]:
         found = sorted(p.relative_to(base).as_posix() for p in (base / "raw").rglob("*.md"))
-        return found, [r for r in found if r not in entries and r not in done
-                       and not (full_only and _headline_only(base / r))]
+        return found, [r for r in found if r not in entries and r not in done]
 
     found, new = pending()
     print(f"{len(new)} new articles")
@@ -1386,8 +1356,7 @@ def _summarise(args, profile, model, url, max_files, base, store, entries, batch
                 print(f"Ollama error, retrying once: {ex.response.text.strip()}", file=sys.stderr)
                 time.sleep(10)
                 reply = ask_model(url, model, profile['num_ctx'], system, user, profile.get('think', False))
-            reply = ground_reply(check(reply), f"{meta.get('title') or ''}\n{body}",
-                                 partial=meta.get("status") == "partial")
+            reply = ground_reply(check(reply), f"{meta.get('title') or ''}\n{body}")
             title = str(meta.get("title") or "")
             problem = topic_problem(reply["topic"], title)
             if problem:

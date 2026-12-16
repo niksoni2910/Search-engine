@@ -162,8 +162,6 @@ def option_lines(options: list[dict], summary_chars: int = SUMMARY_CHARS) -> str
             parts.append(clean_(o["summary"])[:summary_chars])
         if o.get("kind") and o["kind"] != "article":
             parts.append(f"{o['kind']}, {o['articles']} articles" if o.get("articles") else str(o["kind"]))
-        if o.get("headline_only"):
-            parts.append("headline only")
         if o.get("linked"):
             parts.append("linked: " + clean_("; ".join(map(str, o["linked"]))))
         lines.append(" | ".join(parts))
@@ -183,12 +181,10 @@ def make_chooser(url: str, model: str, num_ctx: int, think: bool | str):
             "summary": str(c.get("summary") or "")[:320],
             "date": c.get("date") or (c.get("date_range") or {}).get("to"),
             "articles": c.get("article_count"),
-            "headline_only": c.get("partial") or None,
         } for c in children]
         user = (f"Question: {query}\nCurrent node: {parent.get('title')} - {parent.get('summary', '')}\n"
                 f"Choose up to {limit} ids most likely to contain evidence for answering the question, "
-                "best first. Prefer the most recent items when several cover the same matter, and full "
-                "articles over headline-only ones. "
+                "best first. Prefer the most recent items when several cover the same matter. "
                 "Return an empty list if none are relevant. Use only these ids:\n"
                 f"{option_lines(options)}")
         system = ("You navigate an index of finance news. Select relevant items, not an answer. "
@@ -220,7 +216,6 @@ def pick_articles(url: str, model: str, num_ctx: int, think, question: str,
         "title": str(a.get("title") or "")[:160],
         "summary": str(a.get("summary") or "")[:320],
         "date": a.get("date"),
-        "headline_only": a.get("partial") or None,
         "linked": (links or {}).get(a["id"]) or None,
     } for a in articles]
     user = (f"Question: {question}\n"
@@ -231,8 +226,7 @@ def pick_articles(url: str, model: str, num_ctx: int, think, question: str,
             "up or updates. First take the items that directly answer what was asked: for a why or "
             "how question, the articles reporting the event itself and its cause come before "
             "later follow-ups. Use dates only to choose between items that answer it equally "
-            "well, and then prefer the newer one, since news gets updated. Prefer full articles "
-            "over headline-only ones. "
+            "well, and then prefer the newer one, since news gets updated. "
             f"{extra}"
             "Return an empty list if none are relevant. Use only these ids:\n"
             f"{option_lines(options, summary_chars)}")
@@ -494,7 +488,7 @@ def shortlist(cands: dict[str, dict], limit: int = MAX_SHORTLIST) -> list[dict]:
         return 0.4 if age <= 3 else 0.25 if age <= 14 else 0.1 if age <= 60 else 0.0
 
     out = sorted(cands.values(), key=lambda c: str(c.get("date") or ""), reverse=True)   # ties: newest first
-    out.sort(key=lambda c: -(c["score"] + 0.3 * (len(c["reasons"]) - 1) - 0.15 * c.get("partial", 0) + recency(c)))
+    out.sort(key=lambda c: -(c["score"] + 0.3 * (len(c["reasons"]) - 1) + recency(c)))
     return out[:limit]
 
 
@@ -768,7 +762,7 @@ def answer_query(url: str, model: str, num_ctx: int, think, question: str,
                 "text in the evidence states it, and the citation must be the news report. "
                 + ("" if LEAN else ISSUE_AND_CHANGE_RULES) +
                 "Do not write a Sources list. Stop when the answer is complete. Do not repeat a sentence. "
-                "If evidence is insufficient or headline-only, say so explicitly. "
+                "If evidence is insufficient, say so explicitly. "
                 "A source may begin with \"Most relevant sentences of this document\": they were chosen "
                 "because they match the question's words, so look there first for the figure or fact asked "
                 "about, and take it from the passage that says that, not from a similar-looking table. "
@@ -1055,7 +1049,7 @@ def main(argv: list[str] | None = None) -> int:
               f"Names: {', '.join(e['name'] for e in names) or 'none'}. {len(cands)} candidates.\n")
         if args.show_candidates:
             for c in short:
-                print(f"- {c['date']} {c['title'][:90]}{' (headline only)' if c['partial'] else ''}\n"
+                print(f"- {c['date']} {c['title'][:90]}\n"
                       f"    {'; '.join(c['reasons'])}")
             return 0
         if not chosen:
@@ -1085,8 +1079,7 @@ def main(argv: list[str] | None = None) -> int:
             numbers[c["id"]] = n
             texts.append(read_evidence(idx, base, c, question, name_list, budgets[n - 1], url, model, num_ctx, think, picks))
             official = " | OFFICIAL" if guardrails.official_url(c.get("url")) else ""
-            heads.append(f"[{n}] {c['title']} | {c['date']} | {c['source']}{official}"
-                         f"{' | HEADLINE ONLY' if c['partial'] else ''} | URL: {c['url']}")
+            heads.append(f"[{n}] {c['title']} | {c['date']} | {c['source']}{official} | URL: {c['url']}")
         full_texts = list(texts)
         long_docs = [i for i, t in enumerate(texts) if len(t) > NOTES_MIN_CHARS]
         if args.notes and SENTENCE_HELPERS and len(long_docs) >= 2:
@@ -1108,11 +1101,10 @@ def main(argv: list[str] | None = None) -> int:
                         "(quoted as the document words them):\n" + notes)
         material = [f"{h}\n{t}" for h, t in zip(heads, texts)]
         check = [f"{h}\n{f}\n{t}" if f != t else f"{h}\n{t}" for h, f, t in zip(heads, full_texts, texts)]
-        partial_ids = {c["id"] for c in chosen if c.get("partial")}
         rel_lines = []
         for r in idx.relations_in(list(numbers)):
             n = numbers.get(r["article_id"])
-            if not n or r["article_id"] in partial_ids:
+            if not n:
                 continue
             src = material[n - 1]
             if not (wiki_update._name_in(r.get("subject") or "", src)

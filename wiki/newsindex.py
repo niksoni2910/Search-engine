@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS articles (
   id TEXT PRIMARY KEY, raw TEXT UNIQUE, sig TEXT, title TEXT, date TEXT, source TEXT, url TEXT,
   topic TEXT, summary TEXT, why TEXT, npci_relevant INT, impact_type TEXT, size TEXT,
-  partial INT, global INT, is_law INT, is_scam INT, story_id INT, body_chars INT, law_status TEXT);
+  global INT, is_law INT, is_scam INT, story_id INT, body_chars INT, law_status TEXT);
 CREATE INDEX IF NOT EXISTS articles_date ON articles(date);
 CREATE TABLE IF NOT EXISTS places (article_id TEXT, domain TEXT, topic TEXT,
   PRIMARY KEY (article_id, domain, topic));
@@ -551,11 +551,13 @@ class NewsIndex:
 
         story_id = self._story_for(title, str(e.get("date") or ""), str(e.get("topic") or ""), set(found))
         self.db.execute(
-            "INSERT INTO articles VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO articles (id, raw, sig, title, date, source, url, topic, summary, why, npci_relevant, "
+            "impact_type, size, global, is_law, is_scam, story_id, body_chars, law_status) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (aid, rel, sig, title, str(e.get("date") or ""), clean(e.get("source") or "unknown"),
              str(e.get("url") or ""), clean(e.get("topic")), clean(e.get("summary")), clean(e.get("why")),
              int(bool(e.get("npci_relevant"))), e.get("impact_type"), e.get("size"),
-             int(bool(e.get("partial"))), int(bool(e.get("global"))), int(bool(e.get("is_law"))),
+             int(bool(e.get("global"))), int(bool(e.get("is_law"))),
              int(bool(e.get("is_scam"))), story_id, len(body), str(e.get("law_status") or "")))
         for link in e.get("links") or []:
             if isinstance(link, dict) and link.get("raw") and link.get("type") in LINK_TYPES:
@@ -1071,7 +1073,7 @@ class NewsIndex:
                         "children": [{
                             "id": a["id"], "kind": "article", "title": a["title"], "summary": a["summary"],
                             "date": a["date"], "source": a["source"], "url": a["url"], "raw": a["raw"],
-                            "partial": bool(a["partial"]), "topic": a["topic"],
+                            "topic": a["topic"],
                             "entities": ents.get(a["id"], [])[:12],
                             "links": links.get(a["id"], [])[:8],
                         } for a in arts],

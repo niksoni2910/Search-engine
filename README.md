@@ -32,9 +32,6 @@ run_crawler.bat --dry-run        list what it would fetch, save nothing
 run_crawler.bat                  real run
 run_crawler.bat --stats          how many links were saved / filtered / failed
 run_crawler.bat --check-searxng  test SearXNG (see section 7)
-run_crawler.bat --refetch-partial  retry articles saved headline-only because
-                                 their Google News link wasn't decoded; the full text is saved
-                                 as a new version and the old file is kept
 run_crawler.bat --dry-run --tiers hot --sources searxng
                                  try one source on its own (google, searxng, feeds)
 run_full_update.bat              crawl, then update wiki pages, index and PageIndex
@@ -168,7 +165,7 @@ contacts:
 - {type: phone, value: '98111 22233', category: private}
 found_via: google_news
 query: NPCI
-status: full          # or "partial": headline/summary only (paywall, video, blocked)
+status: full
 words: 640
 ---
 
@@ -458,12 +455,11 @@ restarts it. Stop it with `stop_searxng.bat`.
 
 - Respects `robots.txt`, waits 3 s between requests to the same site,
   and identifies itself. Put a real contact address in `fetch.user_agent`.
-- Does not get around paywalls. Paywalled stories are saved as
-  `status: partial` with just the headline and summary.
+- Does not get around paywalls. Paywalled stories are not saved.
 - Save articles for internal research only; don't republish full text.
 - Google News links are decoded to the real article URL with
   `googlenewsdecoder`. If Google changes its format and decoding fails,
-  the headline is still saved (as `partial`) with the Google link.
+  the article is not saved; the link is retried later.
   Links are decoded one at a time (`fetch.google_decode_workers: 1`); when
   Google answers "429 Too Many Requests" the crawler waits 20 s, then 60 s
   (`fetch.google_retry_waits_sec`) and tries the same link again.

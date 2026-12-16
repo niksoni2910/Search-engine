@@ -46,7 +46,7 @@ def entry(rel, title, topic, date="2026-12-07", summary="", **extra):
     e = {"topic": topic, "summary": summary or title, "npci_relevant": True, "why": "", "impact_type": "risk",
          "size": "medium", "horizon": "now", "business_lines": [], "is_law": False,
          "law_status": "not applicable", "is_scam": False, "date": date, "title": title,
-         "source": "Example", "url": f"https://ex.com/{rel}", "raw": rel, "partial": False, "global": False,
+         "source": "Example", "url": f"https://ex.com/{rel}", "raw": rel, "global": False,
          "entities": []}
     e.update(extra)
     return e
@@ -116,12 +116,6 @@ def main() -> int:
     check("relation kept only when both names are in the article",
           [(r["object"], r.get("detail")) for r in grounded["relations"]],
           [("Paytm Payments Bank", "Rs 2 crore for KYC lapses")])
-    headline = wiki_update.ground_reply({
-        "summary": "RBI fined the bank Rs 2 crore after a long investigation.",
-        "why": "", "organisations": ["Paytm Payments Bank"],
-        "relations": [{"subject": "RBI", "relation": "penalised", "object": "Paytm Payments Bank"}],
-    }, "RBI fines Paytm Payments Bank", partial=True)
-    check("headline-only article keeps no relations", headline["relations"], [])
     check("links need a specific shared name, not just RBI or fraud",
           (wiki_update._shares_subject(
               {"title": "HDFC Bank stops SMS alerts", "summary": "HDFC Bank will stop SMS alerts for UPI."},
