@@ -559,8 +559,14 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
     if page.get("ok") and words >= fcfg.get("min_words", 150):
         status, body = "full", text
     elif matched or weak_ok or c.keep_all:
-        status = "partial"
         reason = page.get("error") or f"only {words} words extracted (paywall or video page?)"
+        if not fcfg.get("save_partial", True):
+            # Full text only: nothing is saved. "failed" lets a later run try this link again,
+            # up to fetch.max_attempts times.
+            _rec(store, original, url, "failed", title, f"no full text: {reason}")
+            counts["no_full_text"] += 1
+            return
+        status = "partial"
         body = "\n\n".join(x for x in [c.summary, text] if x) or "_Only the headline was available._"
         body += f"\n\n_Note: full text not saved ({reason})._"
     else:

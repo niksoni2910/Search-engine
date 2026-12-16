@@ -1,0 +1,13 @@
+# Articles indexed first by: python wiki_update.py --first config/follow_up_articles.txt
+# Follow-up chains of official RBI documents (older version first), added so questions can be answered through links.
+# RCB concentration norms: 6 Aug 2026 press release -> draft directions -> final directions (10 Dec)
+raw/policy-and-regulation/2026/12/15/review-of-guidelines-on-concentration-risk-management-rural-co-operati-b22507.md
+raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-810144.md
+raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-d38476.md
+# Balance of payments: September 2026 (13 Nov), before the October release already indexed
+raw/policy-and-regulation/2026/12/15/developments-in-indias-balance-of-payments-for-the-month-of-september-5dd999.md
+# Sovereign Gold Bond premature redemption notices of 18 and 23 Nov, before the 10 Dec one already indexed
+raw/policy-and-regulation/2026/12/15/premature-redemption-under-sovereign-gold-bond-sgb-scheme-redemption-p-312365.md
+raw/policy-and-regulation/2026/12/15/premature-redemption-under-sovereign-gold-bond-sgb-scheme-redemption-p-b7d471.md
+# NBFC acquisition of shareholding: draft directions text (the press release is already indexed)
+raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-non-banking-financial-companies-acquisition-of-s-a3e66b.md

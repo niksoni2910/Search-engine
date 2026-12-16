@@ -30,23 +30,25 @@ import datetime as dt
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import requests
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from crawler import config as config_mod  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
-import newsindex  # noqa: E402
-import wiki_update  # noqa: E402
+from wiki import guardrails, newsindex  # noqa: E402
+from wiki import update as wiki_update  # noqa: E402
 
 MAX_CHILDREN = 3          # branches the model may open at each tree level
-MAX_TREE_CALLS = 8        # model calls spent walking the tree (years and months with
+MAX_TREE_CALLS = 4        # model calls spent walking the tree (years and months with
                           # three or fewer children open without a call)
-MAX_SHORTLIST = 40        # candidates shown to the model for the final pick
+MAX_SHORTLIST = 25        # candidates shown to the model for the final pick
 OPENING_SECTIONS = 2              # always read the first pieces of a long document (scope, status, start date)
 SECTIONS_PER_ARTICLE = 6          # pieces of one long document sent to the model (about 2,400 characters each)
+MODEL_PICKS_SECTIONS = True      # True: one more model call per long document to choose its sections (slower)
 MAX_CHARS_PER_ARTICLE = 16000     # the model is hosted locally: only its context window limits this
 
 SELECT_SCHEMA = {
@@ -144,6 +146,30 @@ def _request_json(url: str, model: str, num_ctx: int, system: str, user: str,
     return result
 
 
+SUMMARY_CHARS = 160           # of each option's summary shown to the model that chooses
+
+
+def option_lines(options: list[dict], summary_chars: int = SUMMARY_CHARS) -> str:
+    """The options to choose from, one plain line each: "id | date | title | summary | extras". Empty
+    fields are left out. Far fewer tokens than a JSON object per option, so the model reads less."""
+    def clean_(v) -> str:
+        return " ".join(str(v).replace("|", "/").split())
+
+    lines = []
+    for o in options:
+        parts = [o["id"], str(o.get("date") or "-"), clean_(o.get("title") or "")]
+        if o.get("summary"):
+            parts.append(clean_(o["summary"])[:summary_chars])
+        if o.get("kind") and o["kind"] != "article":
+            parts.append(f"{o['kind']}, {o['articles']} articles" if o.get("articles") else str(o["kind"]))
+        if o.get("headline_only"):
+            parts.append("headline only")
+        if o.get("linked"):
+            parts.append("linked: " + clean_("; ".join(map(str, o["linked"]))))
+        lines.append(" | ".join(parts))
+    return "\n".join(lines)
+
+
 def make_chooser(url: str, model: str, num_ctx: int, think: bool | str):
     """chooser(question, parent, children, limit) -> child ids, best first.
     A bad reply is retried once; unknown ids are dropped; if the model
@@ -158,15 +184,13 @@ def make_chooser(url: str, model: str, num_ctx: int, think: bool | str):
             "date": c.get("date") or (c.get("date_range") or {}).get("to"),
             "articles": c.get("article_count"),
             "headline_only": c.get("partial") or None,
-            "found_by": c.get("reasons") or None,
-            "names": (c.get("entities") or [])[:8] or None,
         } for c in children]
         user = (f"Question: {query}\nCurrent node: {parent.get('title')} - {parent.get('summary', '')}\n"
                 f"Choose up to {limit} ids most likely to contain evidence for answering the question, "
                 "best first. Prefer the most recent items when several cover the same matter, and full "
                 "articles over headline-only ones. "
                 "Return an empty list if none are relevant. Use only these ids:\n"
-                f"{json.dumps(options, ensure_ascii=False, default=str)}")
+                f"{option_lines(options)}")
         system = ("You navigate an index of finance news. Select relevant items, not an answer. "
                   "Judge only from the titles, summaries, dates and names shown.")
         allowed = {c["id"] for c in children}
@@ -183,7 +207,8 @@ def make_chooser(url: str, model: str, num_ctx: int, think: bool | str):
 
 
 def pick_articles(url: str, model: str, num_ctx: int, think, question: str,
-                  articles: list[dict], limit: int) -> list[str] | None:
+                  articles: list[dict], limit: int, links: dict[str, list[str]] | None = None,
+                  extra: str = "", summary_chars: int = SUMMARY_CHARS) -> list[str] | None:
     """Up to `limit` article ids, best first. None if both model attempts fail.
 
     An empty list is a real answer: none of the titles are relevant.
@@ -196,16 +221,21 @@ def pick_articles(url: str, model: str, num_ctx: int, think, question: str,
         "summary": str(a.get("summary") or "")[:320],
         "date": a.get("date"),
         "headline_only": a.get("partial") or None,
+        "linked": (links or {}).get(a["id"]) or None,
     } for a in articles]
     user = (f"Question: {question}\n"
             f"Choose up to {limit} ids that contain evidence for answering the question, "
-            "best first. First take the items that directly answer what was asked: for a why or "
+            "best first. If the question compares versions, periods or stages (a draft and its final "
+            "text, an earlier and a later report, before and after), choose one item for each side, "
+            "even when their titles are alike; an item's linked field names the listed item it follows "
+            "up or updates. First take the items that directly answer what was asked: for a why or "
             "how question, the articles reporting the event itself and its cause come before "
             "later follow-ups. Use dates only to choose between items that answer it equally "
             "well, and then prefer the newer one, since news gets updated. Prefer full articles "
             "over headline-only ones. "
+            f"{extra}"
             "Return an empty list if none are relevant. Use only these ids:\n"
-            f"{json.dumps(options, ensure_ascii=False, default=str)}")
+            f"{option_lines(options, summary_chars)}")
     system = ("You choose news articles that can answer a question. Select relevant items, "
               "not an answer. Judge only from the titles, summaries and dates shown.")
     allowed = {a["id"] for a in articles}
@@ -317,7 +347,8 @@ def gather(idx: newsindex.NewsIndex, tree: dict | None, question: str, dates, ch
            use_tree: bool = True, enough: int = 8, load=None) -> tuple[dict[str, dict], list[dict], list[dict]]:
     """Candidate articles (id -> article with reasons), names in the
     question, and graph facts about them. The graph and the tree come first;
-    full-text search is only a fallback when they find fewer than `enough`."""
+    full-text search is only a fallback: when they find fewer than `enough`, or when fewer than two
+    candidates have a title sharing three words with the question."""
     names = idx.entities_in(question)
     # Very common names (RBI, NPCI, UPI ...) match half the archive; use the
     # specific ones when the question has any.
@@ -352,10 +383,90 @@ def gather(idx: newsindex.NewsIndex, tree: dict | None, question: str, dates, ch
     for link in idx.links_of(list(cands)):
         if link["article_id"] in cands and link["other_id"] in cands:
             add(cands[link["article_id"]], f"linked article: {link['type']}", 0.0)
-    if len(cands) < enough:
+    if len(cands) < enough or not _titles_match(cands.values(), question):
         for rank, a in enumerate(idx.search(question, [e["name"] for e in names], dates, limit=25)):
             add(a, "keyword search (fallback)", 0.6 / (1 + rank * 0.15))
     return cands, names, facts
+
+
+def _titles_match(candidates, question: str, need: int = 3, count: int = 2) -> bool:
+    """True if at least `count` candidates have a title sharing `need` words with the question. With fewer,
+    the names found (often just "RBI" or "India") led to the wrong articles, or to only one of several
+    reports the question compares, and keyword search is used."""
+    words = newsindex._stems(question)
+    return sum(len(words & newsindex._stems(c.get("title") or "")) >= need for c in candidates) >= count
+
+
+def link_hints(idx, pool: list[dict]) -> dict[str, list[str]]:
+    """For each listed article, the other listed articles it is linked to ("rule moved on <id>")."""
+    ids = {c["id"] for c in pool}
+    hints: dict[str, list[str]] = {}
+    for link in idx.links_of(list(ids)):
+        a, b = link["article_id"], link["other_id"]
+        if a in ids and b in ids:
+            hints.setdefault(a, []).append(f"{link['type']} {b}")
+            hints.setdefault(b, []).append(f"{link['type']} (older/newer) {a}")
+    return hints
+
+
+def add_linked(links: list[dict], chosen: list[dict], pool: list[dict], question: str,
+               limit: int, extra: int = 2) -> list[dict]:
+    """The chosen articles plus up to `extra` candidates linked to them (the other end of a
+    follow-up chain), those whose title and summary share most words with the question first.
+    The total stays within `limit`."""
+    have = {c["id"] for c in chosen}
+    by_id = {c["id"]: c for c in pool}
+    found: dict[str, dict] = {}
+    for link in links:
+        for a, b in ((link["article_id"], link["other_id"]), (link["other_id"], link["article_id"])):
+            if a in have and b not in have and b in by_id:
+                found[b] = by_id[b]
+    words = newsindex._stems(question)
+    ranked = sorted(found.values(), key=lambda c: (
+        len(words & newsindex._stems(f"{c.get('title') or ''} {c.get('summary') or ''}")),
+        str(c.get("date") or "")), reverse=True)
+    room = max(0, min(extra, limit - len(chosen)))
+    out = list(chosen)
+    for c in ranked[:room]:
+        c.setdefault("reasons", []).append("linked to a chosen article")
+        out.append(c)
+    return out
+
+
+_MONTH_NAMES = ("january", "february", "march", "april", "may", "june", "july", "august", "september",
+                "october", "november", "december")
+
+
+def _only_dates_and_numbers(words) -> bool:
+    """True if every word is a number, a month, a roman numeral or "series"/"quarter": the words that tell
+    two reports of one kind apart (another month, another series). A word like "repeal" is not one."""
+    return all(re.search(r"\d", w) or re.fullmatch(r"[ivx]+", w) or w in ("serie", "series", "quarter", "quart")
+               or (len(w) >= 3 and any(m.startswith(w) for m in _MONTH_NAMES)) for w in words)
+
+
+def add_siblings(chosen: list[dict], pool: list[dict], question: str, limit: int,
+                 extra: int = 2, need: int = 3, similar: float = 0.6) -> list[dict]:
+    """The chosen articles plus up to `extra` candidates whose titles are the same as a chosen one except
+    for numbers, dates or months (the same report for another month, the same notice for another series)
+    and that also share `need` words with the question. A small model asked to compare or list such items tends to take only one."""
+    have = {c["id"] for c in chosen}
+    words = newsindex._stems(question)
+    found: dict[str, dict] = {}
+    for c in chosen:
+        base = newsindex._stems(c.get("title") or "")
+        for o in pool:
+            if o["id"] in have or o["id"] in found:
+                continue
+            t = newsindex._stems(o.get("title") or "")
+            if (base and t and len(base & t) / len(base | t) >= similar and len(words & t) >= need
+                    and _only_dates_and_numbers(base ^ t)):
+                found[o["id"]] = o
+    ranked = sorted(found.values(), key=lambda c: str(c.get("date") or ""), reverse=True)
+    out = list(chosen)
+    for o in ranked[:max(0, min(extra, limit - len(chosen)))]:
+        o.setdefault("reasons", []).append("similar title to a chosen article")
+        out.append(o)
+    return out
 
 
 def rank_named(articles: list[dict], question: str, limit: int = MAX_SHORTLIST) -> list[dict]:
@@ -387,6 +498,24 @@ def shortlist(cands: dict[str, dict], limit: int = MAX_SHORTLIST) -> list[dict]:
     return out[:limit]
 
 
+_RECENT = re.compile(r"\b(most recent|latest|newest|recent)\b", re.I)
+
+
+def recent_first(short: list[dict], question: str, need: int = 3, take: int = 3) -> list[dict]:
+    """A question about the "most recent" or "latest" reports: of the candidates whose titles resemble
+    the question (the same kind of report), put the newest few first, so the model that chooses
+    articles sees them at the top whatever else matched."""
+    if not _RECENT.search(question):
+        return short
+    words = newsindex._stems(question)
+    like = [c for c in short if len(words & newsindex._stems(c.get("title") or "")) >= need]
+    if len(like) < 2:
+        return short
+    top = sorted(like, key=lambda c: str(c.get("date") or ""), reverse=True)[:take]
+    ids = {c["id"] for c in top}
+    return top + [c for c in short if c["id"] not in ids]
+
+
 def _sections_of(idx, article_id: str) -> list[dict]:
     return [dict(r) for r in idx.db.execute(
         "SELECT * FROM sections WHERE article_id = ? ORDER BY n", (article_id,))]
@@ -401,6 +530,12 @@ _HEADING = re.compile(
     r"|(?<!\w)[A-Z]\. [A-Z][A-Za-z ,&/'-]{3,60}(?=\s+\d+\.)")                      # B. Contractual ... 115. (a lettered heading before a numbered paragraph)
 
 
+SECTION_GUIDE = ("The items are sections of one document, not articles. Choose the section that itself "
+                 "states the rule, figure, date or fact asked about, and a section that says what changed or "
+                 "when it applies. Do not choose a table of limits, thresholds or amounts by size or category "
+                 "unless the question asks for those amounts. ")
+
+
 def section_hint(body: str, start: int, end: int) -> str:
     """A few words saying what a section is about, for the model that picks sections.
     A long document saved without line breaks is cut into equal pieces that all carry
@@ -409,17 +544,108 @@ def section_hint(body: str, start: int, end: int) -> str:
     text = " ".join(body[start:end].split())
     heads = list(dict.fromkeys(h.strip(" -") for h in _HEADING.findall(text)))
     hint = "; ".join(heads)[:220]
-    return (f"{hint} | begins: " if hint else "begins: ") + text[:90]
+    first = re.split(r"(?<=[.;:])\s", text, maxsplit=1)[0]
+    return (f"{hint} | begins: " if hint else "begins: ") + (first if 40 <= len(first) <= 200 else text[:140])
 
 
-def read_evidence(idx, base: Path, article: dict, question: str, names: list[str], budget: int,
-                  url: str | None = None, model: str | None = None, num_ctx: int = 0,
-                  think: bool | str = False) -> str:
-    """The article text, up to `budget` characters. A long article: the model
-    chooses sections. Passage search is used only if that call fails."""
-    meta, body = newsindex.read_article(base / article["raw"])
-    if len(body) <= budget:
-        return body
+def split_budget(total: int, sizes: list, floor: int = 1500, cap: int = MAX_CHARS_PER_ARTICLE) -> list[int]:
+    """Characters each article may use. A short article gets all it has; what it does not need goes
+    to the longer ones (equal shares of what is left). `sizes` are text lengths (None = unknown, long)."""
+    order = sorted(range(len(sizes)), key=lambda i: sizes[i] if sizes[i] else cap)
+    out, left, n = [0] * len(sizes), total, len(sizes)
+    for i in order:
+        size = sizes[i] or cap
+        share = left // n
+        out[i] = max(floor, min(cap, size if size <= share else share))
+        left -= min(out[i], size)
+        n -= 1
+    return out
+
+
+def without_title_words(question: str, title: str) -> str:
+    """The question without the words of the document's own title. They match every section of
+    that document equally and push the opening section above the passage that answers the question."""
+    own = newsindex._stems(title)
+    return " ".join(w for w in re.findall(r"[A-Za-z0-9'-]+", question) if not (newsindex._stems(w) & own))
+
+
+def key_sentences(body: str, question: str, title: str, k: int = 3, min_words: int = 2) -> list[str]:
+    """The k sentences of a long document that best match the question, in document order.
+    Only the question's words that are not in the document's own title count (the title's words
+    are in every heading and would win), and a sentence needs at least `min_words` of them."""
+    specific = newsindex._stems(question) - newsindex._stems(title)
+    scored = []
+    for i, sent in enumerate(re.split(r"(?<=[.;:])\s+|\s*\|\s*", " ".join(body.split()))):
+        sent = sent.strip()
+        if 25 <= len(sent) <= 400:
+            n = len(specific & newsindex._stems(sent))
+            if n >= min_words:
+                scored.append((n, -len(sent), i, sent))
+    best = sorted(scored, reverse=True)[:k]
+    return [x[3] for x in sorted(best, key=lambda x: x[2])]
+
+
+LEAN = False                  # True (--lean): leave out the workarounds that were added for a small model:
+                              # the issue-date and changed-value prompt lines, the section guide, sibling
+                              # articles and the "most recent" ordering. For judging whether a larger model needs them.
+ISSUE_AND_CHANGE_RULES = (
+    "When the question asks when something was issued, published or announced, give that date for "
+    "each version or document the question mentions (a draft and its final text, an earlier and a "
+    "later report), from the source's heading line or its own date line, not the date the rule "
+    "takes effect. When it asks how a limit, figure or rule changed, state the earlier value and "
+    "the new value, each as the sources write it and with what it applies to, not only that it "
+    "changed. ")
+SENTENCE_HELPERS = False      # False: only the model chooses what to read inside a long document.
+                              # True: also read the best-matching passage, list the best-matching sentences
+                              # first, and cut each long document down to quoted sentences (no model call)
+NOTES_MIN_CHARS = 2500        # a document's evidence longer than this is cut down for the question first
+NOTES_BY_MODEL = False        # False: quote the best-matching sentences as written (no model call, nothing invented)
+                              # True: the model writes the notes (slower; it can write what the document does not say)
+
+
+def quoted_notes(body: str, question: str, title: str, k: int = 5, opening: int = 500) -> str:
+    """A long document cut down to what the question needs, without a model: the sentences that best match
+    the question, quoted as written, and the document's opening (its number, date and status). "" if no
+    sentence matches, and the caller keeps the document's text."""
+    keys = key_sentences(body, question, title, k=k)
+    if not keys:
+        return ""
+    return ("Quoted as written in this document (the sentences that best match the question):\n"
+            + "\n".join(f"- {x}" for x in keys)
+            + f"\n\nThe document opens: {' '.join(body.split())[:opening]}")
+
+
+def extract_notes(url: str, model: str, num_ctx: int, think, question: str, title: str, date: str,
+                  text: str) -> str:
+    """Notes on one long document: what it says that bears on the question, quoted exactly. Reading one
+    document at a time with a narrow task is easier for a small model than comparing several at once.
+    Returns "" if the call fails (the caller then keeps the document's own text)."""
+    try:
+        response = requests.post(f"{url}/api/chat", timeout=600, json={
+            "model": model,
+            "messages": [
+                {"role": "system", "content": (
+                    "You read one document and write notes for a question. Use only the document text. "
+                    "Write up to 6 short lines starting with '- ', each a statement from the text that bears "
+                    "on the question, keeping figures, limits, percentages, dates and conditions exactly as "
+                    "written, and saying what each applies to. Do not compare with other documents and do not "
+                    "add anything the text does not say. If the text says nothing about the question, write "
+                    "'- Nothing relevant.'")},
+                {"role": "user", "content": f"Question: {question}\n\nDocument: {title} ({date})\n\n{text}"}],
+            "stream": False, "think": think,
+            "options": {**wiki_update.MODEL_OPTIONS, "num_ctx": num_ctx, "num_predict": 450}})
+        response.raise_for_status()
+        out = response.json()["message"]["content"]
+    except (requests.RequestException, KeyError, ValueError):
+        return ""
+    return out.strip() if isinstance(out, str) and "- " in out else ""
+
+
+SECTION_HINT_CHARS = 220
+
+
+def section_plan(idx, article: dict, body: str, budget: int) -> tuple[list[dict], list[dict], list[dict], int]:
+    """(all sections, the opening ones always read, the rest to choose from, how many to choose)."""
     rows = _sections_of(idx, article["id"])
     # How many pieces fit. A long document always opens with its scope and status (is it
     # voluntary, who it covers, when it starts), so the first pieces are always read and the
@@ -427,14 +653,68 @@ def read_evidence(idx, base: Path, article: dict, question: str, names: list[str
     avg = max(1, sum(int(r["end"]) - int(r["start"]) for r in rows) // len(rows)) if rows else 1
     fit = max(1, min(SECTIONS_PER_ARTICLE, budget // avg))
     opening = rows[:OPENING_SECTIONS if fit >= 5 else 1 if fit >= 3 else 0]
-    rest, want = rows[len(opening):], fit - len(opening)
+    return rows, opening, rows[len(opening):], fit - len(opening)
+
+
+def section_options(rows: list[dict], rest: list[dict], body: str) -> list[dict]:
+    distinct = len({r["title"] for r in rows}) > 1      # else every piece carries the document's title
+    return [{"id": r["id"], "title": (r["title"] if distinct and r["title"] else f"Section {r['n']} of {len(rows)}"),
+             "summary": section_hint(body, int(r["start"]), int(r["end"])), "date": None} for r in rest]
+
+
+def pick_sections_together(idx, base: Path, articles: list[dict], budgets: list[int], url: str, model: str,
+                           num_ctx: int, think, question: str) -> dict[str, list[str] | None]:
+    """One model call that chooses the sections of every long document, instead of one call each.
+    Returns article id -> chosen section ids (None: fall back to passage search). Empty when fewer
+    than two documents need a choice; read_evidence then asks for that one itself."""
+    if not MODEL_PICKS_SECTIONS:
+        return {}
+    plans = []
+    for article, budget in zip(articles, budgets):
+        body = newsindex.read_article(base / article["raw"])[1]
+        if len(body) <= budget:
+            continue
+        rows, _, rest, want = section_plan(idx, article, body, budget)
+        if rest and want > 0:
+            plans.append((article, rows, rest, want, body))
+    if len(plans) < 2:
+        return {}
+    options, legend, limits, owner = [], [], [], {}
+    for k, (article, rows, rest, want, body) in enumerate(plans):
+        letter = chr(ord("A") + k)
+        legend.append(f"{letter} is \"{str(article.get('title') or '')[:120]}\" ({article.get('date')})")
+        limits.append(f"up to {want} from document {letter}")
+        for o in section_options(rows, rest, body):
+            owner[o["id"]] = article["id"]
+            options.append({**o, "title": f"Document {letter}: {o['title']}"})
+    extra = (("" if LEAN else SECTION_GUIDE)
+             + f"The sections come from {len(plans)} documents: {'; '.join(legend)}. Choose {', '.join(limits)}. ")
+    picked = pick_articles(url, model, num_ctx, think, question, options, sum(p[3] for p in plans),
+                           extra=extra, summary_chars=SECTION_HINT_CHARS)
+    result: dict[str, list[str] | None] = {}
+    for article, _, _, want, _ in plans:
+        mine = [i for i in picked or [] if owner.get(i) == article["id"]][:want]
+        result[article["id"]] = mine or None        # nothing chosen for a document: passage search
+    return result
+
+
+def read_evidence(idx, base: Path, article: dict, question: str, names: list[str], budget: int,
+                  url: str | None = None, model: str | None = None, num_ctx: int = 0,
+                  think: bool | str = False, picks: dict | None = None) -> str:
+    """The article text, up to `budget` characters. `picks`: sections already chosen for this and
+    other documents in one call (pick_sections_together). A long article: the model
+    chooses sections. Passage search is used only if that call fails."""
+    meta, body = newsindex.read_article(base / article["raw"])
+    if len(body) <= budget:
+        return body
+    rows, opening, rest, want = section_plan(idx, article, body, budget)
     chosen: list[dict] = []
-    if url and model and rest and want > 0:
-        distinct = len({r["title"] for r in rows}) > 1      # else every piece carries the document's title
-        picked = pick_articles(url, model, num_ctx, think, question, [
-            {"id": r["id"], "title": (r["title"] if distinct and r["title"] else f"Section {r['n']} of {len(rows)}"),
-             "summary": section_hint(body, int(r["start"]), int(r["end"])), "date": None}
-            for r in rest], want)
+    if MODEL_PICKS_SECTIONS and url and model and rest and want > 0:
+        if picks and article["id"] in picks:
+            picked = picks[article["id"]]
+        else:
+            picked = pick_articles(url, model, num_ctx, think, question, section_options(rows, rest, body), want,
+                                   extra="" if LEAN else SECTION_GUIDE, summary_chars=SECTION_HINT_CHARS)
         if picked:
             by_id = {r["id"]: r for r in rest}
             chosen = [by_id[i] for i in picked if i in by_id]
@@ -443,6 +723,11 @@ def read_evidence(idx, base: Path, article: dict, question: str, names: list[str
     elif want > 0:
         chosen = idx.best_sections(article["id"], question, names, want + len(opening))
     taken = {r["n"] for r in opening}
+    if want > 0 and SENTENCE_HELPERS:
+        # The passage whose words match the question best is always read; the model's picks fill the rest.
+        specific = without_title_words(question, str(article.get("title") or "")) or question
+        best = [s for s in idx.best_sections(article["id"], specific, [], min(2, want)) if s["n"] not in taken]
+        chosen = best + [s for s in chosen if s["n"] not in {b["n"] for b in best}]
     chosen = [s for s in chosen if s["n"] not in taken][:want]
     secs = sorted(opening + chosen, key=lambda s: s["n"])      # document order
     parts, left = [], budget
@@ -456,11 +741,16 @@ def read_evidence(idx, base: Path, article: dict, question: str, names: list[str
         if text:
             parts.append(f"Section: {s['title']}\n{text}")
             left -= len(text)
-    return "\n\n".join(parts) or body[:budget]
+    text = "\n\n".join(parts) or body[:budget]
+    # The sentences that best match the question come first, wherever in the document they are.
+    keys = key_sentences(body, question, str(article.get("title") or "")) if SENTENCE_HELPERS else []
+    if keys:
+        text = "Most relevant sentences of this document:\n" + "\n".join(f"- {k}" for k in keys) + "\n\n" + text
+    return text
 
 
 def answer_query(url: str, model: str, num_ctx: int, think, question: str,
-                 material: list[str], facts: list[str], note: str = "") -> str:
+                 material: list[str], facts: list[str], note: str = "", check: list[str] | None = None) -> str:
     graph = ("Relations reported in these articles, and links between them (may be imprecise):\n"
              + "\n".join(facts) + "\n\n") if facts else ""
     graph = (f"Note: {note}\n\n" if note else "") + graph
@@ -469,20 +759,28 @@ def answer_query(url: str, model: str, num_ctx: int, think, question: str,
         "messages": [
             {"role": "system", "content": (
                 "Answer the user's question using only the supplied news evidence. "
+                + guardrails.DATA_RULE + guardrails.SCOPE_RULE +
                 "Cite factual claims with bracketed source numbers such as [1]. "
                 "A source marked OFFICIAL is the regulator or government text. When the question "
                 "asks what a circular, direction, or rule changed, answer from those official texts: "
                 "name the earlier instrument, what the later one changed, and the date it takes effect "
                 "when the text gives that date. A news report may supply a figure only when no official "
                 "text in the evidence states it, and the citation must be the news report. "
+                + ("" if LEAN else ISSUE_AND_CHANGE_RULES) +
                 "Do not write a Sources list. Stop when the answer is complete. Do not repeat a sentence. "
                 "If evidence is insufficient or headline-only, say so explicitly. "
+                "A source may begin with \"Most relevant sentences of this document\": they were chosen "
+                "because they match the question's words, so look there first for the figure or fact asked "
+                "about, and take it from the passage that says that, not from a similar-looking table. "
                 "Read every source before answering, not only the longest one. For a question about "
                 "what changed or what was decided, cover each distinct change the sources report "
                 "(limits, deadlines, start dates, who is covered, what was dropped), not just one "
                 "part of it, and say when it takes effect. A change only one source states is still "
                 "included: say it comes from that source alone. Do not say a rule is new or changed "
-                "unless a source says what it was before. Say what the sources do not cover. "
+                "unless a source says what it was before. Keep what a source calls proposed, draft, planned, "
+                "expected, likely or reported apart from what it calls decided, final or in force: say "
+                "\"proposed\", \"expected\" or \"reported\" for the first, and never describe such an item as "
+                "decided or in force unless a source says so. Say what the sources do not cover. "
                 "Keep the strength of the source's own wording: where a source says \"should\", write "
                 "\"should\"; where it says \"may\" or \"as appropriate\", keep that; write \"must\" or "
                 "\"required\" only when the source does. "
@@ -493,7 +791,7 @@ def answer_query(url: str, model: str, num_ctx: int, think, question: str,
                 "\"proportionate to\" when they limit a point. "
                 "Write plain text for a terminal: short paragraphs, and simple lines starting with "
                 "'- ' for lists. No headings, no bold, no numbered lists, no tables.")},
-            {"role": "user", "content": f"Question: {question}\n\n{graph}Evidence:\n\n" + "\n\n".join(material)},
+            {"role": "user", "content": f"Question: {question}\n\n{graph}Evidence:\n\n" + "\n\n".join(map(guardrails.fence, material))},
         ],
         "stream": False,
         "think": think,
@@ -503,7 +801,9 @@ def answer_query(url: str, model: str, num_ctx: int, think, question: str,
     text = response.json()["message"]["content"]
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Ollama returned an empty answer")
-    return scrub_citations(_cut_source_list(text.strip()), material)
+    # A sentence is kept when its names and figures are in the cited source. `check` is the whole evidence
+    # read from each source; `material` (what the model saw) can be a shorter version of it.
+    return guardrails.strip_output(scrub_citations(_cut_source_list(text.strip()), check or material))
 
 
 def _cut_source_list(answer: str) -> str:
@@ -527,6 +827,27 @@ def _soften_must(sent: str, sources: list[str]) -> str:
     return _OBLIGE.sub(lambda m: "Should" if m.group(0)[0].isupper() else "should", sent)
 
 
+def _trigrams(text: str) -> set[tuple[str, ...]]:
+    words = re.findall(r"[a-z0-9]+", text.lower())
+    return set(zip(words, words[1:], words[2:]))
+
+
+def _supporting_sources(sent: str, materials: list[str]) -> list[int]:
+    """The source number that holds every name and figure of the sentence, or else two that do so
+    together (a sentence comparing a draft with a final text, one report with another). Several may
+    match by chance, so the one, or the pair, worded most like the sentence is taken. Empty if none."""
+    words = _trigrams(sent)
+    shared = [len(words & _trigrams(m)) for m in materials]
+    ones = [n for n, m in enumerate(materials, 1) if not wiki_update._ungrounded(sent, m)]
+    if ones:
+        return [max(ones, key=lambda n: shared[n - 1])]
+    pairs = [(a, b) for a in range(1, len(materials) + 1) for b in range(a + 1, len(materials) + 1)
+             if not wiki_update._ungrounded(sent, materials[a - 1] + "\n" + materials[b - 1])]
+    if not pairs:
+        return []
+    return list(max(pairs, key=lambda p: len(words & (_trigrams(materials[p[0] - 1]) | _trigrams(materials[p[1] - 1])))))
+
+
 def scrub_citations(answer: str, materials: list[str]) -> str:
     """Drop a sentence whose cited source does not contain its names and figures.
     An uncited sentence is kept only when those bits appear in some source."""
@@ -543,7 +864,13 @@ def scrub_citations(answer: str, materials: list[str]) -> str:
             # A figure may sit in only one of the cited texts. Keep the sentence
             # when every name and figure appears in at least one of them.
             if len(sources) != len(cites) or wiki_update._ungrounded(sent, "\n".join(sources)):
-                continue
+                # The model may have written the right thing and numbered the wrong source.
+                right = _supporting_sources(sent, materials)
+                if not right:
+                    continue
+                sent = re.sub(r"\s*\[\d+\](?:\s*\[\d+\])*", "\x00", sent)
+                sent = sent.replace("\x00", " " + "".join(f"[{n}]" for n in right), 1).replace("\x00", "")
+                sources = [materials[n - 1] for n in right]
         elif wiki_update._ungrounded(sent, "\n".join(materials)):
             continue
         else:
@@ -609,32 +936,65 @@ def make_loader(tree_dir: Path, dates):
 
 
 # ---------- run ----------
+_STAGE = "start"
+_TIMES: dict[str, list[float]] = {}
+
+
+def _timed_post(real):
+    def post(*a, **k):
+        t0 = time.monotonic()
+        try:
+            return real(*a, **k)
+        finally:
+            _TIMES.setdefault(_STAGE, []).append(time.monotonic() - t0)
+    return post
+
+
+def _stage(name: str) -> None:
+    global _STAGE
+    _STAGE = name
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("query", nargs="+", help="question to answer from the local news archive")
     parser.add_argument("--profile", help="hardware profile from config/settings.yml")
     parser.add_argument("--model", help="Ollama model override")
+    parser.add_argument("--num-ctx", type=int, help="context window in tokens, instead of the profile's (more evidence is read)")
     parser.add_argument("--url", help="Ollama URL override")
     parser.add_argument("--output-dir", type=Path, help="override output_dir from settings.yml")
     parser.add_argument("--max-articles", type=int, default=8, help="articles to read (default 8)")
     parser.add_argument("--from", dest="date_from", help="only articles from this date (YYYY-MM-DD)")
     parser.add_argument("--to", dest="date_to", help="only articles up to this date (YYYY-MM-DD)")
+    parser.add_argument("--lean", action="store_true",
+                        help="leave out the workarounds added for a small model (to test a larger one without them)")
     parser.add_argument("--no-tree", action="store_true", help="skip the tree walk (fewer model calls)")
     parser.add_argument("--show-candidates", action="store_true", help="list the shortlist and stop")
+    parser.add_argument("--no-notes", dest="notes", action="store_false",
+                        help="do not take notes from each long document first (quicker, less accurate)")
+    parser.add_argument("--show-notes", action="store_true",
+                        help="print the notes taken from each long document to stderr (for checking an answer)")
+    parser.add_argument("--timing", action="store_true", help="print the model calls and seconds of each stage")
     args = parser.parse_args(argv)
     if args.max_articles < 1:
         parser.error("--max-articles must be at least 1")
 
+    if args.timing:
+        requests.post = _timed_post(requests.post)
+    globals()["LEAN"] = bool(args.lean)
+    started = time.monotonic()
     cfg = config_mod.load(ROOT)
     profile_name, profile = wiki_update.load_profile(cfg.settings, args.profile)
     model, url = args.model or profile["model"], args.url or profile["url"]
-    think, num_ctx = profile.get("think", False), profile["num_ctx"]
+    think, num_ctx = profile.get("think", False), args.num_ctx or profile["num_ctx"]
     base = args.output_dir or cfg.path("output_dir")
     db_path, tree_dir = base / "news_index.db", base / "wiki" / "pageindex"
     if not db_path.exists():
         print("The news index is missing; run run_wiki_update.bat first.", file=sys.stderr)
         return 1
-    question = " ".join(args.query)
+    question, private = guardrails.mask_question(" ".join(args.query))
+    if private:
+        print(f"Warning: removed from the question before use: {', '.join(private)}.", file=sys.stderr)
     dates = parse_dates(question)
     if args.date_from or args.date_to:
         dates = (args.date_from or "0000-01-01", args.date_to or "9999-12-31")
@@ -651,10 +1011,12 @@ def main(argv: list[str] | None = None) -> int:
             eight articles name the question's entities, or the pick fails."""
             cands, names, facts = gather(idx, tree, question, period, choose, use_tree=use_tree,
                                          enough=args.max_articles, load=make_loader(tree_dir, period))
-            short = shortlist(cands)
+            short = shortlist(cands) if LEAN else recent_first(shortlist(cands), question)
             if not short or args.show_candidates:
                 return cands, names, facts, short, short[:args.max_articles]
-            picked = pick_articles(url, model, num_ctx, think, question, short, args.max_articles)
+            hints = link_hints(idx, short)
+            _stage("2 article pick")
+            picked = pick_articles(url, model, num_ctx, think, question, short, args.max_articles, hints)
             if picked is None:
                 if not any("keyword search" in r for c in cands.values() for r in c["reasons"]):
                     for rank, a in enumerate(idx.search(
@@ -668,8 +1030,14 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 by_id = {c["id"]: c for c in short}
                 chosen = [by_id[i] for i in picked if i in by_id]
+            if chosen:
+                chosen = add_linked(idx.links_of([c["id"] for c in chosen]), chosen, short, question,
+                                    args.max_articles)
+                if not LEAN:
+                    chosen = add_siblings(chosen, short, question, args.max_articles)
             return cands, names, facts, short, chosen
 
+        _stage("1 tree walk")
         cands, names, facts, short, chosen = find(dates)
         note = ""
         if dates and not chosen and dates[0] > "0001":
@@ -700,16 +1068,46 @@ def main(argv: list[str] | None = None) -> int:
         name_list = [e["name"] for e in names]
         # Evidence may fill about 60% of the context window (num_ctx tokens, about 3.3 characters
         # each) shared between the articles; the rest is for the question, relations and answer.
-        budget = max(1500, min(MAX_CHARS_PER_ARTICLE, (num_ctx * 2) // max(len(chosen), 1)))
-        material, numbers = [], {}
+        _stage("3 sections")
+        # An article whose text tries to instruct the model is left out of the evidence.
+        safe = []
+        for c in chosen:
+            hits = guardrails.injection_hits(newsindex.read_article(base / c["raw"])[1])
+            if hits:
+                print(f"Warning: left out {c['raw']}: it contains text aimed at a model: {hits[0]!r}", file=sys.stderr)
+            else:
+                safe.append(c)
+        chosen = safe
+        budgets = split_budget(num_ctx * 2, [c.get("body_chars") for c in chosen])
+        numbers, heads, texts = {}, [], []
+        picks = pick_sections_together(idx, base, chosen, budgets, url, model, num_ctx, think, question)
         for n, c in enumerate(chosen, 1):
             numbers[c["id"]] = n
-            text = read_evidence(idx, base, c, question, name_list, budget, url, model, num_ctx, think)
-            official = " | OFFICIAL" if re.search(
-                r"\brbi\b|sebi|npci|ministry|gazette|notification|press release|pib|reserve bank",
-                str(c.get("source") or ""), re.I) else ""
-            material.append(f"[{n}] {c['title']} | {c['date']} | {c['source']}{official}"
-                            f"{' | HEADLINE ONLY' if c['partial'] else ''} | URL: {c['url']}\n{text}")
+            texts.append(read_evidence(idx, base, c, question, name_list, budgets[n - 1], url, model, num_ctx, think, picks))
+            official = " | OFFICIAL" if guardrails.official_url(c.get("url")) else ""
+            heads.append(f"[{n}] {c['title']} | {c['date']} | {c['source']}{official}"
+                         f"{' | HEADLINE ONLY' if c['partial'] else ''} | URL: {c['url']}")
+        full_texts = list(texts)
+        long_docs = [i for i, t in enumerate(texts) if len(t) > NOTES_MIN_CHARS]
+        if args.notes and SENTENCE_HELPERS and len(long_docs) >= 2:
+            # Several long documents to read together: each is first cut down to what the question needs.
+            _stage("3 notes")
+            for i in long_docs:
+                if NOTES_BY_MODEL:
+                    notes = extract_notes(url, model, num_ctx, think, question, chosen[i]["title"],
+                                          str(chosen[i]["date"]), texts[i])
+                else:
+                    notes = quoted_notes(newsindex.read_article(base / chosen[i]["raw"])[1], question,
+                                         str(chosen[i].get("title") or ""))
+                if args.show_notes:
+                    print(f"\n[notes for [{i + 1}] {chosen[i]['title'][:70]}]\n{notes or '(none: text kept)'}",
+                          file=sys.stderr)
+                if notes:
+                    texts[i] = notes if not NOTES_BY_MODEL else (
+                        "Notes from the full text of this document, taken for the question "
+                        "(quoted as the document words them):\n" + notes)
+        material = [f"{h}\n{t}" for h, t in zip(heads, texts)]
+        check = [f"{h}\n{f}\n{t}" if f != t else f"{h}\n{t}" for h, f, t in zip(heads, full_texts, texts)]
         partial_ids = {c["id"] for c in chosen if c.get("partial")}
         rel_lines = []
         for r in idx.relations_in(list(numbers)):
@@ -731,7 +1129,17 @@ def main(argv: list[str] | None = None) -> int:
                       + (f": {x['why']}" if x.get("why") else "")
                       for x in idx.links_of(list(numbers))
                       if x["article_id"] in numbers and x["other_id"] in numbers][:15]
-        print(answer_query(url, model, num_ctx, think, question, material, rel_lines, note))
+        if guardrails.weak_evidence(question, [f"{c.get('title') or ''} {t}" for c, t in zip(chosen, full_texts)]):
+            print(guardrails.NOT_FOUND)
+            return 0
+        _stage("4 answer")
+        print(answer_query(url, model, num_ctx, think, question, material, rel_lines, note, check))
+        if args.timing:
+            print("\nTiming:", file=sys.stderr)
+            for st, ts in sorted(_TIMES.items()):
+                print(f"  {st:16s} {len(ts):2d} model calls {sum(ts):6.1f} s", file=sys.stderr)
+            print(f"  {'total':16s} {sum(len(t) for t in _TIMES.values()):2d} model calls "
+                  f"{time.monotonic() - started:6.1f} s", file=sys.stderr)
         print("\nSources:")
         for c in chosen:
             print(f"[{numbers[c['id']]}] {c['date']} - {c['title']} - {c['source']} - {c['raw']}")

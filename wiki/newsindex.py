@@ -41,7 +41,6 @@ from crawler.taxonomy import FALLBACK_TOPIC, classify_domains
 
 INDEX_VERSION = 4          # 2: relation types, name keys, aliases; 3: article links;
                            # 4: word stems in headline matching, stories joined when an article bridges them
-LINK_WINDOW_DAYS = 30      # earlier articles a new one is compared with
 LINK_TYPES = ("follows up", "reaction to", "contradicts")          # judged by the model
 RULE_LINK_TYPES = ("same circular", "same scam identifier", "rule moved on")
 # Circular / order numbers: "RBI/2025-26/123", "NPCI/2025-26/UPI/012",
@@ -113,10 +112,101 @@ def clean(text) -> str:
     return " ".join(str(text or "").split())
 
 
+# Headings of a legal text saved as one run of text (no line breaks): "2. Applicability These ...",
+# "Inter - bank deposit (1) The deposits ...". Only common shapes; no document's wording is assumed.
+_NUMBERED = re.compile(r"(?:^|(?<=[.:;)]) )(\d{1,2})\. (?=[A-Z])")
+_CONNECTORS = {"of", "and", "for", "to", "the", "in", "on", "by", "with", "or", "a", "an", "under", "from"}
+_STARTERS = {"These", "The", "This", "That", "Those", "In", "A", "An", "All", "Every", "Each", "For", "With",
+             "Where", "Such", "Any", "No", "If", "Unless", "Provided", "It", "As", "At", "On", "Notwithstanding",
+             "Subject", "Banks", "Rural", "RCBs", "An", "Reserve", "Words", "Nothing", "Following"}
+_SUBHEAD = re.compile(r"(?<=[.:;] )([A-Z][A-Za-z\-/&,' ]{3,70}?) (?=\(1\) |The )")
+
+
+def _numbered_title(text: str, pos: int) -> str:
+    """The heading after "N. " at `pos`: everything up to the paragraph's first bracket, or up to a word
+    that opens a sentence ("These", "The" ...). Empty if no end is found within a short heading's length."""
+    upto = re.match(r"([A-Za-z0-9,/&'\- ]{3,90}?) \((?:\d+|[ivx]+|[a-z])\) ", text[pos:pos + 120])
+    if upto:        # "6. Prudential exposure limits under Core Segment (1) ..."
+        return upto.group(1).strip()
+    words = []
+    for w in text[pos:pos + 140].split(" ")[:10]:
+        bare = w.strip(".,;:")
+        if bare in ("-", "\u2013", "\u2014"):
+            words.append(bare)
+            continue
+        if not bare or "(" in bare or any(ch.isdigit() for ch in bare):
+            break
+        if bare in _STARTERS:      # the sentence starts here: a paragraph with no heading at all if nothing came before
+            return " ".join(words).rstrip(" -\u2013\u2014")
+        words.append(bare)
+    return ""
+
+
+def heading_sections(body: str, raw: str, max_chars: int = 2400) -> list[dict]:
+    """Sections of a long text that has no line breaks, cut at its own headings: numbered paragraphs
+    ("3. Definitions") in sequence, and unnumbered sub-headings that open a paragraph "(1)". Each section
+    is titled with its heading. A section longer than `max_chars` is cut into parts. Returns [] when the
+    text has fewer than three such headings (the caller then cuts equal pieces)."""
+    marks: list[tuple[int, str]] = []
+    prev, last = 0, 0
+    for m in _NUMBERED.finditer(body):
+        n = int(m.group(1))
+        # in sequence: the first number is 1 to 3, then the next one (or one skipped by an odd layout)
+        if not (prev + 1 <= n <= prev + 2 if prev else n <= 3) or m.start(1) < last:
+            continue
+        title = _numbered_title(body, m.end())
+        if not title:
+            continue
+        marks.append((m.start(1), f"{n}. {title}"))
+        prev, last = n, m.start(1)
+    numbered = list(marks)
+    for m in _SUBHEAD.finditer(body):
+        title = m.group(1).strip()
+        if any(0 <= m.start(1) - pos <= 6 for pos, _ in numbered):      # the same heading, already found by number
+            continue
+        if "." in title or not 2 <= len(title.split()) <= 9 or title.split()[0] in _STARTERS:
+            continue
+        parent = ""
+        for pos, t in numbered:
+            if pos < m.start(1):
+                parent = t
+        marks.append((m.start(1), f"{parent}: {title}" if parent else title))
+    if len(marks) < 3:
+        return []
+    marks.sort()
+    bounds = [(0, "Introduction")] + marks if marks[0][0] > 200 else marks
+    cuts = [(a, b) for (a, _), (b, _) in zip(bounds, bounds[1:])] + [(bounds[-1][0], len(body))]
+    pieces: list[list] = []
+    for (start, end), (_, title) in zip(cuts, bounds):
+        if pieces and end - start < 150:            # a stub (a bare heading): joins the section before it
+            pieces[-1][1] = end
+        else:
+            pieces.append([start, end, title])
+    out = []
+    for start, end, title in pieces:
+        offset, part = start, 1
+        while offset < end:
+            limit = min(offset + max_chars, end)
+            if limit < end:
+                boundary = body.rfind(" ", offset + max_chars // 2, limit)
+                limit = boundary if boundary > offset else limit
+            text = re.sub(r"\s+", " ", body[offset:limit].strip())
+            out.append({"id": f"section-{article_node_id(raw)}-{len(out) + 1}", "kind": "content_section",
+                        "title": title if part == 1 else f"{title} (part {part})",
+                        "summary": " ".join(re.split(r"(?<=[.!?])\s+", text)[:2])[:400],
+                        "start": offset, "end": limit, "text_chars": limit - offset})
+            offset, part = limit, part + 1
+    return out
+
+
 def article_content_sections(body: str, raw: str, max_chars: int = 2400) -> list[dict]:
     """Split an article into passages of at most `max_chars`, following its
     headings and paragraphs, with character offsets into the body."""
     max_chars = max(200, max_chars)
+    if max((len(x) for x in re.split(r"\n[ \t]*\n", body)), default=0) > 2 * max_chars:   # mostly one run of text
+        found = heading_sections(body, raw, max_chars)
+        if found:
+            return found
     blocks = []
     heading = "Article body"
     for match in re.finditer(r"\S.*?(?=\n[ \t]*\n|\Z)", body, re.S):
@@ -479,12 +569,31 @@ class NewsIndex:
         self.db.execute("INSERT INTO articles_fts VALUES (?,?,?,?,?,?)",
                         (title, clean(e.get("summary")), clean(e.get("topic")), clean(e.get("why")),
                          " ; ".join(names), aid))
+        self._add_sections(aid, rel, body)
+
+    def _add_sections(self, aid: str, rel: str, body: str) -> None:
         for i, sec in enumerate(article_content_sections(body, rel), 1):
             sid = f"{aid}-{i}"
             self.db.execute("INSERT INTO sections VALUES (?,?,?,?,?,?)",
                             (sid, aid, i, sec["title"], sec["start"], sec["end"]))
             self.db.execute("INSERT INTO sections_fts VALUES (?,?,?,?)",
                             (sec["title"], body[sec["start"]:sec["end"]], aid, sid))
+
+    def rebuild_sections(self, base: Path) -> int:
+        """Cut every indexed article into sections again with the current splitter. Nothing else in the
+        index (entities, relations, links, tree) is touched. Returns how many articles were done."""
+        done = 0
+        for r in self.db.execute("SELECT id, raw FROM articles").fetchall():
+            try:
+                _meta, body = read_article(base / r["raw"])
+            except (ValueError, OSError, yaml.YAMLError):
+                continue
+            self.db.execute("DELETE FROM sections WHERE article_id = ?", (r["id"],))
+            self.db.execute("DELETE FROM sections_fts WHERE article_id = ?", (r["id"],))
+            self._add_sections(r["id"], r["raw"], body)
+            done += 1
+        self.db.commit()
+        return done
 
     # ----- links between articles -----
     def _rule_links(self) -> None:
@@ -526,8 +635,8 @@ class NewsIndex:
                                       f"{earlier['law_status']} -> {later['law_status']}", "rule"))
         self.db.executemany("INSERT OR IGNORE INTO links VALUES (?,?,?,?,?)", pairs)
 
-    def link_candidates(self, aid: str, limit: int = 8) -> list[dict]:
-        """Earlier articles (last 30 days) that might be linked to this one,
+    def link_candidates(self, aid: str, limit: int = 15) -> list[dict]:
+        """Earlier articles (any age) that might be linked to this one,
         found through the tree and the graph only: the same topic, the same
         uncommon names (rarer names count more), or names the graph already
         connects. Articles of the same story are left out: they already are
@@ -536,10 +645,9 @@ class NewsIndex:
         if not a or not a.get("date"):
             return []
         try:
-            day = dt.date.fromisoformat(a["date"][:10])
+            dt.date.fromisoformat(a["date"][:10])      # an article without a usable date is not linked
         except ValueError:
             return []
-        lo = str(day - dt.timedelta(days=LINK_WINDOW_DAYS))
         hubs = self._hubs()
         mine = {r[0] for r in self.db.execute("SELECT entity_id FROM mentions WHERE article_id = ?", (aid,))}
         specific = mine - hubs
@@ -549,8 +657,8 @@ class NewsIndex:
             if other != aid:
                 scores[other] = scores.get(other, 0.0) + by
 
-        window = "a.date >= ? AND (a.date < ? OR (a.date = ? AND a.id < ?))"
-        args = [lo, a["date"], a["date"], aid]
+        window = "(a.date < ? OR (a.date = ? AND a.id < ?))"
+        args = [a["date"], a["date"], aid]
         window += " AND a.story_id != ?"
         args.append(a["story_id"])
         for r in self.db.execute(f"SELECT a.id FROM articles a WHERE {window} AND a.topic = ?", [*args, a["topic"]]):

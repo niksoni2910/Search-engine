@@ -29,7 +29,7 @@ from pathlib import Path
 import requests
 import yaml
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from crawler import config as config_mod  # noqa: E402
 from crawler import contacts as contacts_mod  # noqa: E402
@@ -37,9 +37,9 @@ from crawler import taxonomy  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
 from crawler.graph import RELATION_TYPES, acronym_of, normalise_relation  # noqa: E402
 from crawler.runlock import AlreadyRunning, run_lock  # noqa: E402
-import newsindex  # noqa: E402
-from entrystore import EntryStore  # noqa: E402
-from newsindex import article_content_sections, article_node_id, read_article  # noqa: E402,F401
+from wiki import guardrails, newsindex  # noqa: E402
+from wiki.entrystore import EntryStore  # noqa: E402
+from wiki.newsindex import article_content_sections, article_node_id, read_article  # noqa: E402,F401
 
 PROMPT_FILE = ROOT / "prompts" / "local_article.md"
 LINK_PROMPT_FILE = ROOT / "prompts" / "article_links.md"
@@ -406,15 +406,33 @@ def _claim_bits(text: str) -> list[tuple[str, str]]:
     bits = [("num", re.sub(r"\D", "", m)) for m in _NUMBER.findall(bare)]
     bits += [("word", m) for m in _ACRONYM.findall(bare)]
     for sent in re.split(r"(?<=[.!?])\s+|\n+", bare):
-        words = re.findall(r"[A-Za-z][A-Za-z0-9&'-]*", sent)
+        words = [re.sub(r"['’]s$", "", w) for w in re.findall(r"[A-Za-z][A-Za-z0-9&'’-]*", sent)]
         for word in words[1:]:
             if word[0].isupper() and len(word) > 2 and word.lower() not in newsindex.STOP_WORDS:
                 bits.append(("word", word))
     return [(k, v) for k, v in bits if v]
 
 
+_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+           "October", "November", "December"]
+
+
+def _with_long_dates(source: str) -> str:
+    """The source plus each 2026-08-06 style date written out ("August 6 2026"), so a claim that words
+    a date with its month name is still found in a source that only carries the numeric form."""
+    extra = []
+    for y, m, d in re.findall(r"\b(\d{4})-(\d{2})-(\d{2})\b", source):
+        if 1 <= int(m) <= 12:
+            extra.append(f"{_MONTHS[int(m) - 1]} {int(d)} {y} {int(d)} {_MONTHS[int(m) - 1]} {y}")
+    for n, roman in (("1", "I"), ("2", "II")):          # "Tier 1" and "Tier-I" are the same thing
+        if re.search(rf"\bTier[ -](?:{n}|{roman})\b", source):
+            extra.append(f"Tier-{roman} Tier {n}")
+    return source + "\n" + "\n".join(extra) if extra else source
+
+
 def _ungrounded(claim: str, source: str) -> bool:
     """True when the claim states a figure or name the source does not."""
+    source = _with_long_dates(source)
     numbers = {re.sub(r"\D", "", m) for m in _NUMBER.findall(source)}
     for kind, bit in _claim_bits(claim):
         if kind == "num":
@@ -1145,6 +1163,21 @@ def write_wiki(wiki: Path, entries: list[dict], contacts: tuple[list[dict], int]
     return len(pages)
 
 
+def _headline_only(path: Path) -> bool:
+    """True if the article's front matter says status: partial (headline and summary only)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            for _ in range(60):
+                line = f.readline()
+                if line.startswith("status:"):
+                    return line.split(":", 1)[1].strip() == "partial"
+                if not line or (_ and line.strip() == "---"):
+                    break
+    except OSError:
+        pass
+    return False
+
+
 # ---------- run ----------
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -1162,6 +1195,12 @@ def main(argv: list[str] | None = None) -> int:
                          "the topic is then not merged again")
     ap.add_argument("--url", help="Ollama address (overrides the profile)")
     ap.add_argument("--output-dir", type=Path, help="override output_dir from settings.yml")
+    ap.add_argument("--resection", action="store_true",
+                    help="cut every indexed article into sections again (after a change to how sections are made); "
+                         "touches nothing else, no model needed")
+    ap.add_argument("--first", type=Path, metavar="FILE",
+                    help="file of raw article paths (one per line, # for comments) to read before "
+                         "the rest; they count toward --max-files")
     args = ap.parse_args(argv)
 
     cfg = config_mod.load(ROOT)
@@ -1188,6 +1227,13 @@ def _update(args, cfg, profile: dict, model: str, url: str, max_files: int, base
 
 
 def _run(args, cfg, profile: dict, model: str, url: str, max_files: int, base: Path, store: EntryStore) -> int:
+    if args.resection:
+        idx = newsindex.NewsIndex(base / "news_index.db", EntityFinder(cfg))
+        try:
+            print(f"{idx.rebuild_sections(base)} articles cut into sections again")
+        finally:
+            idx.close()
+        return 0
     old_json = base / ".wiki_entries.json"
     if args.dry_run and not store.count() and old_json.exists():
         entries = json.loads(old_json.read_text(encoding="utf-8"))
@@ -1204,6 +1250,14 @@ def _run(args, cfg, profile: dict, model: str, url: str, max_files: int, base: P
     if gone and not args.dry_run:
         print(f"{len(gone)} wiki entries dropped (their article file was replaced or removed)")
         store.delete(gone)
+    if cfg.settings.get("wiki", {}).get("full_text_only", False):
+        # Headline-only articles stay on disk but are not part of the wiki or the index.
+        heads = [rel for rel, e in entries.items() if e.get("partial")]
+        for rel in heads:
+            del entries[rel]
+        if heads and not args.dry_run:
+            print(f"{len(heads)} headline-only articles removed from the wiki (wiki.full_text_only is on)")
+            store.delete(heads)
     if args.list_merges:
         for m in store.merges():
             print(f'{m["at"]}  "{m["topic"]}" -> "{m["into"]}"  ({len(m["raws"])} articles; {m["subject"]})')
@@ -1215,12 +1269,27 @@ def _run(args, cfg, profile: dict, model: str, url: str, max_files: int, base: P
     done = set(json.loads(old_state.read_text())) if old_state.exists() else set()
     done = {d.replace("\\", "/") for d in done}
 
+    full_only = bool(cfg.settings.get("wiki", {}).get("full_text_only", False))
+
     def pending() -> tuple[list[str], list[str]]:
         found = sorted(p.relative_to(base).as_posix() for p in (base / "raw").rglob("*.md"))
-        return found, [r for r in found if r not in entries and r not in done]
+        return found, [r for r in found if r not in entries and r not in done
+                       and not (full_only and _headline_only(base / r))]
 
     found, new = pending()
     print(f"{len(new)} new articles")
+    if args.first:
+        wanted = [ln.strip() for ln in args.first.read_text(encoding="utf-8").splitlines()
+                  if ln.strip() and not ln.lstrip().startswith("#")]
+        wanted = list(dict.fromkeys(w.replace("\\", "/") for w in wanted))
+        missing = [w for w in wanted if not (base / w).exists()]
+        if missing:
+            print(f"--first: {len(missing)} paths not found, ignored: {missing[:3]}")
+        in_new = set(new)
+        front = [w for w in wanted if w in in_new]
+        print(f"--first: {len(front)} of {len(wanted)} listed articles will be read first "
+              f"({len(wanted) - len(front) - len(missing)} already done)")
+        new = front + [r for r in new if r not in set(front)]
     # max_files 0 = no limit: every new article is summarised in this run.
     batch = new[:max_files] if max_files > 0 else list(new)
     # Articles read before the topic check whose topic is a headline: read again once.
@@ -1275,7 +1344,7 @@ def _run(args, cfg, profile: dict, model: str, url: str, max_files: int, base: P
 def _summarise(args, profile, model, url, max_files, base, store, entries, batch, pending, idx, finder):
     """The model reads each new article and returns its record."""
     # The schema is also spelled out, for models that don't enforce `format`.
-    system = f"{PROMPT_FILE.read_text(encoding='utf-8')}\nSchema:\n{json.dumps(SCHEMA)}"
+    system = f"{PROMPT_FILE.read_text(encoding='utf-8')}\n{guardrails.DATA_RULE}\nSchema:\n{json.dumps(SCHEMA)}"
     saved = failed = 0
     started = time.monotonic()
     counts = Counter(e["topic"] for e in entries.values())
@@ -1296,11 +1365,17 @@ def _summarise(args, profile, model, url, max_files, base, store, entries, batch
         i += 1
         try:
             meta, body = read_article(base / rel)
+            hits = guardrails.injection_hits(f"{meta.get('title') or ''}\n{body}")
+            if hits:
+                print(f"Quarantined {rel}: it contains text aimed at a model: {hits[0]!r}", file=sys.stderr)
+                with open(base / "quarantine.txt", "a", encoding="utf-8") as q:
+                    q.write(f"{rel}\t{hits[0]}\n")
+                continue
             topics = relevant_topics(idx, finder, counts, newest, str(meta.get("title") or ""), body)
             hints = {k: meta.get(k) for k in ("title", "source", "status", "npci_business_lines", "impact_areas")}
             user = (f"Existing topics: {json.dumps(topics)}\n\n"
                     f"Article details (keyword hints, may be wrong): {json.dumps(hints, default=str)}\n\n"
-                    f"<article>\n{body[:profile['max_chars']]}\n</article>")
+                    f"<article>\n{guardrails.defuse_article(body[:profile['max_chars']])}\n</article>")
             try:
                 reply = ask_model(url, model, profile['num_ctx'], system, user, profile.get('think', False))
             except requests.HTTPError as ex:

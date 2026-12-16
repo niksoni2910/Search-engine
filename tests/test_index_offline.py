@@ -16,10 +16,10 @@ sys.path.insert(0, str(ROOT))
 
 import yaml  # noqa: E402
 
-import newsindex  # noqa: E402
-import wiki_query  # noqa: E402
-import wiki_update  # noqa: E402
-from entrystore import EntryStore  # noqa: E402
+from wiki import newsindex  # noqa: E402
+from wiki import query as wiki_query  # noqa: E402
+from wiki import update as wiki_update  # noqa: E402
+from wiki.entrystore import EntryStore  # noqa: E402
 from crawler import config  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
 from crawler.runlock import AlreadyRunning, run_lock  # noqa: E402
@@ -359,9 +359,9 @@ def main() -> int:
         entries.update(before)
         store.close()
         cands, _, _ = wiki_query.gather(idx, None, "HDFC Bank SMS alerts", None, None, use_tree=False, enough=1)
-        check("query: names first, no keyword search when they find enough",
+        check("query: names first; keyword search also runs when fewer than two titles match the question",
               (any("keyword search" in r for c in cands.values() for r in c["reasons"]),
-               any(r.startswith("names:") for c in cands.values() for r in c["reasons"])), (False, True))
+               any(r.startswith("names:") for c in cands.values() for r in c["reasons"])), (True, True))
         cands, _, _ = wiki_query.gather(idx, None, "small payments alerts", None, None, use_tree=False, enough=8)
         check("query: keyword search only as a fallback",
               all(r == "keyword search (fallback)" for c in cands.values() for r in c["reasons"]) and bool(cands), True)
@@ -398,7 +398,7 @@ def main() -> int:
                 calls.append("choose")
                 if len(calls) == 1:
                     return Resp("not json")              # a bad reply is retried
-                ids = [o["id"] for o in __import__("json").loads(user[user.index("["):])]
+                ids = [line.split(" | ", 1)[0] for line in user.split("Use only these ids:\n", 1)[1].splitlines()]
                 return Resp(__import__("json").dumps({"selected_ids": ["made-up", *ids[:2]]}))
             calls.append("answer")
             fake_post.prompt = user
@@ -464,13 +464,23 @@ def main() -> int:
                 for i in range(1, 9)]
         offered = {}
         real_pick = wiki_query.pick_articles
-        wiki_query.pick_articles = lambda url, model, ctx, think, q, options, limit: (
+        wiki_query.pick_articles = lambda url, model, ctx, think, q, options, limit, links=None, extra="", summary_chars=0: (
             offered.update(ids=[o["id"] for o in options], limit=limit) or ["s7", "s5"])
         try:
+            wiki_query.MODEL_PICKS_SECTIONS = True       # the default: the model chooses the sections
             text = wiki_query.read_evidence(_Idx(rows), doc.parent, {"id": "a", "raw": doc.name}, "q", [],
                                             budget=6 * 290, url="u", model="m", num_ctx=1000)
+            asked_model = bool(offered)
+            offered_by_default = dict(offered)
+            offered.clear()
+            wiki_query.MODEL_PICKS_SECTIONS = False      # switched off: no model call to choose sections
+            wiki_query.read_evidence(_Idx(rows), doc.parent, {"id": "a", "raw": doc.name}, "q", [],
+                                     budget=6 * 290, url="u", model="m", num_ctx=1000)
+            check("query: the model chooses sections unless that is switched off", (asked_model, offered), (True, {}))
+            offered.update(offered_by_default)
         finally:
             wiki_query.pick_articles = real_pick
+            wiki_query.MODEL_PICKS_SECTIONS = True
         got = [int(x) for x in re.findall(r"Piece (\d) ", text)]
         check("query: opening pieces always read, the rest chosen, in document order",
               (got, offered["ids"], offered["limit"]), ([1, 2, 5, 7], [f"s{i}" for i in range(3, 9)], 4))
@@ -507,6 +517,23 @@ def main() -> int:
                 second = "raised"
         check("wiki update refused while another runs", second, 3)
 
+    # ---- a long text saved as one run of text is cut at its own headings ----
+    filler = lambda w: (" " + w) * 200 + ". "           # about 1,200 characters of text without headings
+    run_on = ("Introduction text. " + filler("alpha") + "1. Short Title and Commencement (1) These Directions shall be called X. "
+              "2. Applicability These Directions apply to banks. " + filler("beta") +
+              "3. Definitions (1) In these Directions the terms mean the following. " + filler("gamma") +
+              "Inter - bank deposit (1) The deposits kept with any single bank shall not exceed 5 per cent of deposits. "
+              "(2) The bank shall report the limit to the regulator every quarter in the prescribed format. "
+              "Aggregate limit on unsecured advances The aggregate shall not exceed 15 per cent. " + filler("delta"))
+    secs = newsindex.article_content_sections(run_on, "raw/x.md")
+    titles = [s["title"] for s in secs]
+    holder = [s["title"] for s in secs if "single bank shall not exceed" in run_on[s["start"]:s["end"]]]
+    check("run-on text: sections carry their own headings",
+          (any(x.startswith("3. Definitions") for x in titles), holder), (True, ["3. Definitions: Inter - bank deposit"]))
+    check("run-on text: no section is longer than the limit", max(s["end"] - s["start"] for s in secs) <= 2400, True)
+    plain = "word " * 1500                                 # no headings at all: equal pieces as before
+    check("no headings: equal pieces", all(s["title"].startswith("Article body")
+                                           for s in newsindex.article_content_sections(plain, "raw/y.md")), True)
     print("ALL TESTS PASSED" if OK else "SOME TESTS FAILED")
     return 0 if OK else 1
 

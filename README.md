@@ -313,7 +313,7 @@ business lines.
 article in the `pageindex` day files):
 
 - *Judged by the model:* after the summaries, each new article is shown up to
-  8 earlier articles from the last 30 days that share its topic or story,
+  15 earlier articles, of any age, that share its topic or story,
   the same uncommon names, or names the graph already connects to its own
   (no search involved). One short model call says which of them it
   **follows up**, is a **reaction to**, or **contradicts**. Done once per
@@ -332,6 +332,18 @@ run_wiki_query.bat "UPI fraud cases this week"
 run_wiki_query.bat --show-candidates "PhonePe IPO"     shortlist only, no model
 run_wiki_query.bat --from 2026-12-01 --to 2026-12-07 "FASTag"
 ```
+
+For many questions in a row use the interactive command-line tool (`ask.bat`, or `python ask.py`):
+
+```
+ask.bat "What did the RBI change in its final directions?"    one answer, then exit
+ask.bat                                                      interactive: type questions, /help for commands
+ask.bat --no-sources "FASTag annual pass"                     answer without the source list
+```
+
+In the interactive session `/sources on|off`, `/from DATE`, `/to DATE`, `/articles N`, `/fast on|off`,
+`/show` and `/quit` change the settings for the following questions. It uses the same engine as
+`wiki_query.py`, so the answers are the same.
 
 1. Dates ("today", "this week", "last 10 days", "since 1 December", "in
    November") and names in the question are read without the model.
@@ -486,3 +498,18 @@ Not uploaded (see `.gitignore`): `.venv`, `data` (link database), `logs`,
 (it holds SearXNG's secret key). On a new machine, `start_searxng.bat`
 creates that file from `settings.example.yml` with a fresh key. The push
 script refuses to run if the secret file is ever about to be uploaded.
+
+## Guardrails
+
+`guardrails.py` applies these. They are pattern-based: they lower risk and do not remove it.
+
+- Article text is fenced as data in the model's prompt, and the model is told not to follow instructions in it.
+- An article that contains text aimed at a model is not indexed (listed in `wiki_inbox/quarantine.txt`) and is left out of answers.
+- Links and HTML are removed from answers.
+- Email addresses, phone, card, Aadhaar, PAN numbers and UPI IDs typed into a question are masked before use.
+- Only regulator and government web addresses are marked OFFICIAL.
+- The model is told not to give investment, tax or legal advice.
+- If the articles found share almost none of the question's words, the answer is "Not found".
+
+Personal data inside stored articles is not masked.
+

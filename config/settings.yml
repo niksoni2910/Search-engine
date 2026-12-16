@@ -239,7 +239,9 @@ filter:
   max_age_days: 3           # used only when max_age_hours is not set
   weak_terms_needed: 2      # no keyword? keep if words from this many
                             # different weak_terms lines appear
-  min_words: 150            # fewer words -> saved as status "partial"
+  min_words: 150            # fewer words -> headline-only ("partial")
+  save_partial: false       # false = save full-text articles only; headline-only ones are
+                            # not saved (the link is retried on a later run, see fetch.max_attempts)
   title_similarity: 0.85    # titles this similar count as the same story
   similarity_window_days: 3
 
@@ -268,13 +270,14 @@ contacts:
 # ---------------------------------------------------------------------
 wiki:
   profile: auto
+  full_text_only: true    # skip headline-only articles; drop any already in the wiki
   profiles:
     mac_16gb:   # MacBook Air M4, 16 GB unified memory
       model: "qwen3.5:9b"
       url: "http://localhost:11434"
       num_ctx: 8192
       max_chars: 12000
-      max_files: 40
+      max_files: 50
     rtx_5080:   # Windows PC, 32 GB GPU
       model: "qwen3.6:35b"      # Qwen3.6-35B-A3B, 23 GB; earlier: "gpt-oss:20b" (think: "low")
       think: false              # true = reasons before answering: better judgement, slower

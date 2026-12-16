@@ -1,6 +1,6 @@
 @echo off
 REM One-time setup: creates a Python virtual environment and installs packages.
-cd /d "%~dp0"
+cd /d "%~dp0.."
 
 where py >nul 2>nul
 if %errorlevel%==0 (set "PY=py -3") else (set "PY=python")

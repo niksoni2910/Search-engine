@@ -29,9 +29,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 
-import newsindex  # noqa: E402
+from wiki import newsindex  # noqa: E402
 from crawler import config as config_mod  # noqa: E402
-from entrystore import EntryStore  # noqa: E402
+from wiki.entrystore import EntryStore  # noqa: E402
 
 ARTICLES_FILE = HERE / "articles.yml"
 ARTICLE_DIR = HERE / "articles"

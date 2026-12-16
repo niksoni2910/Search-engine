@@ -1,0 +1,163 @@
+"""Ask questions about the saved news articles from the command line.
+
+  python ask.py "What did the RBI change in its final directions?"   one question, then exit
+  python ask.py                                                      interactive: ask many questions
+  python ask.py --no-sources "..."                                   answer only, without the source list
+
+Answers come from the local wiki index (run run_wiki_update.bat first); nothing is sent to
+the internet. Inside the interactive session, type /help for the commands.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from wiki import query as wiki_query  # noqa: E402
+
+HELP = """Type a question and press Enter. Commands:
+  /sources on|off     show or hide the source list under each answer
+  /from YYYY-MM-DD    only articles from this date (/from alone clears it)
+  /to YYYY-MM-DD      only articles up to this date (/to alone clears it)
+  /articles N         how many articles to read per question
+  /fast on|off        skip the tree walk: fewer model calls, quicker, less thorough
+  /notes on|off       read each long document for the question first (slower, more accurate; on)
+  /timing on|off      print the model calls and seconds of each stage after an answer
+  /show               list the settings in use
+  /help               this text
+  /quit               leave (Ctrl-D works too)"""
+
+
+def split_answer(text: str) -> tuple[str, str]:
+    """(header + answer, source list) of wiki_query's output."""
+    head, sep, sources = text.partition("\nSources:\n")
+    return head.rstrip(), (sep + sources).strip("\n") if sep else ""
+
+
+def build_argv(question: str, opts: dict) -> list[str]:
+    argv = []
+    for flag, key in (("--profile", "profile"), ("--model", "model"), ("--url", "url"),
+                      ("--from", "date_from"), ("--to", "date_to"), ("--max-articles", "max_articles")):
+        if opts.get(key) not in (None, ""):
+            argv += [flag, str(opts[key])]
+    if opts.get("output_dir"):
+        argv += ["--output-dir", str(opts["output_dir"])]
+    if opts.get("fast"):
+        argv.append("--no-tree")
+    if opts.get("timing"):
+        argv.append("--timing")
+    if opts.get("notes") is False:
+        argv.append("--no-notes")
+    return argv + [question]
+
+
+def ask(question: str, opts: dict, out=sys.stdout) -> int:
+    """Answer one question. Returns wiki_query's exit code (0 = answered)."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = wiki_query.main(build_argv(question, opts))
+    body, sources = split_answer(buf.getvalue())
+    print(body, file=out)
+    if sources and opts.get("sources", True):
+        print("\n" + sources, file=out)
+    return code
+
+
+def command(line: str, opts: dict, out=sys.stdout) -> bool:
+    """Handle a /command. Returns False when the session should end."""
+    word, _, arg = line.strip().partition(" ")
+    arg = arg.strip()
+    word = word.lower()
+    if word in ("/quit", "/exit", "/q"):
+        return False
+    if word == "/help":
+        print(HELP, file=out)
+    elif word == "/show":
+        shown = {k: v for k, v in opts.items() if v not in (None, "", False) or k == "sources"}
+        print(", ".join(f"{k}={v}" for k, v in sorted(shown.items())) or "default settings", file=out)
+    elif word in ("/sources", "/fast", "/timing", "/notes"):
+        if arg.lower() not in ("on", "off"):
+            print(f"usage: {word} on|off", file=out)
+        else:
+            opts[word[1:]] = arg.lower() == "on"
+            print(f"{word[1:]} is {arg.lower()}", file=out)
+    elif word in ("/from", "/to"):
+        key = "date_from" if word == "/from" else "date_to"
+        try:
+            if arg:
+                import datetime as dt
+                dt.date.fromisoformat(arg)
+        except ValueError:
+            print(f"usage: {word} YYYY-MM-DD", file=out)
+            return True
+        opts[key] = arg or None
+        print(f"{word[1:]} " + (arg if arg else "cleared"), file=out)
+    elif word == "/articles":
+        if arg.isdigit() and int(arg) >= 1:
+            opts["max_articles"] = int(arg)
+            print(f"reading {arg} articles per question", file=out)
+        else:
+            print("usage: /articles N  (N of 1 or more)", file=out)
+    else:
+        print(f"unknown command {word}; type /help", file=out)
+    return True
+
+
+def repl(opts: dict, input_fn=input, out=sys.stdout) -> int:
+    try:  # arrow keys and history, where the platform has readline
+        import readline  # noqa: F401
+    except ImportError:
+        pass
+    print("Ask about the saved news articles. /help for commands, /quit to leave.", file=out)
+    while True:
+        try:
+            line = input_fn("\nask> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print(file=out)
+            return 0
+        if not line:
+            continue
+        if line.startswith("/"):
+            if not command(line, opts, out):
+                return 0
+            continue
+        try:
+            ask(line, opts, out)
+        except KeyboardInterrupt:
+            print("\n(cancelled)", file=out)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0],
+                                 epilog="With no question, an interactive session starts.")
+    ap.add_argument("question", nargs="*", help="question to answer; leave out for an interactive session")
+    ap.add_argument("--no-sources", action="store_true", help="print the answer without the source list")
+    ap.add_argument("--fast", action="store_true", help="skip the tree walk (fewer model calls)")
+    ap.add_argument("--no-notes", dest="notes", action="store_false",
+                    help="do not take notes from each long document first (quicker, less accurate)")
+    ap.add_argument("--timing", action="store_true", help="print the model calls and seconds of each stage")
+    ap.add_argument("--from", dest="date_from", help="only articles from this date (YYYY-MM-DD)")
+    ap.add_argument("--to", dest="date_to", help="only articles up to this date (YYYY-MM-DD)")
+    ap.add_argument("--max-articles", type=int, help="articles to read per question (default 8)")
+    ap.add_argument("--profile", help="hardware profile from config/settings.yml")
+    ap.add_argument("--model", help="Ollama model override")
+    ap.add_argument("--url", help="Ollama URL override")
+    ap.add_argument("--output-dir", type=Path, help="override output_dir from settings.yml")
+    args = ap.parse_args(argv)
+    if args.max_articles is not None and args.max_articles < 1:
+        ap.error("--max-articles must be at least 1")
+    opts = {"sources": not args.no_sources, "fast": args.fast, "timing": args.timing, "notes": args.notes, "date_from": args.date_from,
+            "date_to": args.date_to, "max_articles": args.max_articles, "profile": args.profile,
+            "model": args.model, "url": args.url, "output_dir": args.output_dir}
+    if args.question:
+        return ask(" ".join(args.question), opts)
+    return repl(opts)
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main())

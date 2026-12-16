@@ -12,10 +12,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import wiki_update  # noqa: E402
-from entrystore import EntryStore  # noqa: E402
-import wiki_query  # noqa: E402
-import newsindex  # noqa: E402
+from wiki import update as wiki_update  # noqa: E402
+from wiki.entrystore import EntryStore  # noqa: E402
+from wiki import query as wiki_query  # noqa: E402
+from wiki import newsindex  # noqa: E402
 import crawler.save as save_module  # noqa: E402
 from crawler.save import save_article  # noqa: E402
 
@@ -35,7 +35,19 @@ def stored(base: Path) -> dict:
 REAL_ASK_MODEL, REAL_SHORT_CALL = wiki_update.ask_model, wiki_update._short_call
 
 
+_real_load = wiki_update.config_mod.load
+
+
+def _load_with(full_text_only: bool):
+    def load(root):
+        c = _real_load(root)
+        c.settings.setdefault("wiki", {})["full_text_only"] = full_text_only
+        return c
+    return load
+
+
 def main() -> None:
+    wiki_update.config_mod.load = _load_with(False)   # the scenarios below index headline-only articles too
     wiki_update.ask_links = lambda *a, **k: {"links": []}   # no Ollama in tests
     wiki_update.ask_merges = lambda *a, **k: {"merges": []}
     wiki_update.ask_topic = lambda *a, **k: "UPI fraud"     # follow-up for headline topics
@@ -253,6 +265,31 @@ def main() -> None:
         assert wiki_update.main(["--output-dir", tmp, "--max-files", "2"]) == 0
         assert len(stored(base)) == 6
 
+    # wiki.full_text_only: headline-only articles are not indexed, and one already indexed is dropped.
+    wiki_update.config_mod.load = _load_with(True)
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        now = dt.datetime.now(dt.timezone.utc).isoformat()
+        pf = save_article(base, {"title": "full one", "source": "E", "url": "https://ex.com/f1", "published": now,
+                                 "status": "full"}, "UPI fraud text full.")
+        ph = save_article(base, {"title": "headline one", "source": "E", "url": "https://ex.com/h1", "published": now,
+                                 "status": "partial"}, "UPI fraud headline.")
+        pold = save_article(base, {"title": "indexed headline", "source": "E", "url": "https://ex.com/h2",
+                                   "published": now, "status": "partial"}, "UPI fraud old headline.")
+        relold = pold.relative_to(base).as_posix()
+        st = EntryStore(base / "wiki_entries.db")
+        st.put(relold, {**GOOD, "title": "indexed headline", "date": now[:10], "raw": relold, "source": "E",
+                        "url": "", "partial": True})
+        st.close()
+        asked = []
+        wiki_update.ask_model = lambda *a: asked.append(a[4]) or GOOD
+        assert wiki_update.main(["--output-dir", tmp, "--max-files", "0"]) == 0
+        got = set(stored(base))
+        assert got == {pf.relative_to(base).as_posix()}, got
+        assert len(asked) == 1 and "headline" not in asked[0].lower().replace("headline-only", ""), asked
+        assert ph.exists() and pold.exists(), "headline-only files stay on disk"
+    wiki_update.config_mod.load = _load_with(False)
+
     # Topic merges: the shared subject must be named on both sides; merges are
     # logged and can be undone, after which the topic is not merged again.
     assert wiki_update._names_subject("SpiceJet", "SpiceJet share suspension", [])
@@ -383,6 +420,206 @@ def main() -> None:
                       "Gold: what next?": 1, "UPI": 5})
     offered = wiki_update.relevant_topics(_Idx(), None, counts, list(counts), "Gold prices rise again", "")
     assert offered == ["Gold Prices", "UPI"], offered
+    # The other end of a follow-up chain is added after the model's picks: the linked candidate that
+    # shares the most words with the question first, never more than `extra`, never past the limit.
+    pool = [{"id": i, "title": t, "summary": "", "date": d} for i, t, d in (
+        ("a", "Final directions on concentration norms", "2026-12-11"),
+        ("b", "Concentration risk directions draft for rural banks", "2026-08-06"),
+        ("c", "Concentration risk directions repeal notice", "2026-12-10"),
+        ("d", "Unrelated gold price story", "2026-12-11"),
+        ("e", "Concentration risk directions amendment", "2026-12-10"))]
+    links = [{"article_id": "a", "other_id": "b"}, {"article_id": "c", "other_id": "a"},
+             {"article_id": "a", "other_id": "e"}, {"article_id": "d", "other_id": "d"}]
+    q = "How did the final concentration risk directions change the draft for rural banks?"
+    got = [c["id"] for c in wiki_query.add_linked(links, [pool[0]], pool, q, limit=8)]
+    assert got == ["a", "b", "c"], got                    # the draft first, then one more; 'd' is not linked
+    assert [c["id"] for c in wiki_query.add_linked(links, [pool[0]], pool, q, limit=2)] == ["a", "b"]
+    assert [c["id"] for c in wiki_query.add_linked(links, [pool[0]], pool, q, limit=1)] == ["a"]
+    assert [c["id"] for c in wiki_query.add_linked([], [pool[0]], pool, q, limit=8)] == ["a"]
+    # Evidence budget: short articles are read whole, and the long ones share what is left.
+    assert wiki_query.split_budget(16384, [1700, 16000, 16000, 1200]) == [1700, 6742, 6742, 1500]
+    assert wiki_query.split_budget(16384, [5000, 6000]) == [5000, 6000]
+    assert wiki_query.split_budget(16384, [None, None]) == [8192, 8192]
+    assert wiki_query.split_budget(16384, [30000]) == [16000]
+    assert wiki_query.without_title_words(
+        "How did the final concentration risk directions cap deposits kept with a single bank?",
+        "Rural Co-operative Banks - Concentration Risk Management Directions, 2026") == \
+        "How did the final cap deposits kept with a single"
+    body = ("Directions on exposure. Title words repeat here: concentration risk directions rural banks. "
+            "The deposits kept with any single bank shall not exceed 5 per cent of total deposits. "
+            "Exposure limit table for each deposit size of the bank.")
+    keys = wiki_query.key_sentences(body, "How did the directions change the cap on deposits kept with a single bank?",
+                                    "Concentration Risk Directions for Rural Banks")
+    assert keys == ["The deposits kept with any single bank shall not exceed 5 per cent of total deposits."], keys
+    assert wiki_query.key_sentences("Short.", "anything about deposits", "Title") == []
+    # Keyword search is also used when no candidate looks like the question.
+    q4 = "Compare India's monthly current account deficit in the two most recent balance of payments releases."
+    assert not wiki_query._titles_match([{"title": "India-US trade pact not yet operational"},
+                                         {"title": "FINO Payments Bank share price"}], q4)
+    one = {"title": "Developments in India's Balance of Payments for the Month of September 2026"}
+    two = {"title": "Developments in India's Balance of Payments for the Month of October 2026"}
+    assert not wiki_query._titles_match([one], q4)           # a comparison needs both reports
+    assert wiki_query._titles_match([one, two], q4)
+    assert not wiki_query._titles_match([], q4)
+
+    body = ("RBI/2026-27/328 Directions, 2026 December 10, 2026. Intro words. "
+            "The deposits kept with any single bank shall not exceed 5 per cent of total deposits. "
+            "Table of exposure ceilings by deposit size.")
+    note = wiki_query.quoted_notes(body, "How did the cap on deposits kept with a single bank change?", "Directions 2026")
+    assert "- The deposits kept with any single bank shall not exceed 5 per cent of total deposits." in note, note
+    assert "The document opens: RBI/2026-27/328 Directions, 2026 December 10, 2026." in note, note
+    assert wiki_query.quoted_notes("Nothing here.", "cap on deposits kept with a single bank", "T") == ""
+
+    # A sentence is judged against the whole evidence of its source, not only the shortened notes the model saw.
+    class _R:
+        def __init__(self, content): self.content = content
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"content": self.content}}
+    real_post2 = wiki_query.requests.post
+    try:
+        wiki_query.requests.post = lambda url, json=None, **k: _R(
+            "The cap is 5 per cent of total deposits [1]. The limit applies from 1 April 2027 [1].")
+        notes_only = "[1] Directions\n- The cap is 5 per cent of total deposits."
+        whole = "[1] Directions\nThe cap is 5 per cent of total deposits. The limit applies from 1 April 2027."
+        short = wiki_query.answer_query("u", "m", 8192, False, "q", [notes_only], [])
+        full = wiki_query.answer_query("u", "m", 8192, False, "q", [notes_only], [], "", [whole])
+        assert "2027" not in short and "2027" in full, (short, full)
+    finally:
+        wiki_query.requests.post = real_post2
+
+    assert not wiki_update._ungrounded("The draft of August 6, 2026 capped the RCB's deposits at 25 per cent.",
+                                       "2026-08-06 | RBI\nThe RCB deposits shall not exceed 25 per cent.")
+    assert wiki_update._ungrounded("The draft of September 6, 2026 capped it at 25 per cent.",
+                                   "2026-08-06 | RBI\nThe RCB deposits shall not exceed 25 per cent.")
+
+    # "Most recent" questions: the newest reports of the kind asked about go first.
+    bop = lambda i, d, m: {"id": i, "date": d, "title": f"Developments in India's Balance of Payments for the Month of {m}"}
+    pool = [{"id": "x", "date": "2026-12-14", "title": "India-US trade pact"}, bop("a", "2026-09-10", "June"),
+            bop("b", "2026-12-09", "September"), bop("c", "2026-12-12", "October")]
+    qb = "Compare India's current account deficit in the two most recent balance of payments releases."
+    assert [c["id"] for c in wiki_query.recent_first(pool, qb)][:3] == ["c", "b", "a"]
+    assert wiki_query.recent_first(pool, "What is India's current account deficit in balance of payments?") is pool
+    assert wiki_query.recent_first(pool[:2], qb) == pool[:2]     # one report of the kind: nothing to reorder
+
+    # Near-identical titles of a chosen article are added (another month, another series), others are not.
+    sgb = lambda i, d, series: {"id": i, "date": d, "title": f"Premature redemption under Sovereign Gold Bond (SGB) Scheme - Redemption Price for SGB {series}"}
+    qs = "What redemption prices did the RBI set for premature redemption of SGB 2020-21 Series II and SGB 2019-20 Series I?"
+    pool5 = [sgb("a", "2026-11-18", "2020-21 Series II"), sgb("b", "2026-11-23", "2021-22 Series I"),
+             sgb("c", "2026-12-11", "2019-20 Series I"),
+             {"id": "z", "date": "2026-12-15", "title": "Aditya Birla Capital share price"}]
+    got5 = wiki_query.add_siblings([pool5[0]], pool5, qs, limit=5)
+    assert [c["id"] for c in got5] == ["a", "c", "b"], [c["id"] for c in got5]       # newest sibling first, share price left out
+    assert [c["id"] for c in wiki_query.add_siblings([pool5[0]], pool5, qs, limit=1)] == ["a"]       # no room
+    assert [c["id"] for c in wiki_query.add_siblings([pool5[3]], pool5, qs, limit=5)] == ["z"]       # nothing resembles it
+    # A title that differs by a word ("Repeal"), not by a number or date, is a different document.
+    fin = {"id": "f", "date": "2026-12-10", "title": "Reserve Bank of India (Rural Co-operative Banks - Concentration Risk Management) Directions, 2026"}
+    rep_ = {"id": "r", "date": "2026-12-10", "title": "Reserve Bank of India (Rural Co-operative Banks - Concentration Risk Management) Repeal Directions, 2026"}
+    assert [c["id"] for c in wiki_query.add_siblings([fin], [fin, rep_], "How did the concentration risk directions for rural co-operative banks change?", limit=5)] == ["f"]
+
+    # The section picker is told it is choosing sections, and the hint is a sentence, not a cut-off.
+    seen2 = {}
+    real_req = wiki_query._request_json
+    wiki_query._request_json = lambda url, model, ctx, system, user, think, schema, n: seen2.update(user=user) or {"selected_ids": []}
+    try:
+        wiki_query.pick_articles("u", "m", 8192, False, "q", [{"id": "s1", "title": "T"}], 2, extra=wiki_query.SECTION_GUIDE)
+    finally:
+        wiki_query._request_json = real_req
+    assert "sections of one document" in seen2["user"]
+    hint = wiki_query.section_hint("Intro. The deposits kept with any single bank shall not exceed 5 per cent. More.", 7, 80)
+    assert hint.endswith("The deposits kept with any single bank shall not exceed 5 per cent."), hint
+
+    # --lean leaves out the small-model prompt lines; the rest of the prompt stays.
+    class _S:
+        def __init__(self): self.system = ""
+    seen3 = _S()
+    def grab(url, json=None, **k):
+        seen3.system = json["messages"][0]["content"]; return _R("A [1].")
+    real_post3 = wiki_query.requests.post
+    try:
+        wiki_query.requests.post = grab
+        for lean in (False, True):
+            wiki_query.LEAN = lean
+            wiki_query.answer_query("u", "m", 8192, False, "q", ["[1] T\ntext"], [])
+            has = "state the earlier value and the new value" in seen3.system
+            assert has == (not lean), (lean, has)
+            assert "proposed" in seen3.system and "Do not write a Sources list" in seen3.system   # the rest is kept
+    finally:
+        wiki_query.requests.post = real_post3
+        wiki_query.LEAN = False
+
+    # A right sentence with the wrong source number is re-cited, when one source holds all of it.
+    mats = ["[1] Press release about the directions.",
+            "[2] Directions: the cap is 5 per cent of total deposits.",
+            "[3] Draft: the cap is 25 per cent of Tier-I capital."]
+    assert wiki_query.scrub_citations("The final cap is 5 per cent [1].", mats) == "The final cap is 5 per cent [2]."
+    assert wiki_query.scrub_citations("The final cap is 5 per cent [9][1].", mats) == "The final cap is 5 per cent [2]."
+    none = wiki_query.scrub_citations("The cap is 77 per cent [1].", mats)
+    assert "77" not in none, none                                   # in no source: still dropped
+    split = wiki_query.scrub_citations("It moved from 25 per cent to 5 per cent [1].", mats)
+    assert split == "It moved from 25 per cent to 5 per cent [2][3].", split      # two sources hold it together
+    part = wiki_query.scrub_citations("It moved from 25 per cent to 8 per cent [1].", mats)
+    assert "25" not in part, part                                   # one figure is nowhere: still dropped
+
+    # When two sources hold the figures, the one worded like the sentence is cited, not the first.
+    two = ["[1] Note.",
+           "[2] Draft: 25 per cent of Tier-I capital. Also 5 other items.",
+           "[3] Final: deposits with a single bank shall not exceed 5 per cent of total deposits; Tier 1 capital 25."]
+    got = wiki_query.scrub_citations("Deposits with a single bank shall not exceed 5 per cent of total deposits, not 25 of Tier-I [1].", two)
+    assert got.endswith("Tier-I [3]."), got
+
+    # Options are sent as one plain line each, without empty fields.
+    line = wiki_query.option_lines([{"id": "a1", "date": "2026-12-10", "title": "Final | directions", "summary": "x" * 500,
+                                     "headline_only": None, "linked": None}])
+    assert line == "a1 | 2026-12-10 | Final / directions | " + "x" * 160, line
+    assert wiki_query.option_lines([{"id": "t", "title": "Topic", "kind": "topic", "articles": 3}]) == "t | - | Topic | topic, 3 articles"
+
+    # The sections of two long documents are chosen in one call, and each gets only its own picks.
+    class _Db:
+        def __init__(self, rows): self.rows = rows
+        def execute(self, sql, args): return [r for r in self.rows if r["article_id"] == args[0]]
+    class _Two:
+        def __init__(self, rows): self.db = _Db(rows)
+    with tempfile.TemporaryDirectory() as d:
+        base2 = Path(d)
+        body2 = "".join(f"Piece {i} " + "word " * 100 + "\n" for i in range(1, 9))
+        for name in ("one.md", "two.md"):
+            (base2 / name).write_text("---\ntitle: T\n---\n" + body2, encoding="utf-8")
+        cuts = [body2.index(f"Piece {i} ") for i in range(1, 9)] + [len(body2)]
+        rows2 = [{"id": f"{x}{i}", "article_id": x, "n": i, "title": f"H{i}", "start": cuts[i - 1], "end": cuts[i]}
+                 for x in ("p", "q") for i in range(1, 9)]
+        arts = [{"id": "p", "raw": "one.md", "title": "Draft", "date": "d1"}, {"id": "q", "raw": "two.md", "title": "Final", "date": "d2"}]
+        calls, real_pa = [], wiki_query.pick_articles
+        def fake_pa(url, model, ctx, think, q, options, limit, links=None, extra="", summary_chars=0):
+            calls.append((len(options), limit, extra))
+            return ["p6", "p7"]                                  # nothing from the second document
+        wiki_query.pick_articles = fake_pa
+        try:
+            got = wiki_query.pick_sections_together(_Two(rows2), base2, arts, [6 * 510, 6 * 510], "u", "m", 8192, False, "q")
+            assert len(calls) == 1 and got == {"p": ["p6", "p7"], "q": None}, (calls, got)
+            assert 'A is "Draft"' in calls[0][2] and "from document B" in calls[0][2], calls[0][2]
+            assert wiki_query.pick_sections_together(_Two(rows2), base2, arts[:1], [6 * 510], "u", "m", 8192, False, "q") == {}
+        finally:
+            wiki_query.pick_articles = real_pa
+
+    # Notes for one long document: a bad reply or a failed call gives "" and the caller keeps the text.
+    class _R:
+        def __init__(self, content): self.content = content
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"content": self.content}}
+    real_post = wiki_query.requests.post
+    try:
+        seen = {}
+        wiki_query.requests.post = lambda url, json=None, **k: seen.update(body=json) or _R("- Cap: 5 per cent of total deposits.")
+        got = wiki_query.extract_notes("u", "m", 8192, False, "What is the cap?", "Directions", "2026-12-10", "long text")
+        assert got == "- Cap: 5 per cent of total deposits.", got
+        assert "What is the cap?" in seen["body"]["messages"][1]["content"] and seen["body"]["options"]["num_predict"] == 450
+        wiki_query.requests.post = lambda url, json=None, **k: _R("no bullet list here")
+        assert wiki_query.extract_notes("u", "m", 8192, False, "q", "t", "d", "x") == ""
+        def boom(*a, **k): raise wiki_query.requests.ConnectionError("down")
+        wiki_query.requests.post = boom
+        assert wiki_query.extract_notes("u", "m", 8192, False, "q", "t", "d", "x") == ""
+    finally:
+        wiki_query.requests.post = real_post
     print("ALL TESTS PASSED")
 
 

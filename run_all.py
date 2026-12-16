@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Wiki update skipped. New articles stay queued for the next run.")
         return 1
     say("Wiki update")
-    return 1 if run([str(PY), "wiki_update.py"]) else 0
+    return 1 if run([str(PY), "wiki/update.py"]) else 0
 
 
 if __name__ == "__main__":

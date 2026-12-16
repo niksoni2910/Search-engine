@@ -63,12 +63,12 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 
-import newsindex  # noqa: E402
-import wiki_update  # noqa: E402
+from wiki import newsindex  # noqa: E402
+from wiki import update as wiki_update  # noqa: E402
 from crawler import config as config_mod  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
 from crawler.graph import name_key  # noqa: E402
-from entrystore import EntryStore, topic_key  # noqa: E402
+from wiki.entrystore import EntryStore, topic_key  # noqa: E402
 
 PAIRS_FILE = HERE / "merge_pairs.yml"
 ARTICLES_FILE = HERE / "articles.yml"
@@ -552,7 +552,7 @@ def eval_questions(cfg, profile_name: str | None = None, model: str | None = Non
     db = cfg.path("output_dir") / "news_index.db"
     if not db.exists():
         return {"skipped": "no news index; run a wiki update first"}
-    import wiki_query  # local: it pulls the query stack only when this file exists
+    from wiki import query as wiki_query  # local: it pulls the query stack only when this file exists
     _name, profile = wiki_update.load_profile(cfg.settings, profile_name)
     model, url = model or profile["model"], profile["url"]
     think, num_ctx = profile.get("think", False), profile["num_ctx"]

@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search-engine architecture</title>
+<style>
+  :root { --bg:#fbfbfa; --card:#fff; --ink:#1d2126; --muted:#5d6570; --line:#dcdfe3; --accent:#1f6feb; --soft:#eef4ff; --warn:#fff6e0; --warnline:#e3b341; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111418; --card:#1a1f25; --ink:#e6e8eb; --muted:#9aa4af; --line:#2f363e; --accent:#6ea8ff; --soft:#172338; --warn:#2b2410; --warnline:#8a6d1c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 30px; margin: 0 0 8px; }
+  h2 { font-size: 22px; margin: 44px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 26px 0 8px; }
+  a { color: var(--accent); }
+  nav { display:flex; flex-wrap:wrap; gap:8px; margin:18px 0 8px; }
+  nav a { text-decoration:none; border:1px solid var(--line); background:var(--card); border-radius:999px; padding:4px 12px; font-size:14px; }
+  code { font: 13.5px ui-monospace, Menlo, Consolas, monospace; background:var(--soft); padding:1px 5px; border-radius:4px; }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; overflow-x:auto; }
+  pre code { background:none; padding:0; }
+  .wrap { overflow-x:auto; }
+  table { border-collapse: collapse; width:100%; background:var(--card); font-size:14.5px; }
+  th, td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:var(--soft); }
+  .flow { display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin:14px 0; }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; flex:1 1 150px; }
+  .box b { display:block; }
+  .box span { color:var(--muted); font-size:13.5px; }
+  .arrow { align-self:center; color:var(--muted); font-size:20px; }
+  .steps { counter-reset: s; list-style:none; padding:0; }
+  .steps > li { counter-increment:s; position:relative; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px 10px 52px; margin:0 0 6px; }
+  .steps > li::before { content:counter(s); position:absolute; left:14px; top:11px; width:26px; height:26px; border-radius:50%; background:var(--accent); color:#fff; font-size:13px; text-align:center; line-height:26px; }
+  .down { text-align:center; color:var(--muted); line-height:1; margin:0 0 6px; }
+  .note { background:var(--warn); border-left:4px solid var(--warnline); padding:10px 14px; border-radius:6px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Search-engine architecture</h1>
+<p>The project collects finance and fintech news (with a focus on NPCI), keeps the relevant articles, and turns them into a local wiki that can be questioned. Article text stays on this machine: a local Ollama model reads it, and nothing is sent to a remote model API.</p>
+<p>One full pass is <code>python run_all.py</code>. It prepares the environment, starts search and the model if they are down, crawls, then updates the wiki. A failed step stops the later ones.</p>
+<nav>
+  <a href="#overview">Overview</a><a href="#config">Configuration</a><a href="#crawl">Crawl</a><a href="#wiki">Wiki update</a><a href="#questions">Questions</a><a href="#guard">Guardrails</a><a href="#eval">Evaluation</a><a href="#run">Processes</a>
+</nav>
+
+<h2 id="overview">Overview</h2>
+<div class="flow">
+  <div class="box"><b>Discover</b><span>SearXNG, Google News RSS, fixed RSS feeds</span></div><div class="arrow">&rarr;</div>
+  <div class="box"><b>crawl.py</b><span>dedupe, fetch, extract, filter, save Markdown</span></div><div class="arrow">&rarr;</div>
+  <div class="box"><b>wiki_update.py</b><span>summarise, index, link, write wiki and PageIndex</span></div><div class="arrow">&rarr;</div>
+  <div class="box"><b>wiki_query.py</b><span>answers with citations; <code>ask.py</code> is the CLI</span></div>
+</div>
+<p><code>guardrails.py</code> applies to both the wiki update and the answers.</p>
+
+<h2 id="config">Configuration</h2>
+<div class="wrap"><table>
+<tr><th>File</th><th>Role</th></tr>
+<tr><td><code>config/settings.yml</code></td><td>Feeds, SearXNG, fetch politeness, filter windows, output folder, Ollama hardware profiles</td></tr>
+<tr><td><code>config/keywords.yml</code></td><td>Search terms, context rules, junk headlines, weak terms, trusted names, business lines</td></tr>
+<tr><td><code>prompts/local_article.md</code></td><td>How the model reads one article</td></tr>
+<tr><td><code>prompts/topic_merge.md</code></td><td>How the model decides two topics are the same subject</td></tr>
+<tr><td><code>prompts/article_links.md</code></td><td>How the model links a new article to an earlier one</td></tr>
+<tr><td><code>prompts/daily_wiki_update.md</code></td><td>Prompt for the older Claude-CLI path, <code>wiki_update_claude.py</code></td></tr>
+</table></div>
+<p><code>crawler/config.py</code> loads both YAML files. Keyword groups fall into two pools, <code>hot</code> and <code>all</code>, and both are searched on every run. <code>A + B</code> terms are searched together and match an article containing both.</p>
+
+<h2 id="crawl">Crawl</h2>
+<p><code>crawl.py</code> is the entry point; <code>crawler/pipeline.py</code> runs one pass. Only one crawl runs at a time (<code>data/crawler.lock</code>; a lock older than six hours is taken over).</p>
+<h3>Discover (<code>crawler/discover.py</code>)</h3>
+<ul>
+  <li><b>SearXNG</b> (Docker, <code>127.0.0.1:8888</code>): a JSON search for every keyword.</li>
+  <li><b>Google News RSS</b>: keyword search only when SearXNG cannot be reached.</li>
+  <li><b>Fixed feeds</b>: Google News Business sections, RBI, SEBI, the Federal Reserve and the ECB.</li>
+</ul>
+<p>Each keyword looks back to the last time that query ran, with a 30-minute overlap and a minimum window of <code>filter.window_hours</code>, capped by <code>filter.max_age_days</code>.</p>
+<h3>Dedupe, fetch, filter, save</h3>
+<ul>
+  <li><code>crawler/store.py</code> records every handled link in <code>data/crawler.db</code> and skips near-duplicate headlines. Changed articles are saved as <code>&lt;name&gt;-v2.md</code>.</li>
+  <li><code>crawler/fetch.py</code> honours <code>robots.txt</code>, waits between requests to a site and identifies itself. Trafilatura extracts the text.</li>
+  <li>With <code>filter.save_partial: false</code> (current), a page without full text is not saved; it is recorded as failed and retried up to <code>fetch.max_attempts</code>.</li>
+  <li><code>crawler/relevance.py</code> decides what is kept; <code>language.py</code> drops non-English pages; <code>contacts.py</code> collects phone numbers, emails, UPI IDs and scam websites.</li>
+</ul>
+<pre><code>&lt;output_dir&gt;/raw/&lt;domain&gt;/&lt;YYYY&gt;/&lt;MM&gt;/&lt;DD&gt;/&lt;slug&gt;.md</code></pre>
+<p>Dates are India Standard Time. The run log is <code>logs/crawler.log</code>.</p>
+
+<h2 id="wiki">Wiki update</h2>
+<p><code>wiki_update.py</code> runs after a crawl, one at a time (<code>&lt;output_dir&gt;/.wiki_update.lock</code>). Hardware profiles are under <code>wiki:</code> in the settings (<code>mac_16gb</code>, <code>rtx_5080</code>). With <code>wiki.full_text_only: true</code>, headline-only files are skipped. <code>--first FILE</code> indexes listed files first.</p>
+<ol class="steps">
+  <li><b>Screen.</b> An article whose text tries to instruct a model is not indexed; it is listed in <code>quarantine.txt</code>.</li>
+  <li><b>Summarise.</b> One model call returns topic, summary, NPCI relevance and impact, business lines, law or scam flags, organisations and relations.</li>
+  <li><b>Store.</b> <code>entrystore.py</code> writes one row per article in <code>wiki_entries.db</code>. Raw files are never edited.</li>
+  <li><b>Index.</b> <code>newsindex.py</code> updates <code>news_index.db</code> for new or changed articles.</li>
+  <li><b>Link.</b> The model sees up to fifteen earlier articles, of any age, and may mark follows-up, reaction or contradicts. Same circular, same scam identifier and "proposed to in force" need no model.</li>
+  <li><b>Merge topics.</b> Real duplicate topic names are merged and remembered.</li>
+  <li><b>Write pages.</b> Topic and entity pages, contact lists, <code>article-links.md</code>, <code>relationships.json</code> and the PageIndex.</li>
+</ol>
+<h3>PageIndex</h3>
+<pre><code>pageindex/index.json                 years
+pageindex/&lt;year&gt;/index.json          months
+pageindex/&lt;year&gt;/&lt;month&gt;/index.json  domains and subjects, and their days
+pageindex/&lt;year&gt;/&lt;month&gt;/&lt;day&gt;.json  domain, topic, story, article</code></pre>
+<h3>News index</h3>
+<div class="wrap"><table>
+<tr><th>Table</th><th>Contents</th></tr>
+<tr><td><code>articles</code></td><td>One row per article: topic, summary, flags, story id</td></tr>
+<tr><td><code>articles_fts</code>, <code>sections_fts</code></td><td>Full-text search over headlines, summaries and passages</td></tr>
+<tr><td><code>entities</code>, <code>aliases</code>, <code>mentions</code></td><td>Names and the articles that use them</td></tr>
+<tr><td><code>relations</code></td><td>Subject, relation type, object, short detail</td></tr>
+<tr><td><code>links</code></td><td>Model links and the rule-based links</td></tr>
+<tr><td><code>stories</code></td><td>Articles about the same event within a few days</td></tr>
+<tr><td><code>places</code>, <code>sections</code></td><td>Tree position, and section offsets in the body</td></tr>
+</table></div>
+<p>Long official documents are often saved as one run of text. They are split at numbered headings and sub-headings, each section titled with its heading; without three headings the text is cut into equal passages. <code>python wiki_update.py --resection</code> rebuilds sections without the model.</p>
+
+<h2 id="questions">Questions</h2>
+<p><code>wiki_query.py</code> answers from the index and the PageIndex. <code>ask.py</code> (<code>ask.bat</code> on Windows) runs one question or an interactive session, and keeps no memory between questions.</p>
+<ol class="steps">
+  <li><b>Read the question.</b> Personal numbers and addresses are masked. Dates and names are read without the model.</li>
+  <li><b>Gather candidates</b> from the entity graph, a walk of the PageIndex (up to four model calls) and linked articles. Full-text search is a fallback: when too few are found, or fewer than two titles match the question.</li>
+  <li><b>Pick articles.</b> The model chooses up to eight from one line per candidate. Linked articles and siblings (same title apart from numbers or dates) are added.</li>
+  <li><b>Read evidence.</b> Short articles are read whole. For long documents the model chooses sections by heading, in one call for all of them.</li>
+  <li><b>Check the evidence.</b> If it shares almost none of the question's words, the answer is "Not found".</li>
+  <li><b>Answer</b> with numbered citations.</li>
+  <li><b>Check the answer.</b> A sentence whose names or figures are not in its cited source is re-cited to the source (or pair) that has them, otherwise removed. Links and HTML are stripped.</li>
+</ol>
+<p class="note">The answer check tests names and figures, not meaning. A sentence can pass with its parties or conditions mixed up.</p>
+<h3>Options and switches</h3>
+<div class="wrap"><table>
+<tr><th>Option or switch</th><th>Effect</th></tr>
+<tr><td><code>--model</code>, <code>--num-ctx</code>, <code>--profile</code></td><td>Model, context window, hardware profile for this run</td></tr>
+<tr><td><code>--from</code>, <code>--to</code>, <code>--max-articles</code></td><td>Limit the articles read</td></tr>
+<tr><td><code>--timing</code></td><td>Model calls and seconds of each stage</td></tr>
+<tr><td><code>--show-candidates</code></td><td>Print the shortlist, no model call</td></tr>
+<tr><td><code>--no-tree</code></td><td>Skip the PageIndex walk</td></tr>
+<tr><td><code>--lean</code></td><td>Leave out the workarounds added for a small model</td></tr>
+<tr><td><code>MODEL_PICKS_SECTIONS</code> (on)</td><td>Off: passage search chooses sections</td></tr>
+<tr><td><code>SENTENCE_HELPERS</code> (off)</td><td>On: also quote the best-matching sentences to the model</td></tr>
+</table></div>
+<h3>Speed</h3>
+<p>Most of the time is the model reading prompts. Measured on a 16 GB M4 MacBook Air:</p>
+<div class="wrap"><table>
+<tr><th>Model</th><th>Reads (tokens/s)</th><th>Writes (tokens/s)</th></tr>
+<tr><td><code>qwen3.5:9b</code> (default)</td><td>about 150</td><td>about 20</td></tr>
+<tr><td><code>MichelRosselli/bonsai-27b</code> (1-bit)</td><td>about 45–60</td><td>about 20</td></tr>
+</table></div>
+<p>A larger context window made answers slower there and no better.</p>
+
+<h2 id="guard">Guardrails</h2>
+<p>All are pattern or rule based: they lower risk and do not remove it.</p>
+<div class="wrap"><table>
+<tr><th>Guardrail</th><th>Where</th></tr>
+<tr><td>Article text is fenced as data; the model is told not to follow instructions in it</td><td>Indexing and answer prompts</td></tr>
+<tr><td>Articles with text aimed at a model are quarantined or left out</td><td><code>wiki_update.py</code>, <code>wiki_query.py</code></td></tr>
+<tr><td>Links and HTML removed from answers (the source list is printed by the program)</td><td>After the answer</td></tr>
+<tr><td>Email, phone, card, Aadhaar, PAN and UPI ID in a question are masked</td><td>Before the question is used</td></tr>
+<tr><td>OFFICIAL only for regulator and government web addresses</td><td>Evidence headers</td></tr>
+<tr><td>No investment, tax or legal advice</td><td>Answer prompt</td></tr>
+<tr><td>"Not found" for weak evidence</td><td>Before the answer call</td></tr>
+</table></div>
+<p class="note">Personal data inside stored articles is not masked.</p>
+
+<h2 id="eval">Evaluation</h2>
+<p><code>eval/eval_wiki.py</code> measures the wiki against hand-checked answers and does not change <code>wiki_inbox</code>. Results go to <code>eval/results/</code>.</p>
+<div class="wrap"><table>
+<tr><th>Input</th><th>What is scored</th></tr>
+<tr><td><code>eval/merge_pairs.yml</code></td><td>Topic merge precision, recall and F0.5</td></tr>
+<tr><td><code>eval/articles.yml</code></td><td>Flags, categories, topic clustering, story groups, summary word overlap</td></tr>
+<tr><td><code>eval/followups.yml</code></td><td>Questions with the articles each needs (recall@k, <code>--only followups</code>)</td></tr>
+<tr><td><code>eval/links.yml</code>, <code>questions.yml</code>, <code>keep.yml</code></td><td>Link precision, shortlist recall, crawl filter</td></tr>
+</table></div>
+
+<h2 id="run">Processes and locks</h2>
+<div class="wrap"><table>
+<tr><th>Command</th><th>What it starts</th></tr>
+<tr><td><code>setup.bat</code></td><td>Creates <code>.venv</code> and installs requirements</td></tr>
+<tr><td><code>run_all.py</code></td><td>Environment, SearXNG, Ollama, crawl, wiki update</td></tr>
+<tr><td><code>run_crawler.bat</code></td><td>Crawl only</td></tr>
+<tr><td><code>run_wiki_update.bat</code></td><td>Wiki update only</td></tr>
+<tr><td><code>run_full_update.bat</code></td><td>Crawl then wiki update; the scheduled task</td></tr>
+<tr><td><code>schedule_every_3_hours.bat</code></td><td>Windows task <code>FinanceNewsCrawler</code></td></tr>
+<tr><td><code>ask.bat</code>, <code>run_wiki_query.bat</code></td><td>Questions</td></tr>
+<tr><td><code>run_tests.bat</code></td><td>Offline tests, no model or network</td></tr>
+</table></div>
+<p>SearXNG is optional; without it keyword search uses Google News. Ollama is needed for the wiki update and answers; without it new articles wait in <code>raw/</code>. Two locks keep runs apart: <code>data/crawler.lock</code> and <code>&lt;output_dir&gt;/.wiki_update.lock</code>.</p>
+</main>
+</body>
+</html>
