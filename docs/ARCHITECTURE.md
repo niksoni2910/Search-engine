@@ -122,9 +122,7 @@ A question with a date opens only those days. A question without a date starts a
 | `stories` | Articles about the same event within a few days, grouped by rare headline words, shared uncommon names, and topic |
 | `places`, `sections` | Where an article sits in the tree, and passage offsets into the body |
 
-A long document is split into sections for reading. Official documents are often saved as one run of text, so `newsindex.heading_sections` cuts at numbered headings ("10. Inter - bank deposit") and the sub-headings between them, and titles each section with its heading. Without at least three headings the text is cut into equal passages. `python wiki_update.py --resection` rebuilds the sections without calling the model.
-
-Deleting `news_index.db` rebuilds it on the next wiki update. Deleting `data/crawler.db` makes the crawler treat every link as new.
+An article longer than about 4,800 characters is divided into sections by the model: it is shown the text as numbered short passages, and says where each section starts and what to call it. The division is cached by the text's hash. If the call fails, the text is cut by size. `python wiki/update.py --resection` asks the model again for every article.
 
 ## Questions
 
@@ -147,9 +145,34 @@ flowchart TD
 
 1. **Read the question.** Personal numbers and addresses are masked. Dates ("today", "this week", "since 1 December") and names are read without the model.
 2. **Gather candidates** from the entity graph, a walk of the PageIndex (up to four model calls), and articles linked to those found. Full-text search is a fallback: it runs when that set is smaller than the article cap, or when fewer than two candidate titles share three words with the question. For "latest" or "most recent" questions the newest reports of that kind are listed first.
-3. **Pick articles.** Candidates are scored before the pick; question words found in a title count for more when they are rare, and add at most 2 points. The model chooses up to eight from one line per candidate (date, title, short summary, linked items). Up to two linked articles and up to two siblings (the same title except for numbers, dates or months) are then added.
+3. **Pick articles.** See how articles are ranked, below. The model chooses up to eight from one line per candidate (date, title, short summary, linked items). Up to two linked articles and up to two siblings (the same title except for numbers, dates or months) are then added.
 4. **Read the evidence.** Each article gets a share of about `num_ctx * 2` characters; short ones are read whole. For long documents the model chooses the sections from their headings, in one call when two or more need a choice.
 5. **Answer and check.** The answer cites numbered sources. A sentence whose names or figures are not in its cited source is re-cited to the source, or pair of sources, that holds them, and otherwise removed. The check does not test meaning, so a sentence can pass with its parties or conditions mixed up.
+
+### How articles are ranked
+
+The program chooses up to 25 candidates using points; the model then chooses up to eight of those.
+
+**1. Collect candidates** from: articles that mention a name in the question, articles the PageIndex walk reaches, and keyword search (only when there are fewer than eight, or fewer than two titles share three words with the question).
+
+**2. Score.** An article found several ways adds up its points.
+
+| Signal | Points |
+|---|---|
+| Names a specific entity from the question | 1.0 (0.3 if only very common names were found) |
+| Question words in its title, for articles matched by name | up to 1 per word, more for rarer words; at most 2 in total |
+| Found by the PageIndex walk | 1.0 |
+| Found by keyword search | up to 0.6, less for lower positions |
+| Each extra way it was found, including a link to another candidate | 0.3 |
+| Recency, counted back from the newest candidate | 0.4 within 3 days, 0.25 within 14, 0.1 within 60 |
+
+The highest 25 go forward, newer first on a tie. For "latest" or "most recent" questions, up to three of the newest reports with matching titles are moved to the top.
+
+**3. Model pick.** The model sees one line per candidate: `id | date | title | first 160 characters of the summary | linked: ...`, in points order but without the points or full text. It returns up to eight ids, possibly fewer or none. It is told to take direct answers first, cover both sides of a comparison, and prefer newer articles only on a tie. If the call fails twice, the top eight by points are used.
+
+**4. After the pick.** Up to two linked articles and two siblings from the same 25 are added, within eight in total. The set is sorted newest first, so `[1]` in an answer is the latest article, not the best match.
+
+An article can be missed by ranking below 25, or by being passed over because its title and summary do not show what is inside. `--show-candidates` prints the 25.
 
 | Option or switch | Effect |
 |---|---|

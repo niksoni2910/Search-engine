@@ -61,6 +61,7 @@ STOP_WORDS = {
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS section_cache (body_hash TEXT PRIMARY KEY, sections TEXT);
 CREATE TABLE IF NOT EXISTS articles (
   id TEXT PRIMARY KEY, raw TEXT UNIQUE, sig TEXT, title TEXT, date TEXT, source TEXT, url TEXT,
   topic TEXT, summary TEXT, why TEXT, npci_relevant INT, impact_type TEXT, size TEXT,
@@ -112,99 +113,67 @@ def clean(text) -> str:
     return " ".join(str(text or "").split())
 
 
-# Headings of a legal text saved as one run of text (no line breaks): "2. Applicability These ...",
-# "Inter - bank deposit (1) The deposits ...". Only common shapes; no document's wording is assumed.
-_NUMBERED = re.compile(r"(?:^|(?<=[.:;)]) )(\d{1,2})\. (?=[A-Z])")
-_CONNECTORS = {"of", "and", "for", "to", "the", "in", "on", "by", "with", "or", "a", "an", "under", "from"}
-_STARTERS = {"These", "The", "This", "That", "Those", "In", "A", "An", "All", "Every", "Each", "For", "With",
-             "Where", "Such", "Any", "No", "If", "Unless", "Provided", "It", "As", "At", "On", "Notwithstanding",
-             "Subject", "Banks", "Rural", "RCBs", "An", "Reserve", "Words", "Nothing", "Following"}
-_SUBHEAD = re.compile(r"(?<=[.:;] )([A-Z][A-Za-z\-/&,' ]{3,70}?) (?=\(1\) |The )")
+PASSAGE_CHARS = 600      # the numbered passages a model points at when it divides a long article
 
 
-def _numbered_title(text: str, pos: int) -> str:
-    """The heading after "N. " at `pos`: everything up to the paragraph's first bracket, or up to a word
-    that opens a sentence ("These", "The" ...). Empty if no end is found within a short heading's length."""
-    upto = re.match(r"([A-Za-z0-9,/&'\- ]{3,90}?) \((?:\d+|[ivx]+|[a-z])\) ", text[pos:pos + 120])
-    if upto:        # "6. Prudential exposure limits under Core Segment (1) ..."
-        return upto.group(1).strip()
-    words = []
-    for w in text[pos:pos + 140].split(" ")[:10]:
-        bare = w.strip(".,;:")
-        if bare in ("-", "\u2013", "\u2014"):
-            words.append(bare)
-            continue
-        if not bare or "(" in bare or any(ch.isdigit() for ch in bare):
-            break
-        if bare in _STARTERS:      # the sentence starts here: a paragraph with no heading at all if nothing came before
-            return " ".join(words).rstrip(" -\u2013\u2014")
-        words.append(bare)
-    return ""
+def _passages(body: str, max_chars: int = PASSAGE_CHARS) -> list[tuple[int, int]]:
+    """(start, end) of consecutive short passages, cut at a line break or the end of a sentence where
+    there is one. A model cannot count characters, so it names the passage where a section starts."""
+    out, start = [], 0
+    while start < len(body):
+        end = min(start + max_chars, len(body))
+        if end < len(body):
+            low = start + max_chars // 2
+            cut = max(body.rfind("\n", low, end), body.rfind(". ", low, end) + 1)
+            if cut < low:
+                cut = body.rfind(" ", low, end)
+            end = cut if cut > start else end
+        out.append((start, end))
+        start = end
+    return out
 
 
-def heading_sections(body: str, raw: str, max_chars: int = 2400) -> list[dict]:
-    """Sections of a long text that has no line breaks, cut at its own headings: numbered paragraphs
-    ("3. Definitions") in sequence, and unnumbered sub-headings that open a paragraph "(1)". Each section
-    is titled with its heading. A section longer than `max_chars` is cut into parts. Returns [] when the
-    text has fewer than three such headings (the caller then cuts equal pieces)."""
-    marks: list[tuple[int, str]] = []
-    prev, last = 0, 0
-    for m in _NUMBERED.finditer(body):
-        n = int(m.group(1))
-        # in sequence: the first number is 1 to 3, then the next one (or one skipped by an odd layout)
-        if not (prev + 1 <= n <= prev + 2 if prev else n <= 3) or m.start(1) < last:
-            continue
-        title = _numbered_title(body, m.end())
-        if not title:
-            continue
-        marks.append((m.start(1), f"{n}. {title}"))
-        prev, last = n, m.start(1)
-    numbered = list(marks)
-    for m in _SUBHEAD.finditer(body):
-        title = m.group(1).strip()
-        if any(0 <= m.start(1) - pos <= 6 for pos, _ in numbered):      # the same heading, already found by number
-            continue
-        if "." in title or not 2 <= len(title.split()) <= 9 or title.split()[0] in _STARTERS:
-            continue
-        parent = ""
-        for pos, t in numbered:
-            if pos < m.start(1):
-                parent = t
-        marks.append((m.start(1), f"{parent}: {title}" if parent else title))
-    if len(marks) < 3:
+def model_sections(body: str, raw: str, splitter, max_chars: int = 2400) -> list[dict]:
+    """Sections chosen and titled by a model. `splitter(texts)` gets the passages in order and returns
+    [{"start": passage number from 1, "title": str}, ...], or None if the model call failed. Returns []
+    then, and the caller cuts by size. A section longer than `max_chars` is cut into parts."""
+    spans = _passages(body)
+    answer = splitter([clean(body[a:b]) for a, b in spans])
+    if not answer:
         return []
-    marks.sort()
-    bounds = [(0, "Introduction")] + marks if marks[0][0] > 200 else marks
-    cuts = [(a, b) for (a, _), (b, _) in zip(bounds, bounds[1:])] + [(bounds[-1][0], len(body))]
-    pieces: list[list] = []
-    for (start, end), (_, title) in zip(cuts, bounds):
-        if pieces and end - start < 150:            # a stub (a bare heading): joins the section before it
-            pieces[-1][1] = end
-        else:
-            pieces.append([start, end, title])
+    titles: dict[int, str] = {}
+    for item in answer:
+        n, title = item.get("start"), clean(item.get("title"))[:90]
+        if isinstance(n, int) and 1 <= n <= len(spans) and title:
+            titles.setdefault(n - 1, title)
+    if not titles:
+        return []
+    titles.setdefault(0, "Introduction")
+    marks = sorted(titles)
     out = []
-    for start, end, title in pieces:
-        offset, part = start, 1
+    for first, following in zip(marks, marks[1:] + [len(spans)]):
+        offset, end, part = spans[first][0], spans[following - 1][1], 1
         while offset < end:
             limit = min(offset + max_chars, end)
             if limit < end:
-                boundary = body.rfind(" ", offset + max_chars // 2, limit)
-                limit = boundary if boundary > offset else limit
-            text = re.sub(r"\s+", " ", body[offset:limit].strip())
+                space = body.rfind(" ", offset + max_chars // 2, limit)
+                limit = space if space > offset else limit
+            text = clean(body[offset:limit])
             out.append({"id": f"section-{article_node_id(raw)}-{len(out) + 1}", "kind": "content_section",
-                        "title": title if part == 1 else f"{title} (part {part})",
+                        "title": titles[first] if part == 1 else f"{titles[first]} (part {part})",
                         "summary": " ".join(re.split(r"(?<=[.!?])\s+", text)[:2])[:400],
                         "start": offset, "end": limit, "text_chars": limit - offset})
             offset, part = limit, part + 1
     return out
 
 
-def article_content_sections(body: str, raw: str, max_chars: int = 2400) -> list[dict]:
-    """Split an article into passages of at most `max_chars`, following its
-    headings and paragraphs, with character offsets into the body."""
+def article_content_sections(body: str, raw: str, max_chars: int = 2400, splitter=None) -> list[dict]:
+    """Sections of an article of at most `max_chars`, with character offsets into the body. With a
+    `splitter`, the model divides and titles an article longer than two sections; otherwise, and if
+    that fails, it is cut by size at paragraph or word boundaries."""
     max_chars = max(200, max_chars)
-    if max((len(x) for x in re.split(r"\n[ \t]*\n", body)), default=0) > 2 * max_chars:   # mostly one run of text
-        found = heading_sections(body, raw, max_chars)
+    if splitter and len(body) > 2 * max_chars:
+        found = model_sections(body, raw, splitter, max_chars)
         if found:
             return found
     blocks = []
@@ -360,9 +329,10 @@ def _entry_sig(e: dict) -> str:
 
 # ---------- the index ----------
 class NewsIndex:
-    def __init__(self, path: Path, finder=None):
+    def __init__(self, path: Path, finder=None, splitter=None):
         self.path = Path(path)
         self.finder = finder
+        self.splitter = splitter
         self.touched_days: set[str] = set()
         self.db = sqlite3.connect(self.path)
         self.db.row_factory = sqlite3.Row
@@ -574,17 +544,39 @@ class NewsIndex:
         self._add_sections(aid, rel, body)
 
     def _add_sections(self, aid: str, rel: str, body: str) -> None:
-        for i, sec in enumerate(article_content_sections(body, rel), 1):
+        for i, sec in enumerate(self._sections(rel, body), 1):
             sid = f"{aid}-{i}"
             self.db.execute("INSERT INTO sections VALUES (?,?,?,?,?,?)",
                             (sid, aid, i, sec["title"], sec["start"], sec["end"]))
             self.db.execute("INSERT INTO sections_fts VALUES (?,?,?,?)",
                             (sec["title"], body[sec["start"]:sec["end"]], aid, sid))
 
+    def _sections(self, rel: str, body: str) -> list[dict]:
+        """The article's sections. The model's division is kept by the text's hash, so an article that
+        is indexed again (a new link, a merged topic) does not cost another model call."""
+        if not self.splitter:
+            return article_content_sections(body, rel)
+        key = hashlib.sha1(body.encode("utf-8")).hexdigest()
+        row = self.db.execute("SELECT sections FROM section_cache WHERE body_hash = ?", (key,)).fetchone()
+        if row:
+            return json.loads(row[0])
+        asked: list[bool] = []
+
+        def splitter(texts):
+            answer = self.splitter(texts)
+            asked.append(bool(answer))
+            return answer
+
+        sections = article_content_sections(body, rel, splitter=splitter)
+        if asked == [True]:
+            self.db.execute("INSERT OR REPLACE INTO section_cache VALUES (?, ?)", (key, json.dumps(sections)))
+        return sections
+
     def rebuild_sections(self, base: Path) -> int:
         """Cut every indexed article into sections again with the current splitter. Nothing else in the
         index (entities, relations, links, tree) is touched. Returns how many articles were done."""
         done = 0
+        self.db.execute("DELETE FROM section_cache")     # ask the model again
         for r in self.db.execute("SELECT id, raw FROM articles").fetchall():
             try:
                 _meta, body = read_article(base / r["raw"])

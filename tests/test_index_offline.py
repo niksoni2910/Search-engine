@@ -511,23 +511,25 @@ def main() -> int:
                 second = "raised"
         check("wiki update refused while another runs", second, 3)
 
-    # ---- a long text saved as one run of text is cut at its own headings ----
-    filler = lambda w: (" " + w) * 200 + ". "           # about 1,200 characters of text without headings
-    run_on = ("Introduction text. " + filler("alpha") + "1. Short Title and Commencement (1) These Directions shall be called X. "
-              "2. Applicability These Directions apply to banks. " + filler("beta") +
-              "3. Definitions (1) In these Directions the terms mean the following. " + filler("gamma") +
-              "Inter - bank deposit (1) The deposits kept with any single bank shall not exceed 5 per cent of deposits. "
-              "(2) The bank shall report the limit to the regulator every quarter in the prescribed format. "
-              "Aggregate limit on unsecured advances The aggregate shall not exceed 15 per cent. " + filler("delta"))
-    secs = newsindex.article_content_sections(run_on, "raw/x.md")
-    titles = [s["title"] for s in secs]
-    holder = [s["title"] for s in secs if "single bank shall not exceed" in run_on[s["start"]:s["end"]]]
-    check("run-on text: sections carry their own headings",
-          (any(x.startswith("3. Definitions") for x in titles), holder), (True, ["3. Definitions: Inter - bank deposit"]))
-    check("run-on text: no section is longer than the limit", max(s["end"] - s["start"] for s in secs) <= 2400, True)
-    plain = "word " * 1500                                 # no headings at all: equal pieces as before
-    check("no headings: equal pieces", all(s["title"].startswith("Article body")
-                                           for s in newsindex.article_content_sections(plain, "raw/y.md")), True)
+    # ---- a long article is divided and titled by the model ----
+    body = " ".join(f"Sentence number {i} about one matter." for i in range(400))      # about 15,000 characters
+    seen = []
+    def fake(texts):
+        seen.extend(texts)
+        return [{"start": 1, "title": "Opening"}, {"start": 9, "title": "The new limit"}, {"start": 999, "title": "x"}]
+    secs = newsindex.article_content_sections(body, "raw/x.md", splitter=fake)
+    check("model sections: its titles, in order", list(dict.fromkeys(s["title"].split(" (part")[0] for s in secs)),
+          ["Opening", "The new limit"])
+    check("model sections: cover the whole text without gaps",
+          (secs[0]["start"], secs[-1]["end"], all(a["end"] == b["start"] for a, b in zip(secs, secs[1:]))),
+          (0, len(body), True))
+    check("model sections: no section is longer than the limit", max(s["end"] - s["start"] for s in secs) <= 2400, True)
+    check("model sections: passages reach the model whole", " ".join(seen) == body, True)
+    check("a failed model call cuts by size", all(s["title"].startswith("Article body") for s in
+          newsindex.article_content_sections(body, "raw/y.md", splitter=lambda t: None)), True)
+    asked = []
+    newsindex.article_content_sections("short text", "raw/z.md", splitter=lambda t: asked.append(1))
+    check("a short article is not sent to the model", asked, [])
     print("ALL TESTS PASSED" if OK else "SOME TESTS FAILED")
     return 0 if OK else 1
 

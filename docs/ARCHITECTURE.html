@@ -113,20 +113,39 @@ pageindex/&lt;year&gt;/&lt;month&gt;/&lt;day&gt;.json  domain, topic, story, art
 <tr><td><code>stories</code></td><td>Articles about the same event within a few days</td></tr>
 <tr><td><code>places</code>, <code>sections</code></td><td>Tree position, and section offsets in the body</td></tr>
 </table></div>
-<p>Long official documents are often saved as one run of text. They are split at numbered headings and sub-headings, each section titled with its heading; without three headings the text is cut into equal passages. <code>python wiki_update.py --resection</code> rebuilds sections without the model.</p>
+<p>An article longer than about 4,800 characters is divided into sections by the model: it sees numbered short passages and says where each section starts and what to call it. The result is cached; if the call fails the text is cut by size. <code>python wiki/update.py --resection</code> asks the model again for every article.</p>
 
 <h2 id="questions">Questions</h2>
 <p><code>wiki_query.py</code> answers from the index and the PageIndex. <code>ask.py</code> (<code>ask.bat</code> on Windows) runs one question or an interactive session, and keeps no memory between questions.</p>
 <ol class="steps">
   <li><b>Read the question.</b> Personal numbers and addresses are masked. Dates and names are read without the model.</li>
   <li><b>Gather candidates</b> from the entity graph, a walk of the PageIndex (up to four model calls) and linked articles. Full-text search is a fallback: when too few are found, or fewer than two titles match the question.</li>
-  <li><b>Pick articles.</b> Candidates are scored before the pick; question words found in a title count for more when they are rare, and add at most 2 points. The model chooses up to eight from one line per candidate. Linked articles and siblings (same title apart from numbers or dates) are added.</li>
+  <li><b>Pick articles.</b> See how articles are ranked, below. The model chooses up to eight from one line per candidate. Linked articles and siblings (same title apart from numbers or dates) are added.</li>
   <li><b>Read evidence.</b> Short articles are read whole. For long documents the model chooses sections by heading, in one call for all of them.</li>
   <li><b>Check the evidence.</b> If it shares almost none of the question's words, the answer is "Not found".</li>
   <li><b>Answer</b> with numbered citations.</li>
   <li><b>Check the answer.</b> A sentence whose names or figures are not in its cited source is re-cited to the source (or pair) that has them, otherwise removed. Links and HTML are stripped.</li>
 </ol>
 <p class="note">The answer check tests names and figures, not meaning. A sentence can pass with its parties or conditions mixed up.</p>
+<h3>How articles are ranked</h3>
+<p>The program chooses up to 25 candidates using points; the model then chooses up to eight of those.</p>
+<p><b>1. Collect candidates</b> from articles that mention a name in the question, articles the PageIndex walk reaches, and keyword search (only when there are fewer than eight, or fewer than two titles share three words with the question).</p>
+<p><b>2. Score.</b> An article found several ways adds up its points.</p>
+<div class="wrap"><table>
+<tr><th>Signal</th><th>Points</th></tr>
+<tr><td>Names a specific entity from the question</td><td>1.0 (0.3 if only very common names were found)</td></tr>
+<tr><td>Question words in its title, for articles matched by name</td><td>up to 1 per word, more for rarer words; at most 2 in total</td></tr>
+<tr><td>Found by the PageIndex walk</td><td>1.0</td></tr>
+<tr><td>Found by keyword search</td><td>up to 0.6, less for lower positions</td></tr>
+<tr><td>Each extra way it was found, including a link to another candidate</td><td>0.3</td></tr>
+<tr><td>Recency, counted back from the newest candidate</td><td>0.4 within 3 days, 0.25 within 14, 0.1 within 60</td></tr>
+</table></div>
+<p>The highest 25 go forward, newer first on a tie. For "latest" or "most recent" questions, up to three of the newest reports with matching titles are moved to the top.</p>
+<p><b>3. Model pick.</b> The model sees one line per candidate, in points order but without the points or full text:</p>
+<pre><code>id | date | title | first 160 characters of the summary | linked: ...</code></pre>
+<p>It returns up to eight ids, possibly fewer or none. It is told to take direct answers first, cover both sides of a comparison, and prefer newer articles only on a tie. If the call fails twice, the top eight by points are used.</p>
+<p><b>4. After the pick.</b> Up to two linked articles and two siblings from the same 25 are added, within eight in total. The set is sorted newest first, so <code>[1]</code> in an answer is the latest article, not the best match.</p>
+<p>An article can be missed by ranking below 25, or by being passed over because its title and summary do not show what is inside. <code>--show-candidates</code> prints the 25.</p>
 <h3>Options and switches</h3>
 <div class="wrap"><table>
 <tr><th>Option or switch</th><th>Effect</th></tr>

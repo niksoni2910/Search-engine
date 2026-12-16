@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search-engine architecture (RTX 5080 PC)</title>
+<style>
+  :root { --bg:#fbfbfa; --card:#fff; --ink:#1d2126; --muted:#5d6570; --line:#dcdfe3; --accent:#1f6feb; --soft:#eef4ff; --warn:#fff6e0; --warnline:#e3b341; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111418; --card:#1a1f25; --ink:#e6e8eb; --muted:#9aa4af; --line:#2f363e; --accent:#6ea8ff; --soft:#172338; --warn:#2b2410; --warnline:#8a6d1c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 30px; margin: 0 0 8px; }
+  h2 { font-size: 22px; margin: 44px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 26px 0 8px; }
+  a { color: var(--accent); }
+  nav { display:flex; flex-wrap:wrap; gap:8px; margin:18px 0 8px; }
+  nav a { text-decoration:none; border:1px solid var(--line); background:var(--card); border-radius:999px; padding:4px 12px; font-size:14px; }
+  code { font: 13.5px ui-monospace, Menlo, Consolas, monospace; background:var(--soft); padding:1px 5px; border-radius:4px; }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; overflow-x:auto; }
+  pre code { background:none; padding:0; }
+  .wrap { overflow-x:auto; }
+  table { border-collapse: collapse; width:100%; background:var(--card); font-size:14.5px; }
+  th, td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:var(--soft); }
+  .flow { display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin:14px 0; }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; flex:1 1 150px; }
+  .box b { display:block; }
+  .box span { color:var(--muted); font-size:13.5px; }
+  .arrow { align-self:center; color:var(--muted); font-size:20px; }
+  .steps { counter-reset: s; list-style:none; padding:0; }
+  .steps > li { counter-increment:s; position:relative; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px 10px 52px; margin:0 0 6px; }
+  .steps > li::before { content:counter(s); position:absolute; left:14px; top:11px; width:26px; height:26px; border-radius:50%; background:var(--accent); color:#fff; font-size:13px; text-align:center; line-height:26px; }
+  .down { text-align:center; color:var(--muted); line-height:1; margin:0 0 6px; }
+  .note { background:var(--warn); border-left:4px solid var(--warnline); padding:10px 14px; border-radius:6px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Search-engine architecture: RTX 5080 Windows PC</h1>
+<p>The project collects finance and fintech news (with a focus on NPCI), turns it into a local wiki and answers questions from it with citations. A local Ollama model does all the reading; article text is not sent to a remote model.</p>
+<p class="note"><b>Check before relying on this.</b> The settings file describes this PC as having a 32 GB GPU, but an RTX 5080 has 16 GB. The configured model is 23 GB, so on 16 GB part of it would run from system memory and be much slower. Nothing in this document has been measured on this PC.</p>
+<h2>Overview</h2>
+<div class="flow"><div class="box"><b>Discover</b><span>SearXNG, Google News RSS, fixed feeds</span></div><div class="arrow">&rarr;</div><div class="box"><b>crawl.py</b><span>fetch, filter, save full articles</span></div><div class="arrow">&rarr;</div><div class="box"><b>wiki\update.py</b><span>model summarises; index, links, PageIndex</span></div><div class="arrow">&rarr;</div><div class="box"><b>wiki\query.py</b><span>answers with citations</span></div></div>
+<h2>Machine and model</h2>
+<div class="wrap"><table>
+<tr><th>Setting (profile <code>rtx_5080</code>)</th><th>Value</th></tr>
+<tr><td><code>model</code></td><td><code>qwen3.6:35b</code> (Qwen3.6-35B-A3B, 23 GB)</td></tr>
+<tr><td><code>url</code></td><td><code>http://localhost:11434</code> (Ollama)</td></tr>
+<tr><td><code>num_ctx</code></td><td>65,536 tokens</td></tr>
+<tr><td><code>max_chars</code></td><td>60,000 characters of an article read at indexing</td></tr>
+<tr><td><code>max_files</code></td><td>0: every new article in one run</td></tr>
+<tr><td><code>think</code></td><td>false</td></tr>
+</table></div>
+<p><code>wiki.profile: auto</code> picks this profile on any machine that is not a Mac. Settings are in <code>config/settings.yml</code>.</p>
+<h2>Setup and daily use</h2>
+<div class="wrap"><table>
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td><code>scripts\setup.bat</code></td><td>Creates <code>.venv</code> and installs requirements</td></tr>
+<tr><td><code>ollama pull qwen3.6:35b</code></td><td>Downloads the model, once</td></tr>
+<tr><td><code>scripts\start_searxng.bat</code></td><td>Starts search (Docker); optional</td></tr>
+<tr><td><code>scripts\run_full_update.bat</code></td><td>Crawl, start Ollama if needed, then wiki update</td></tr>
+<tr><td><code>scripts\schedule_every_3_hours.bat</code></td><td>Windows task <code>FinanceNewsCrawler</code> runs the full update</td></tr>
+<tr><td><code>scripts\ask.bat</code></td><td>Question CLI</td></tr>
+<tr><td><code>scripts\run_wiki_query.bat</code></td><td>One question, with all options</td></tr>
+<tr><td><code>scripts\run_tests.bat</code></td><td>Offline tests</td></tr>
+</table></div>
+<h2>Crawl</h2>
+<ol class="steps">
+<li><b>Discover.</b> SearXNG searches every keyword; Google News RSS is used when SearXNG cannot be reached; fixed feeds include RBI, SEBI, the Federal Reserve and the ECB.</li>
+<li><b>Skip known items.</b> <code>data\crawler.db</code> records handled links and near-duplicate headlines.</li>
+<li><b>Fetch.</b> Honours <code>robots.txt</code>, waits between requests to a site, extracts the text with Trafilatura.</li>
+<li><b>Filter.</b> Keyword and context rules; non-English pages are dropped.</li>
+<li><b>Save.</b> Only full articles. A page without full text is recorded as failed and retried later. Files go to <code>wiki_inbox\raw\&lt;domain&gt;\YYYY\MM\DD\</code>.</li>
+</ol>
+<h2>Wiki update</h2>
+<ol class="steps">
+<li><b>Screen.</b> An article with text aimed at a model is listed in <code>quarantine.txt</code> and not indexed.</li>
+<li><b>Summarise.</b> The model reads up to 60,000 characters and returns topic, summary, NPCI relevance and impact, law or scam flags, organisations and relations.</li>
+<li><b>Ground.</b> Figures, dates and names that are not in the article are dropped.</li>
+<li><b>Store and index.</b> <code>wiki_entries.db</code> and <code>news_index.db</code>; the model divides long articles into titled sections.</li>
+<li><b>Link and merge.</b> Follow-ups, reactions and contradictions; duplicate topics are merged.</li>
+<li><b>Write pages.</b> Topic and entity pages, contact lists and the PageIndex.</li>
+</ol>
+<h2>Answering a question</h2>
+<ol class="steps">
+<li><b>Read the question.</b> Personal data is masked; dates and names are read without the model.</li>
+<li><b>Gather candidates.</b> Articles naming the entities, a PageIndex walk (up to four model calls), and keyword search as a fallback.</li>
+<li><b>Score.</b> The best 25 go forward (table below).</li>
+<li><b>Pick.</b> The model chooses up to 8 from date, title, short summary and links. Up to 2 linked and 2 sibling articles are added within 8.</li>
+<li><b>Read evidence.</b> See the reading budget below.</li>
+<li><b>Answer.</b> If the evidence does not match the question, the reply is Not found. Otherwise the model answers with citations.</li>
+<li><b>Check.</b> A sentence whose names or figures are not in its cited source is re-cited or removed; links and HTML are stripped.</li>
+</ol>
+<h3>Ranking points</h3>
+<div class="wrap"><table>
+<tr><th>Signal</th><th>Points</th></tr>
+<tr><td>Names a specific entity from the question</td><td>1.0 (0.3 if only very common names were found)</td></tr>
+<tr><td>Question words in the title, for articles matched by name</td><td>up to 1 per word, more for rarer words; at most 2</td></tr>
+<tr><td>Found by the PageIndex walk</td><td>1.0</td></tr>
+<tr><td>Found by keyword search</td><td>up to 0.6</td></tr>
+<tr><td>Each extra way it was found</td><td>0.3</td></tr>
+<tr><td>Recency from the newest candidate</td><td>0.4 within 3 days, 0.25 within 14, 0.1 within 60</td></tr>
+</table></div>
+<h3>Reading budget at 65,536</h3>
+<p>The chosen articles share about 131,000 characters, and each may use at most 16,000. Eight articles can therefore each have their full 16,000. A document longer than that still has its opening and model-chosen sections read, not the whole text. The 16,000 limit is set in the code (<code>MAX_CHARS_PER_ARTICLE</code>), not by the machine.</p>
+<h2>Guardrails</h2>
+<div class="wrap"><table>
+<tr><th>Guardrail</th><th>When</th></tr>
+<tr><td>Article text fenced as data; suspicious articles quarantined or left out</td><td>Indexing and answering</td></tr>
+<tr><td>Email, phone, card, Aadhaar, PAN and UPI ID masked in questions</td><td>Before use</td></tr>
+<tr><td>OFFICIAL only for regulator and government web addresses</td><td>Evidence headers</td></tr>
+<tr><td>No investment, tax or legal advice</td><td>Answer prompt</td></tr>
+<tr><td>Not found on weak evidence; links and HTML removed</td><td>Before and after the answer</td></tr>
+</table></div>
+<p>They are pattern based and lower risk without removing it. Personal data inside stored articles is not masked.</p>
+<h2>Data and locks</h2>
+<div class="wrap"><table>
+<tr><th>Path</th><th>Holds</th></tr>
+<tr><td><code>data\crawler.db</code></td><td>Every link handled</td></tr>
+<tr><td><code>wiki_inbox\raw\</code></td><td>Saved articles, never edited</td></tr>
+<tr><td><code>wiki_inbox\wiki_entries.db</code></td><td>One model record per article</td></tr>
+<tr><td><code>wiki_inbox\news_index.db</code></td><td>Search, entities, links, sections</td></tr>
+<tr><td><code>wiki_inbox\wiki\</code></td><td>Wiki pages and PageIndex</td></tr>
+<tr><td><code>data\crawler.lock</code></td><td>One crawl at a time</td></tr>
+<tr><td><code>wiki_inbox\.wiki_update.lock</code></td><td>One wiki update at a time</td></tr>
+<tr><td><code>logs\crawler.log</code></td><td>Run log</td></tr>
+</table></div>
+</main>
+</body>
+</html>
