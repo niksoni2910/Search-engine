@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import re
 import sys
 import time
@@ -46,6 +47,7 @@ MAX_CHILDREN = 3          # branches the model may open at each tree level
 MAX_TREE_CALLS = 4        # model calls spent walking the tree (years and months with
                           # three or fewer children open without a call)
 MAX_SHORTLIST = 25        # candidates shown to the model for the final pick
+TITLE_POINTS_CAP = 2.0    # most points shared title words can add, so they don't drown the other signals
 OPENING_SECTIONS = 2              # always read the first pieces of a long document (scope, status, start date)
 SECTIONS_PER_ARTICLE = 6          # pieces of one long document sent to the model (about 2,400 characters each)
 MODEL_PICKS_SECTIONS = True      # True: one more model call per long document to choose its sections (slower)
@@ -361,9 +363,10 @@ def gather(idx: newsindex.NewsIndex, tree: dict | None, question: str, dates, ch
     # question's words come first, then newer ones, and only then the cap.
     # This is not a search of the rest of the archive.
     named = idx.entity_articles(ids, dates, limit=None, newest=True)
-    for a in rank_named(named, question):
-        overlap = len(newsindex._stems(question) & newsindex._stems(a.get("title") or ""))
-        add(a, "names: " + ", ".join(e["name"] for e in specific[:3]), weight + overlap)
+    weights = word_weights([r["title"] for r in idx.db.execute("SELECT title FROM articles")])
+    for a in rank_named(named, question, weights=weights):
+        points = min(TITLE_POINTS_CAP, title_overlap(question, a.get("title"), weights))
+        add(a, "names: " + ", ".join(e["name"] for e in specific[:3]), weight + points)
     facts = idx.relations_about(ids, dates, limit=30)
     if use_tree and tree:
         pruned = _prune(tree["root"], dates)
@@ -463,12 +466,28 @@ def add_siblings(chosen: list[dict], pool: list[dict], question: str, limit: int
     return out
 
 
-def rank_named(articles: list[dict], question: str, limit: int = MAX_SHORTLIST) -> list[dict]:
-    """Articles that already name the question's entities: more question words
+def word_weights(titles: list[str]) -> dict[str, float]:
+    """Word -> how telling it is, from near 0 (in almost every title) to near 1 (in one title)."""
+    counts: dict[str, int] = {}
+    for title in titles:
+        for w in newsindex._stems(title or ""):
+            counts[w] = counts.get(w, 0) + 1
+    top = math.log(len(titles) + 1) or 1.0
+    return {w: math.log((len(titles) + 1) / (n + 1)) / top for w, n in counts.items()}
+
+
+def title_overlap(question: str, title, weights: dict[str, float] | None = None) -> float:
+    """The question words found in a title, rare ones counting for more (1 each without `weights`)."""
+    shared = newsindex._stems(question) & newsindex._stems(title or "")
+    return sum((weights or {}).get(w, 1.0) for w in shared)
+
+
+def rank_named(articles: list[dict], question: str, limit: int = MAX_SHORTLIST,
+               weights: dict[str, float] | None = None) -> list[dict]:
+    """Articles that already name the question's entities: more telling question words
     in the title first, then newer. Not a search of the rest of the archive."""
-    words = newsindex._stems(question)      # 'suspended' also finds 'suspends', 'suspension'
     ranked = sorted(articles, key=lambda a: (
-        len(words & newsindex._stems(a.get("title") or "")),
+        title_overlap(question, a.get("title"), weights),
         str(a.get("date") or ""),
     ), reverse=True)
     return ranked[:limit]

@@ -147,7 +147,7 @@ flowchart TD
 
 1. **Read the question.** Personal numbers and addresses are masked. Dates ("today", "this week", "since 1 December") and names are read without the model.
 2. **Gather candidates** from the entity graph, a walk of the PageIndex (up to four model calls), and articles linked to those found. Full-text search is a fallback: it runs when that set is smaller than the article cap, or when fewer than two candidate titles share three words with the question. For "latest" or "most recent" questions the newest reports of that kind are listed first.
-3. **Pick articles.** The model chooses up to eight from one line per candidate (date, title, short summary, linked items). Up to two linked articles and up to two siblings (the same title except for numbers, dates or months) are then added.
+3. **Pick articles.** Candidates are scored before the pick; question words found in a title count for more when they are rare, and add at most 2 points. The model chooses up to eight from one line per candidate (date, title, short summary, linked items). Up to two linked articles and up to two siblings (the same title except for numbers, dates or months) are then added.
 4. **Read the evidence.** Each article gets a share of about `num_ctx * 2` characters; short ones are read whole. For long documents the model chooses the sections from their headings, in one call when two or more need a choice.
 5. **Answer and check.** The answer cites numbered sources. A sentence whose names or figures are not in its cited source is re-cited to the source, or pair of sources, that holds them, and otherwise removed. The check does not test meaning, so a sentence can pass with its parties or conditions mixed up.
 

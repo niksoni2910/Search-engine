@@ -307,6 +307,10 @@ def main() -> None:
         ["Second Meeting of Payments Regulatory Board"],
         "RBI PRB Digital Payment Review",
         ["RBI Payments Regulatory Board reviews digital payment security measures"])
+    # Rare words count for more than common ones.
+    w = wiki_query.word_weights(["RBI bank rules", "RBI bank fines", "RBI bank data", "Sovereign gold redemption"])
+    assert wiki_query.title_overlap("RBI bank gold", "Gold prices", w) > wiki_query.title_overlap("RBI bank gold", "RBI bank", w)
+    assert wiki_query.title_overlap("RBI bank", "RBI bank rules") == 2
     ranked = wiki_query.rank_named([
         {"title": "NSE changes tick size", "date": "2026-12-11"},
         {"title": "NSE market value tops Rs 6 lakh crore", "date": "2026-12-10"},

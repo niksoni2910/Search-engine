@@ -120,7 +120,7 @@ pageindex/&lt;year&gt;/&lt;month&gt;/&lt;day&gt;.json  domain, topic, story, art
 <ol class="steps">
   <li><b>Read the question.</b> Personal numbers and addresses are masked. Dates and names are read without the model.</li>
   <li><b>Gather candidates</b> from the entity graph, a walk of the PageIndex (up to four model calls) and linked articles. Full-text search is a fallback: when too few are found, or fewer than two titles match the question.</li>
-  <li><b>Pick articles.</b> The model chooses up to eight from one line per candidate. Linked articles and siblings (same title apart from numbers or dates) are added.</li>
+  <li><b>Pick articles.</b> Candidates are scored before the pick; question words found in a title count for more when they are rare, and add at most 2 points. The model chooses up to eight from one line per candidate. Linked articles and siblings (same title apart from numbers or dates) are added.</li>
   <li><b>Read evidence.</b> Short articles are read whole. For long documents the model chooses sections by heading, in one call for all of them.</li>
   <li><b>Check the evidence.</b> If it shares almost none of the question's words, the answer is "Not found".</li>
   <li><b>Answer</b> with numbered citations.</li>
