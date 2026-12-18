@@ -409,7 +409,9 @@ def main() -> None:
     assert wiki_query.split_budget(16384, [1700, 16000, 16000, 1200]) == [1700, 6742, 6742, 1500]
     assert wiki_query.split_budget(16384, [5000, 6000]) == [5000, 6000]
     assert wiki_query.split_budget(16384, [None, None]) == [8192, 8192]
-    assert wiki_query.split_budget(16384, [30000]) == [16000]
+    assert wiki_query.split_budget(16384, [30000], cap=16000) == [16000]
+    assert wiki_query.split_budget(16384, [30000]) == [16384]      # the default cap leaves the share to the context window
+    assert wiki_query.split_budget(65536, [30000, 1700]) == [30000, 1700]
     assert wiki_query.without_title_words(
         "How did the final concentration risk directions cap deposits kept with a single bank?",
         "Rural Co-operative Banks - Concentration Risk Management Directions, 2026") == \

@@ -43,17 +43,17 @@
 <p>The project collects finance and fintech news (with a focus on NPCI), keeps the relevant articles, and turns them into a local wiki that can be questioned. Article text stays on this machine: a local Ollama model reads it, and nothing is sent to a remote model API.</p>
 <p>One full pass is <code>python run_all.py</code>. It prepares the environment, starts search and the model if they are down, crawls, then updates the wiki. A failed step stops the later ones.</p>
 <nav>
-  <a href="#overview">Overview</a><a href="#config">Configuration</a><a href="#crawl">Crawl</a><a href="#wiki">Wiki update</a><a href="#questions">Questions</a><a href="#guard">Guardrails</a><a href="#eval">Evaluation</a><a href="#run">Processes</a>
+  <a href="#overview">Overview</a><a href="#config">Configuration</a><a href="#crawl">Crawl</a><a href="#wiki">Wiki update</a><a href="#questions">Questions</a><a href="#hardware">Hardware profiles</a><a href="#guard">Guardrails</a><a href="#eval">Evaluation</a><a href="#run">Processes</a>
 </nav>
 
 <h2 id="overview">Overview</h2>
 <div class="flow">
   <div class="box"><b>Discover</b><span>SearXNG, Google News RSS, fixed RSS feeds</span></div><div class="arrow">&rarr;</div>
   <div class="box"><b>crawl.py</b><span>dedupe, fetch, extract, filter, save Markdown</span></div><div class="arrow">&rarr;</div>
-  <div class="box"><b>wiki_update.py</b><span>summarise, index, link, write wiki and PageIndex</span></div><div class="arrow">&rarr;</div>
-  <div class="box"><b>wiki_query.py</b><span>answers with citations; <code>ask.py</code> is the CLI</span></div>
+  <div class="box"><b>wiki/update.py</b><span>summarise, index, link, write wiki and PageIndex</span></div><div class="arrow">&rarr;</div>
+  <div class="box"><b>wiki/query.py</b><span>answers with citations; <code>wiki/ask.py</code> is the CLI</span></div>
 </div>
-<p><code>guardrails.py</code> applies to both the wiki update and the answers.</p>
+<p><code>wiki/guardrails.py</code> applies to both the wiki update and the answers.</p>
 
 <h2 id="config">Configuration</h2>
 <div class="wrap"><table>
@@ -63,7 +63,7 @@
 <tr><td><code>prompts/local_article.md</code></td><td>How the model reads one article</td></tr>
 <tr><td><code>prompts/topic_merge.md</code></td><td>How the model decides two topics are the same subject</td></tr>
 <tr><td><code>prompts/article_links.md</code></td><td>How the model links a new article to an earlier one</td></tr>
-<tr><td><code>prompts/daily_wiki_update.md</code></td><td>Prompt for the older Claude-CLI path, <code>wiki_update_claude.py</code></td></tr>
+<tr><td><code>prompts/daily_wiki_update.md</code></td><td>Prompt for the older Claude-CLI path, <code>wiki/update_claude.py</code></td></tr>
 </table></div>
 <p><code>crawler/config.py</code> loads both YAML files. Keyword groups fall into two pools, <code>hot</code> and <code>all</code>, and both are searched on every run. <code>A + B</code> terms are searched together and match an article containing both.</p>
 
@@ -87,12 +87,12 @@
 <p>Dates are India Standard Time. The run log is <code>logs/crawler.log</code>.</p>
 
 <h2 id="wiki">Wiki update</h2>
-<p><code>wiki_update.py</code> runs after a crawl, one at a time (<code>&lt;output_dir&gt;/.wiki_update.lock</code>). Hardware profiles are under <code>wiki:</code> in the settings (<code>mac_16gb</code>, <code>rtx_5080</code>). <code>--first FILE</code> indexes listed files first.</p>
+<p><code>wiki/update.py</code> runs after a crawl, one at a time (<code>&lt;output_dir&gt;/.wiki_update.lock</code>). The model and its sizes come from a hardware profile (see Hardware profiles). <code>--first FILE</code> indexes listed files first.</p>
 <ol class="steps">
   <li><b>Screen.</b> An article whose text tries to instruct a model is not indexed; it is listed in <code>quarantine.txt</code>.</li>
-  <li><b>Summarise.</b> One model call returns topic, summary, NPCI relevance and impact, business lines, law or scam flags, organisations and relations.</li>
-  <li><b>Store.</b> <code>entrystore.py</code> writes one row per article in <code>wiki_entries.db</code>. Raw files are never edited.</li>
-  <li><b>Index.</b> <code>newsindex.py</code> updates <code>news_index.db</code> for new or changed articles.</li>
+  <li><b>Summarise.</b> One model call reads up to <code>max_chars</code> of the text (12,000 on the Mac profile, 60,000 on the RTX profile) and returns topic, summary, NPCI relevance and impact, business lines, law or scam flags, organisations and relations.</li>
+  <li><b>Store.</b> <code>wiki/entrystore.py</code> writes one row per article in <code>wiki_entries.db</code>. Raw files are never edited.</li>
+  <li><b>Index.</b> <code>wiki/newsindex.py</code> updates <code>news_index.db</code> for new or changed articles.</li>
   <li><b>Link.</b> The model sees up to fifteen earlier articles, of any age, and may mark follows-up, reaction or contradicts. Same circular, same scam identifier and "proposed to in force" need no model.</li>
   <li><b>Merge topics.</b> Real duplicate topic names are merged and remembered.</li>
   <li><b>Write pages.</b> Topic and entity pages, contact lists, <code>article-links.md</code>, <code>relationships.json</code> and the PageIndex.</li>
@@ -116,12 +116,12 @@ pageindex/&lt;year&gt;/&lt;month&gt;/&lt;day&gt;.json  domain, topic, story, art
 <p>An article longer than about 4,800 characters is divided into sections by the model: it sees numbered short passages and says where each section starts and what to call it. The result is cached; if the call fails the text is cut by size. <code>python wiki/update.py --resection</code> asks the model again for every article.</p>
 
 <h2 id="questions">Questions</h2>
-<p><code>wiki_query.py</code> answers from the index and the PageIndex. <code>ask.py</code> (<code>ask.bat</code> on Windows) runs one question or an interactive session, and keeps no memory between questions.</p>
+<p><code>wiki/query.py</code> answers from the index and the PageIndex. <code>wiki/ask.py</code> (<code>scripts\ask.bat</code> on Windows) runs one question or an interactive session, and keeps no memory between questions.</p>
 <ol class="steps">
   <li><b>Read the question.</b> Personal numbers and addresses are masked. Dates and names are read without the model.</li>
   <li><b>Gather candidates</b> from the entity graph, a walk of the PageIndex (up to four model calls) and linked articles. Full-text search is a fallback: when too few are found, or fewer than two titles match the question.</li>
   <li><b>Pick articles.</b> See how articles are ranked, below. The model chooses up to eight from one line per candidate. Linked articles and siblings (same title apart from numbers or dates) are added.</li>
-  <li><b>Read evidence.</b> Short articles are read whole. For long documents the model chooses sections by heading, in one call for all of them.</li>
+  <li><b>Read evidence.</b> Each article gets a share of about <code>num_ctx * 2</code> characters, up to 40,000 each; short ones are read whole. For a long document that does not fit, the first 4,800 characters are read and the model chooses further sections from their titles, in one call for all long documents. The model made those sections when the article was indexed (see News index).</li>
   <li><b>Check the evidence.</b> If it shares almost none of the question's words, the answer is "Not found".</li>
   <li><b>Answer</b> with numbered citations.</li>
   <li><b>Check the answer.</b> A sentence whose names or figures are not in its cited source is re-cited to the source (or pair) that has them, otherwise removed. Links and HTML are stripped.</li>
@@ -159,20 +159,29 @@ pageindex/&lt;year&gt;/&lt;month&gt;/&lt;day&gt;.json  domain, topic, story, art
 <tr><td><code>SENTENCE_HELPERS</code> (off)</td><td>On: also quote the best-matching sentences to the model</td></tr>
 </table></div>
 <h3>Speed</h3>
-<p>Most of the time is the model reading prompts. Measured on a 16 GB M4 MacBook Air:</p>
+<p>Most of the time is the model reading its prompts. On the Mac, the default Bonsai model reads about 45 to 60 tokens per second and writes about 20, so a question takes 3 to 7 minutes. The earlier default, <code>qwen3.5:9b</code>, reads about 150 tokens per second and answers in 1 to 2 minutes, but got fewer of the test questions right. A larger context window is slower (about 17 to 25 percent) and lets the model read more of each long document.</p>
+
+<h2 id="hardware">Hardware profiles</h2>
+<p>The system is the same on both machines; the profile under <code>wiki:</code> in <code>config/settings.yml</code> sets the model and sizes. <code>wiki.profile: auto</code> picks <code>mac_16gb</code> on a Mac and <code>rtx_5080</code> otherwise, and <code>--profile NAME</code> overrides it for one run.</p>
 <div class="wrap"><table>
-<tr><th>Model</th><th>Reads (tokens/s)</th><th>Writes (tokens/s)</th></tr>
-<tr><td><code>qwen3.5:9b</code> (default)</td><td>about 150</td><td>about 20</td></tr>
-<tr><td><code>MichelRosselli/bonsai-27b</code> (1-bit)</td><td>about 45–60</td><td>about 20</td></tr>
+<tr><th></th><th><code>mac_16gb</code></th><th><code>rtx_5080</code></th></tr>
+<tr><td>Machine</td><td>MacBook Air M4, 16 GB unified memory</td><td>Windows PC with an RTX 5080</td></tr>
+<tr><td>Model</td><td><code>MichelRosselli/bonsai-27b</code> (1-bit, 4.4 GB)</td><td><code>qwen3.6:35b</code> (23 GB)</td></tr>
+<tr><td>Context (<code>num_ctx</code>)</td><td>16,384 tokens</td><td>65,536 tokens</td></tr>
+<tr><td>Evidence shared by the chosen articles</td><td>about 32,000 characters</td><td>about 131,000 characters</td></tr>
+<tr><td>Article text read when indexing (<code>max_chars</code>)</td><td>12,000 characters</td><td>60,000 characters</td></tr>
+<tr><td>Articles per wiki update (<code>max_files</code>)</td><td>50</td><td>0: all new articles</td></tr>
+<tr><td>Reasoning (<code>think</code>)</td><td>off</td><td>off</td></tr>
+<tr><td>Measured speed</td><td>reads about 45 to 60 tokens/s, writes about 20; a question takes 3 to 7 minutes</td><td>not measured</td></tr>
+<tr><td>Commands</td><td><code>.venv/bin/python wiki/ask.py</code>, <code>wiki/query.py</code>, <code>wiki/update.py</code></td><td><code>scripts\ask.bat</code>, <code>scripts\run_wiki_query.bat</code>, <code>scripts\run_full_update.bat</code></td></tr>
 </table></div>
-<p>A larger context window made answers slower there and no better.</p>
+<p class="note">The settings file calls the RTX machine a "32 GB GPU", but an RTX 5080 has 16 GB. The 23 GB model would then run partly from system memory and slowly. Check with <code>nvidia-smi</code> and <code>ollama ps</code> before relying on that profile.</p>
 
 <h2 id="guard">Guardrails</h2>
-<p>All are pattern or rule based: they lower risk and do not remove it.</p>
 <div class="wrap"><table>
 <tr><th>Guardrail</th><th>Where</th></tr>
 <tr><td>Article text is fenced as data; the model is told not to follow instructions in it</td><td>Indexing and answer prompts</td></tr>
-<tr><td>Articles with text aimed at a model are quarantined or left out</td><td><code>wiki_update.py</code>, <code>wiki_query.py</code></td></tr>
+<tr><td>Articles with text aimed at a model are quarantined or left out</td><td><code>wiki/update.py</code>, <code>wiki/query.py</code></td></tr>
 <tr><td>Links and HTML removed from answers (the source list is printed by the program)</td><td>After the answer</td></tr>
 <tr><td>Email, phone, card, Aadhaar, PAN and UPI ID in a question are masked</td><td>Before the question is used</td></tr>
 <tr><td>OFFICIAL only for regulator and government web addresses</td><td>Evidence headers</td></tr>
@@ -194,14 +203,15 @@ pageindex/&lt;year&gt;/&lt;month&gt;/&lt;day&gt;.json  domain, topic, story, art
 <h2 id="run">Processes and locks</h2>
 <div class="wrap"><table>
 <tr><th>Command</th><th>What it starts</th></tr>
-<tr><td><code>setup.bat</code></td><td>Creates <code>.venv</code> and installs requirements</td></tr>
+<tr><td><code>scripts\setup.bat</code></td><td>Creates <code>.venv</code> and installs requirements</td></tr>
 <tr><td><code>run_all.py</code></td><td>Environment, SearXNG, Ollama, crawl, wiki update</td></tr>
-<tr><td><code>run_crawler.bat</code></td><td>Crawl only</td></tr>
-<tr><td><code>run_wiki_update.bat</code></td><td>Wiki update only</td></tr>
-<tr><td><code>run_full_update.bat</code></td><td>Crawl then wiki update; the scheduled task</td></tr>
-<tr><td><code>schedule_every_3_hours.bat</code></td><td>Windows task <code>FinanceNewsCrawler</code></td></tr>
-<tr><td><code>ask.bat</code>, <code>run_wiki_query.bat</code></td><td>Questions</td></tr>
-<tr><td><code>run_tests.bat</code></td><td>Offline tests, no model or network</td></tr>
+<tr><td><code>scripts\run_crawler.bat</code></td><td>Crawl only</td></tr>
+<tr><td><code>scripts\run_wiki_update.bat</code></td><td>Wiki update only</td></tr>
+<tr><td><code>scripts\start_searxng.bat</code></td><td>Starts SearXNG (Docker)</td></tr>
+<tr><td><code>scripts\run_full_update.bat</code></td><td>Crawl then wiki update; the scheduled task</td></tr>
+<tr><td><code>scripts\schedule_every_3_hours.bat</code></td><td>Windows task <code>FinanceNewsCrawler</code></td></tr>
+<tr><td><code>scripts\ask.bat</code>, <code>scripts\run_wiki_query.bat</code></td><td>Questions</td></tr>
+<tr><td><code>scripts\run_tests.bat</code></td><td>Offline tests, no model or network</td></tr>
 </table></div>
 <p>SearXNG is optional; without it keyword search uses Google News. Ollama is needed for the wiki update and answers; without it new articles wait in <code>raw/</code>. Two locks keep runs apart: <code>data/crawler.lock</code> and <code>&lt;output_dir&gt;/.wiki_update.lock</code>.</p>
 </main>

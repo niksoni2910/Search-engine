@@ -48,10 +48,10 @@ MAX_TREE_CALLS = 4        # model calls spent walking the tree (years and months
                           # three or fewer children open without a call)
 MAX_SHORTLIST = 25        # candidates shown to the model for the final pick
 TITLE_POINTS_CAP = 2.0    # most points shared title words can add, so they don't drown the other signals
-OPENING_SECTIONS = 2              # always read the first pieces of a long document (scope, status, start date)
-SECTIONS_PER_ARTICLE = 6          # pieces of one long document sent to the model (about 2,400 characters each)
+OPENING_CHARS = 4800              # always read the start of a long document (scope, status, start date)
+SECTION_CHARS_PER_ARTICLE = 40000  # most text of one long document sent to the model, whatever size its sections are
 MODEL_PICKS_SECTIONS = True      # True: one more model call per long document to choose its sections (slower)
-MAX_CHARS_PER_ARTICLE = 16000     # the model is hosted locally: only its context window limits this
+MAX_CHARS_PER_ARTICLE = 40000     # the model is hosted locally: in practice its context window (num_ctx * 2 characters, shared) limits this
 
 SELECT_SCHEMA = {
     "type": "object",
@@ -664,8 +664,15 @@ def section_plan(idx, article: dict, body: str, budget: int) -> tuple[list[dict]
     # voluntary, who it covers, when it starts), so the first pieces are always read and the
     # model chooses the rest.
     avg = max(1, sum(int(r["end"]) - int(r["start"]) for r in rows) // len(rows)) if rows else 1
-    fit = max(1, min(SECTIONS_PER_ARTICLE, budget // avg))
-    opening = rows[:OPENING_SECTIONS if fit >= 5 else 1 if fit >= 3 else 0]
+    fit = max(1, min(SECTION_CHARS_PER_ARTICLE, budget) // avg)
+    opening, size = [], 0
+    for r in rows:                      # the first pieces, up to OPENING_CHARS, if there is room for more than them
+        if size >= OPENING_CHARS or (size + int(r["end"]) - int(r["start"]) > fit * avg // 2 and opening):
+            break
+        opening.append(r)
+        size += int(r["end"]) - int(r["start"])
+    if fit < 3:
+        opening = []
     return rows, opening, rows[len(opening):], fit - len(opening)
 
 
