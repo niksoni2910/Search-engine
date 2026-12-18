@@ -270,9 +270,9 @@ wiki:
   profile: auto
   profiles:
     mac_16gb:   # MacBook Air M4, 16 GB unified memory
-      model: "qwen3.5:9b"
+      model: "MichelRosselli/bonsai-27b"   # 1-bit, 4.4 GB; earlier: "qwen3.5:9b" (faster, less accurate)
       url: "http://localhost:11434"
-      num_ctx: 8192
+      num_ctx: 16384
       max_chars: 12000
       max_files: 50
     rtx_5080:   # Windows PC, 32 GB GPU
