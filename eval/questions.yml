@@ -1,52 +1,85 @@
 # Questions for the archive. raws are the articles that should appear in the
 # shortlist. Recall is how many of them are in the top k, before the model writes
-# an answer. Only articles in the news index are listed.
+# an answer. Only articles in the news index are listed (all are full-text articles).
+# Rewritten 2026-12-18 after headline-only articles were removed from the archive.
 - question: Why was SpiceJet stock suspended?
   k: 8
   raws:
-    - raw/2026/12/10/16/bse-suspends-spicejet-stock-trading-as-crisis-hit-airline-extends-flig-fe02fa.md
-    - raw/2026/12/10/16/india-s-bse-suspends-trading-in-shares-of-cash-strapped-spicejet-395c91.md
-    - raw/2026/12/10/16/spicejet-appeals-before-sat-against-bse-trading-suspension-hearing-on-0609f2.md
-    - raw/2026/12/10/16/spicejet-shareholders-may-get-weekly-trading-window-after-15-day-suspe-51190f.md
-    - raw/2026/12/10/16/spicejet-shares-suspended-from-trading-on-bse-company-contests-ruling-44693f.md
-    - raw/2026/12/10/16/spicejet-stock-suspended-from-trading-on-bse-co-appeals-order-before-s-1633b2.md
-    - raw/2026/12/10/16/spicejet-crisis-why-airlines-shareholders-cant-sell-their-shares-and-w-17b9f8.md
-    - raw/2026/12/10/16/want-spicejet-back-on-its-feet-says-aviation-minister-after-shares-sus-7fc69c.md
+  - raw/2026/12/10/16/bse-suspends-spicejet-stock-trading-as-crisis-hit-airline-extends-flig-fe02fa.md
+  - raw/2026/12/10/16/spicejet-appeals-before-sat-against-bse-trading-suspension-hearing-on-0609f2.md
+  - raw/2026/12/10/16/spicejet-shareholders-may-get-weekly-trading-window-after-15-day-suspe-51190f.md
+  - raw/companies-and-markets/2026/12/11/spicejet-seeks-december-31-deadline-as-sebi-flags-disclosure-lapses-mi-56b12f.md
+  - raw/financial-services-and-technology/2026/12/11/spicejet-faces-sebi-probe-as-chairman-ajay-singh-seeks-usd-195-million-d8c253.md
+  - raw/financial-services-and-technology/2026/12/11/spicejet-invokes-indigo-air-india-duopoly-in-arguments-against-bse-tra-035fb0.md
+  - raw/financial-services-and-technology/2026/12/11/spicejet-s-fundraising-plans-at-risk-why-airline-wants-sat-to-interven-c26f60.md
 - question: Why is Tata Sons facing pressure to list?
   k: 8
   raws:
-    - raw/2026/12/10/16/why-is-tata-sons-facing-pressure-to-list-fa6a7c.md
-    - raw/2026/12/10/16/tata-sons-vs-tata-trusts-the-rules-leadership-rift-and-battle-over-a-p-c611ab.md
-- question: What did the World Bank agree to finance in India?
+  - raw/financial-services-and-technology/2026/12/11/nirmala-sitharaman-rejects-rahul-gandhis-criticism-of-proposed-tata-so-4b0c9d.md
+  - raw/financial-services-and-technology/2026/12/11/sitharaman-refutes-rahul-gandhi-s-allegation-of-forced-tata-sons-listi-6b163c.md
+  - raw/financial-services-and-technology/2026/12/11/tata-dispute-should-be-resolved-internally-says-sitharaman-warns-of-br-69190d.md
+  - raw/financial-services-and-technology/2026/12/11/tata-sons-listing-sitharaman-responds-to-rahul-gandhi-s-you-re-next-wa-c97fa8.md
+- question: What did Reliance agree to pay the government to settle the KG basin gas dispute?
   k: 8
   raws:
-    - raw/2026/12/10/16/world-bank-backs-us-1-billion-financing-for-indian-solar-battery-stora-092167.md
+  - raw/financial-services-and-technology/2026/12/11/a-decade-long-gas-dispute-and-its-rs-16-371-crore-mediated-settlement-ae74ba.md
+  - raw/financial-services-and-technology/2026/12/11/reliance-to-pay-centre-16-371-crore-to-settle-kg-basin-gas-migration-d-de749d.md
+  - raw/policy-and-regulation/2026/12/11/reliance-agrees-to-pay-centre-in-settlement-of-kg-basin-claims-supreme-712834.md
 - question: What did the EU agree on the digital euro?
   k: 8
   raws:
-    - raw/2026/12/10/16/eu-agrees-digital-euro-in-push-to-break-reliance-on-visa-and-mastercar-f33c37.md
-    - raw/2026/12/10/16/digital-euro-deal-puts-spotlight-on-3-000-cap-protecting-bank-deposits-6b42a9.md
-    - raw/2026/12/10/16/digital-euro-moves-closer-to-reality-as-cyprus-prepares-for-2027-pilot-1e2830.md
-    - raw/2026/12/10/16/digital-euro-could-reprice-nexi-stock-and-european-payments-shares-2c7ed3.md
-- question: What did the Swiss National Bank decide on interest rates?
+  - raw/2026/12/10/16/eu-agrees-digital-euro-law-with-holding-caps-and-free-basic-payments-c77d55.md
+  - raw/2026/12/10/16/eu-agrees-on-deal-to-create-a-digital-version-of-the-euro-19d1bd.md
+  - raw/2026/12/10/16/eu-agrees-digital-euro-with-holding-cap-and-mandatory-acceptance-for-m-945375.md
+  - raw/2026/12/10/16/eu-lawmakers-agree-on-digital-euro-and-cash-protection-rules-023659.md
+- question: How big is Navi's IPO and what will the money be used for?
   k: 8
   raws:
-    - raw/2026/12/10/16/swiss-central-bank-holds-key-rate-with-inflationary-pressures-in-check-73062b.md
-    - raw/2026/12/10/16/swiss-central-bank-keeps-rate-unchanged-at-0-61321a.md
-    - raw/2026/12/10/16/swiss-franc-falls-after-snb-holds-rates-steady-c1f7f7.md
-    - raw/2026/12/10/16/swiss-national-bank-keeps-rates-unchanged-despite-rising-inflation-ris-65ffdb.md
-- question: Why did the NSE market value cross Rs 6 lakh crore?
+  - raw/companies-and-markets/2026/12/11/navi-files-for-3-000-crore-ipo-593a2c.md
+  - raw/companies-and-markets/2026/12/11/sachin-bansal-led-navi-files-drhp-for-3-000-crore-ipo-prosus-elevation-21d2d8.md
+- question: How did Encube Ethicals shares perform when they listed?
   k: 8
   raws:
-    - raw/2026/12/10/16/nse-s-market-value-tops-rs-6-lakh-crore-on-record-rally-712c14.md
-    - raw/2026/12/10/16/elite-entry-nse-enters-6-lakh-crore-m-cap-club-9th-most-valuable-compa-6708fd.md
-- question: What fee will SBI charge on RuPay debit cards?
+  - raw/2026/12/10/16/encube-ethicals-shares-list-at-nearly-45-premium-over-ipo-price-what-a-b7b5fe.md
+  - raw/companies-and-markets/2026/12/11/encube-ethicals-ipo-founder-sells-us-198-million-and-keeps-51-percent-1c0d16.md
+  - raw/companies-and-markets/2026/12/11/quadria-capital-secures-partial-exit-in-encube-ethicals-ipo-amid-stron-765fe2.md
+- question: What did the government say about SIM binding for messaging apps like WhatsApp?
   k: 8
   raws:
-    - raw/2026/12/10/16/sbi-rupay-debit-cards-won-t-be-free-for-some-customers-check-new-charg-964817.md
-    - raw/2026/12/10/16/sbi-to-levy-up-to-1-200-annual-fee-on-select-rupay-debit-cards-check-w-5226a5.md
-- question: Will NPCI extend the 30 percent UPI market share cap?
+  - raw/financial-services-and-technology/2026/12/11/govt-eases-sim-binding-mandate-directs-whatsapp-other-apps-to-adopt-ph-d63618.md
+  - raw/financial-services-and-technology/2026/12/11/govt-eases-sim-binding-rollout-for-whatsapp-telegram-no-sudden-cut-off-aeb1a1.md
+  - raw/fraud-and-cybersecurity/2026/12/11/dot-eases-sim-binding-rollout-to-curb-cyber-fraud-whatsapp-telegram-ex-459bc3.md
+- question: What is the expected size of India's trade deficit in November?
   k: 8
   raws:
-    - raw/2026/12/10/16/npci-likely-to-extend-30-upi-market-share-cap-deadline-again-7ab3ef.md
-    - raw/2026/12/10/16/upi-s-30-cap-may-face-another-delay-as-npci-weighs-mdr-85db9d.md
+  - raw/financial-services-and-technology/2026/12/11/india-s-trade-deficit-seen-narrowing-to-usd-33-6-billion-in-november-a-9b8eda.md
+  - raw/financial-services-and-technology/2026/12/11/india-trade-deficit-likely-narrowed-to-usd-33-6-billion-in-november-14720e.md
+- question: Who became Israel's new prime minister after the Knesset vote?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/gadi-eisenkot-confirmed-as-israel-s-new-prime-minister-after-knesset-v-c3e506.md
+  - raw/financial-services-and-technology/2026/12/11/gadi-eisenkot-sworn-in-as-israels-prime-minister-ending-benjamin-netan-d25e1b.md
+  - raw/global-finance/2026/12/11/israel-s-eisenkot-government-sets-record-with-10-women-ministers-5d79fc.md
+  - raw/global-finance/2026/12/11/new-israel-pm-eisenkot-vows-to-turn-page-as-netanyahu-urges-rallies-1a47d2.md
+  - raw/global-finance/2026/12/11/world-leaders-congratulate-israels-new-prime-minister-as-challenges-lo-74107c.md
+- question: Why did silver prices crash 64 percent from the record high?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/silver-price-crashes-64-from-record-high-will-2026-be-worst-year-for-w-46bfc0.md
+  - raw/global-finance/2026/12/11/silver-crashes-64-from-record-high-is-it-headed-for-its-worst-year-sin-e55bcd.md
+  - raw/global-finance/2026/12/11/silver-price-today-december-11-2026-silver-holds-at-rs-1-75-000-kg-des-251c11.md
+- question: How did Donald Trump react to the Fed rate hike?
+  k: 8
+  raws:
+  - raw/2026/12/10/16/let-our-country-grow-donald-trump-rebukes-fed-after-rate-increase-6aea3d.md
+  - raw/global-finance/2026/12/11/trump-rages-against-fed-for-killing-stock-market-after-massive-drop-am-a5bd95.md
+  - raw/policy-and-regulation/2026/12/11/trump-slams-fed-over-2-3-trillion-market-loss-calls-policy-insane-a72a78.md
+  - raw/policy-and-regulation/2026/12/11/is-fed-killing-market-trump-blames-interest-rate-policy-for-dow-crash-d623af.md
+  - raw/global-finance/2026/12/11/president-donald-trump-just-threw-the-federal-reserve-under-the-bus-ag-66569a.md
+- question: How did the three IPOs that listed on 11 December perform on debut?
+  k: 8
+  raws:
+  - raw/companies-and-markets/2026/12/11/ipo-listings-today-tmc-transformers-integris-medtech-and-travelstack-t-21a6a5.md
+  - raw/companies-and-markets/2026/12/11/tmc-transformers-shares-list-at-9-premium-on-nse-here-s-how-much-inves-2e8959.md
+  - raw/companies-and-markets/2026/12/11/integris-medtech-shares-list-at-1-5-premium-on-nse-here-s-how-much-inv-f60b09.md
+  - raw/companies-and-markets/2026/12/11/travelstack-tech-shares-make-flat-debut-on-bse-nse-after-ipo-sees-96-s-555898.md

@@ -589,6 +589,22 @@ def main() -> None:
         assert wiki_query.extract_notes("u", "m", 8192, False, "q", "t", "d", "x") == ""
     finally:
         wiki_query.requests.post = real_post
+    # Long articles: the opening stays word for word, later parts are condensed, nothing is dropped
+    body = "\n\n".join(f"Paragraph {i}. " + "word " * 80 for i in range(60))      # about 25,000 characters
+    head, parts = wiki_update.split_long(body, 4000, 3000)
+    assert head + "".join(parts) == body and len(head) <= 4000 and all(len(p) <= 3000 for p in parts)
+    short = "x" * 5
+    same, cond = wiki_update.fit_article("u", "m", 8192, body[:900], 1000)
+    assert (same, cond) == (body[:900], False)                                     # fits: untouched
+    calls = []
+    def fake(url, model, num_ctx, text, limit, think=False):
+        calls.append((len(text), limit)); return "Cap 5 per cent. " + short
+    out, cond = wiki_update.fit_article("u", "m", 8192, body, 10000, condense=fake)
+    assert cond and out.startswith(body[:200]) and "[Later part 1 of" in out and len(calls) >= 3, (len(calls), out[:80])
+    assert len(out) <= 12000 and "Cap 5 per cent." in out
+    def boom(*a, **k): raise RuntimeError("down")
+    out, cond = wiki_update.fit_article("u", "m", 8192, body, 10000, condense=boom)
+    assert cond and "[Later part 1 of" in out                                      # a failed part is cut, the run goes on
     print("ALL TESTS PASSED")
 
 

@@ -128,6 +128,71 @@ def ask_model(url: str, model: str, num_ctx: int, system: str, user: str,
     return json.loads(res.json()["message"]["content"])
 
 
+CONDENSE_SYSTEM = (
+    "You condense one part of a long finance or regulatory document so that nothing important is lost "
+    "when a model later reads it. Keep every name, organisation, law or circular number, date, figure, "
+    "percentage, amount, deadline, decision and condition that appears. Drop repetition, boilerplate, "
+    "navigation text and adverts. Write plain sentences or short bullet lines. Do not add anything that "
+    "is not in the text. Do not comment on the task. " + guardrails.DATA_RULE)
+
+
+def split_long(body: str, head_chars: int, chunk_chars: int) -> tuple[str, list[str]]:
+    """Split a long article into a head kept word for word and later parts of about `chunk_chars`,
+    cutting at paragraph ends where possible. Nothing is dropped: head + parts == body."""
+    def cut(start: int, size: int) -> int:
+        end = min(start + size, len(body))
+        if end >= len(body):
+            return len(body)
+        for sep in ("\n\n", "\n", ". ", " "):
+            at = body.rfind(sep, start + size // 2, end)
+            if at != -1:
+                return at + len(sep)
+        return end
+    first = cut(0, head_chars)
+    parts, pos = [], first
+    while pos < len(body):
+        nxt = cut(pos, chunk_chars)
+        parts.append(body[pos:nxt])
+        pos = nxt
+    return body[:first], parts
+
+
+def condense_text(url: str, model: str, num_ctx: int, text: str, limit: int, think=False) -> str:
+    """One plain-text call. Raises on failure."""
+    res = requests.post(f"{url}/api/chat", timeout=600, json={
+        "model": model,
+        "messages": [{"role": "system", "content": CONDENSE_SYSTEM},
+                     {"role": "user", "content": f"Condense this to at most {limit} characters.\n\n"
+                                                 f"<article>\n{guardrails.defuse_article(text)}\n</article>"}],
+        "stream": False, "think": think,
+        "options": {**MODEL_OPTIONS, "num_ctx": num_ctx, "num_predict": max(300, limit // 2)},
+    })
+    res.raise_for_status()
+    return (res.json()["message"]["content"] or "").strip()
+
+
+def fit_article(url: str, model: str, num_ctx: int, body: str, max_chars: int, think=False,
+                condense=condense_text) -> tuple[str, bool]:
+    """The article text to send to the model, and whether it was condensed. A text that fits is sent as is.
+    A longer one keeps its opening word for word and each later part is first condensed by the model,
+    so figures and names near the end are not cut off. If a part cannot be condensed, only its opening
+    lines are kept for that part and the rest of the article still is."""
+    if len(body) <= max_chars:
+        return body, False
+    head, parts = split_long(body, int(max_chars * 0.4), max(2000, int(max_chars * 0.25)))
+    room = max(400, (max_chars - len(head)) // max(1, len(parts)) - 60)
+    out = [head.rstrip()]
+    for n, part in enumerate(parts, 1):
+        try:
+            short = condense(url, model, num_ctx, part, room, think)
+        except Exception as ex:                                  # keep going: this part is cut, not the rest
+            print(f"  could not condense part {n}/{len(parts)}: {ex}", file=sys.stderr)
+            short = ""
+        short = short[:int(room * 1.3)] if short else part[:room]
+        out.append(f"[Later part {n} of {len(parts)}, condensed]\n{short}")
+    return "\n\n".join(out)[:max_chars + 2000], True
+
+
 def _short_call(url: str, model: str, num_ctx: int, system: str, user: str, think, schema: dict) -> dict:
     body = {
         "model": model,
@@ -1382,9 +1447,13 @@ def _summarise(args, profile, model, url, max_files, base, store, entries, batch
                 continue
             topics = relevant_topics(idx, finder, counts, newest, str(meta.get("title") or ""), body)
             hints = {k: meta.get(k) for k in ("title", "source", "status", "npci_business_lines", "impact_areas")}
+            text, condensed = fit_article(url, model, profile['num_ctx'], body, profile['max_chars'],
+                                          profile.get('think', False))
+            if condensed:
+                print(f"  long article ({len(body):,} characters): the part after the opening was condensed first")
             user = (f"Existing topics: {json.dumps(topics)}\n\n"
                     f"Article details (keyword hints, may be wrong): {json.dumps(hints, default=str)}\n\n"
-                    f"<article>\n{guardrails.defuse_article(body[:profile['max_chars']])}\n</article>")
+                    f"<article>\n{guardrails.defuse_article(text)}\n</article>")
             try:
                 reply = ask_model(url, model, profile['num_ctx'], system, user, profile.get('think', False))
             except requests.HTTPError as ex:

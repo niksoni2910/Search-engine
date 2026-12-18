@@ -804,6 +804,10 @@ def rescore_saved(cfg) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:  # Windows consoles use cp1252 and fail on questions that contain "₹"
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("command", nargs="?", default="run", choices=("run", "seed", "rescore"))
     ap.add_argument("--only", choices=("merges", "articles", "questions", "followups"))

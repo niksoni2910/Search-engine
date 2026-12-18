@@ -1,61 +1,109 @@
-# Follow-up questions. Each gold list is an older rule and the later circular
-# or report that updates it. Recall counts an article only when that file is
-# in the model's pick, so a full score needs both ends of the chain.
-# Run: python eval/eval_wiki.py --only followups
-- question: What did the RBI change when it issued the final directions on concentration norms for rural co-operative banks?
+# Follow-up questions. Each question needs more than one article: a later report
+# adds or changes a fact in an earlier one, or several reports must be read together.
+# Recall counts an article only when that file is in the model's pick, so a full
+# score needs every article in the chain. Paths must match the `raw` column of the
+# news index. Run: python eval/eval_wiki.py --only followups
+# Written 2026-12-18 from articles in the index; the expected answers are in `note`.
+- question: What date did BSE suspend trading in SpiceJet shares, and under what arrangement could shareholders trade again after the suspension?
   k: 8
-  note: The final directions replace the amendment directions and the repeal directions.
+  note: Suspended 10 December 2026. After 15 days, trade-for-trade in the Z category on the first trading day of each week for six months (BSE notice of 9 November).
   raws:
-    - raw/2026/12/11/11/reserve-bank-of-india-rural-co-operative-banks-credit-facilities-amend-ba8803.md
-    - raw/2026/12/11/11/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-ac1430.md
-    - raw/2026/12/11/10/final-directions-on-concentration-norms-of-rcbs-1d6d0a.md
-# Linked chains of official RBI documents, older version first (added with config/follow_up_articles.txt).
-# Each answer needs both ends of the chain. The expected answers are in the notes.
-- question: "The draft concentration risk directions for rural co-operative banks capped deposits kept with a single bank. How did the final directions change that cap?"
+  - raw/2026/12/10/16/bse-suspends-spicejet-stock-trading-as-crisis-hit-airline-extends-flig-fe02fa.md
+  - raw/2026/12/10/16/spicejet-shareholders-may-get-weekly-trading-window-after-15-day-suspe-51190f.md
+- question: Which auditor resigned from SpiceJet and when, and which quarterly results were still pending at the Securities Appellate Tribunal hearing?
   k: 8
-  note: "Draft: 25 per cent of Tier-I capital. Final: 5 per cent of total deposits as on March 31 of the preceding financial year."
+  note: Kalyaniwalla & Mistry LLP resigned on 5 December. March-quarter results were filed on 6 December; the June results were still pending (BSE also said September was pending).
   raws:
-    - raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-810144.md
-    - raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-d38476.md
-- question: "Did the final concentration risk directions for rural co-operative banks change the group counterparty exposure limit that the draft proposed?"
+  - raw/2026/12/10/16/bse-suspends-spicejet-stock-trading-as-crisis-hit-airline-extends-flig-fe02fa.md
+  - raw/companies-and-markets/2026/12/11/spicejet-seeks-december-31-deadline-as-sebi-flags-disclosure-lapses-mi-56b12f.md
+  - raw/financial-services-and-technology/2026/12/11/spicejet-invokes-indigo-air-india-duopoly-in-arguments-against-bse-tra-035fb0.md
+- question: By what date did SpiceJet tell the SAT it could meet its pending compliance, and how much planned investment did it say a long suspension could put at risk?
   k: 8
-  note: "No. Both versions cap the exposure to a group of counterparties at 25 per cent of Tier-I capital."
+  note: 31 December 2026; a capital infusion of about ₹2,000 crore. The tribunal reserved its order.
   raws:
-    - raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-810144.md
-    - raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-d38476.md
-- question: "On what dates did the RBI issue the draft and then the final concentration risk directions for rural co-operative banks?"
+  - raw/financial-services-and-technology/2026/12/11/spicejet-invokes-indigo-air-india-duopoly-in-arguments-against-bse-tra-035fb0.md
+  - raw/financial-services-and-technology/2026/12/11/spicejet-s-fundraising-plans-at-risk-why-airline-wants-sat-to-interven-c26f60.md
+  - raw/companies-and-markets/2026/12/11/spicejet-seeks-december-31-deadline-as-sebi-flags-disclosure-lapses-mi-56b12f.md
+- question: What did Tata Sons commit to in its letter to the RBI, and when did the RBI reject its request to give up its core investment company registration?
   k: 8
-  note: "Draft press release: 6 Aug 2026 (after the 5 Aug policy statement). Final directions: 10 Dec 2026."
+  note: Committed to list within 180 days of receiving shareholder approval (letter sent Thursday 10 December). The RBI rejected the CIC surrender in September 2026; it classified Tata Sons as an upper layer NBFC in 2022.
   raws:
-    - raw/policy-and-regulation/2026/12/15/review-of-guidelines-on-concentration-risk-management-rural-co-operati-b22507.md
-    - raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-d38476.md
-    - raw/2026/12/11/10/final-directions-on-concentration-norms-of-rcbs-1d6d0a.md
-- question: "Compare India's monthly current account deficit in the two most recent balance of payments releases. Which month was larger?"
+  - raw/financial-services-and-technology/2026/12/11/tata-dispute-should-be-resolved-internally-says-sitharaman-warns-of-br-69190d.md
+  - raw/financial-services-and-technology/2026/12/11/tata-sons-listing-sitharaman-responds-to-rahul-gandhi-s-you-re-next-wa-c97fa8.md
+- question: How much will Reliance pay the government to settle the KG basin gas migration dispute, in how many instalments, and who mediated?
   k: 8
-  note: "September 2026: US$ 7.4 billion. October 2026: US$ 18.9 billion. April-October 2026 total: US$ 44.5 billion (April-September: 25.8)."
+  note: '₹16,371 crore in two equal instalments (December 2026 and April 2027), secured meanwhile by a bank guarantee. Mediator: former Supreme Court judge Ranjana Prakash Desai, appointed 30 October. One report says the amount was not disclosed; the others give ₹16,371 crore.'
   raws:
-    - raw/policy-and-regulation/2026/12/15/developments-in-indias-balance-of-payments-for-the-month-of-september-5dd999.md
-    - raw/2026/12/11/10/developments-in-indias-balance-of-payments-for-the-month-of-october-20-48c242.md
-- question: "What redemption prices did the RBI set for premature redemption of SGB 2020-21 Series II, SGB 2021-22 Series I and SGB 2019-20 Series I, and which was highest?"
+  - raw/financial-services-and-technology/2026/12/11/reliance-to-pay-centre-16-371-crore-to-settle-kg-basin-gas-migration-d-de749d.md
+  - raw/policy-and-regulation/2026/12/11/reliance-agrees-to-pay-centre-in-settlement-of-kg-basin-claims-supreme-712834.md
+  - raw/financial-services-and-technology/2026/12/11/a-decade-long-gas-dispute-and-its-rs-16-371-crore-mediated-settlement-ae74ba.md
+- question: What holding cap on digital euro wallets was suggested, does the agreed text name a figure, and when is the digital euro expected to be available?
   k: 8
-  note: "2020-21 Series II: Rs 13,345 (highest). 2021-22 Series I: Rs 12,612 (lowest). 2019-20 Series I: Rs 12,894."
+  note: Lagarde suggested about €3,000 per person; the agreed text names no figure (the ECB sets it within a ceiling fixed by the Council, reviewable every two years). Pilot in the second half of 2027; the ECB hopes for availability in 2029.
   raws:
-    - raw/policy-and-regulation/2026/12/15/premature-redemption-under-sovereign-gold-bond-sgb-scheme-redemption-p-312365.md
-    - raw/policy-and-regulation/2026/12/15/premature-redemption-under-sovereign-gold-bond-sgb-scheme-redemption-p-b7d471.md
-    - raw/2026/12/11/10/premature-redemption-under-sovereign-gold-bond-sgb-scheme-redemption-p-4bf00c.md
-- question: "What is the longest tenor a rural co-operative bank with deposits up to ₹1000 crore can give a housing loan under the amended credit facilities directions, and how long a moratorium can it include?"
+  - raw/2026/12/10/16/eu-agrees-digital-euro-law-with-holding-caps-and-free-basic-payments-c77d55.md
+  - raw/2026/12/10/16/eu-agrees-on-deal-to-create-a-digital-version-of-the-euro-19d1bd.md
+  - raw/2026/12/10/16/eu-agrees-digital-euro-with-holding-cap-and-mandatory-acceptance-for-m-945375.md
+- question: How large is Navi's proposed IPO, is any of it an offer for sale, and how will ₹1,200 crore of it be used?
   k: 8
-  note: "At most 20 years including moratorium; moratorium up to completion of construction, at most 24 months from first disbursement (under-construction houses only)."
+  note: Up to ₹3,000 crore, entirely a fresh issue (no OFS); ₹1,200 crore to strengthen the capital base of Navi Finserv; ₹500 crore to repay borrowings; ₹580 crore for customer acquisition. Up to ₹600 crore pre-IPO placement would reduce the issue.
   raws:
-    - raw/2026/12/11/11/reserve-bank-of-india-rural-co-operative-banks-credit-facilities-amend-ba8803.md
-- question: "In the latest balance of payments release, how did the merchandise trade deficit and net services receipts compare with the same month a year earlier?"
+  - raw/companies-and-markets/2026/12/11/navi-files-for-3-000-crore-ipo-593a2c.md
+  - raw/companies-and-markets/2026/12/11/sachin-bansal-led-navi-files-drhp-for-3-000-crore-ipo-prosus-elevation-21d2d8.md
+- question: How many days before Navi's draft IPO papers (dated 10 December) did CERT-In share its vulnerability report, and what were the two issues?
   k: 8
-  note: "Merchandise deficit narrowed from US$ 43.3 bn to 39.6 bn; net services receipts fell from US$ 17.4 bn to 16.5 bn."
+  note: 'CERT-In shared it on 25 November 2026 (15 days earlier): exposed source map files, and an outdated third-party library. Both medium severity; Navi says they are fixed.'
   raws:
-    - raw/2026/12/11/10/developments-in-indias-balance-of-payments-for-the-month-of-october-20-48c242.md
-- question: "By what date can comments be sent on the RBI's draft amendment on acquisition of shareholding in NBFCs, and does acquiring control of an entity that holds a significant stake in an NBFC need RBI approval even with less than 50% of its equity?"
+  - raw/companies-and-markets/2026/12/11/cert-in-flags-vulnerabilities-on-navis-web-portal-ahead-of-ipo-fe5d40.md
+  - raw/companies-and-markets/2026/12/11/navi-files-for-3-000-crore-ipo-593a2c.md
+- question: What was Navi Finserv's H1 FY27 net profit and revenue growth once the correction was applied, and what profit did the headline originally give?
   k: 8
-  note: "Comments by 31 December 2026. Yes: acquiring less than 50% but control needs prior RBI approval."
+  note: 'Headline said ₹437 crore and revenue doubled. Corrected: about ₹427 crore (up from ₹82 crore) and operating revenue up about 86% to ₹1,987.3 crore.'
   raws:
-    - raw/2026/12/11/10/reserve-bank-invites-public-comments-on-the-draft-reserve-bank-of-indi-995bd3.md
-    - raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-non-banking-financial-companies-acquisition-of-s-a3e66b.md
+  - raw/companies-and-markets/2026/12/11/navi-finserv-h1-profit-jumps-to-437-crore-as-revenue-doubles-add74b.md
+- question: How did TMC Transformers, Integris Medtech and Travelstack Tech perform on listing day, and how well was the Travelstack IPO subscribed?
+  k: 8
+  note: TMC Transformers best (listed at a 9% premium on NSE, then up 20% to its upper circuit); Integris Medtech about 1.5% premium on NSE; Travelstack roughly flat. Travelstack IPO subscribed 0.96 times, listed at Rs 175.05 on BSE against an issue price of Rs 175.
+  raws:
+  - raw/companies-and-markets/2026/12/11/ipo-listings-today-tmc-transformers-integris-medtech-and-travelstack-t-21a6a5.md
+  - raw/companies-and-markets/2026/12/11/tmc-transformers-shares-list-at-9-premium-on-nse-here-s-how-much-inves-2e8959.md
+  - raw/companies-and-markets/2026/12/11/integris-medtech-shares-list-at-1-5-premium-on-nse-here-s-how-much-inv-f60b09.md
+  - raw/companies-and-markets/2026/12/11/travelstack-tech-shares-make-flat-debut-on-bse-nse-after-ipo-sees-96-s-555898.md
+- question: What rate range did the Fed raise to on 10 December, and how did Donald Trump react the same day and the day after?
+  k: 8
+  note: A 25 bp hike to 4.00%-4.25% (unanimous vote), with at least another 50 bp signalled. Trump said higher rates hold back growth ('Let our country grow') and the next day blamed the Fed for a $2.3 trillion market loss, calling the policy 'insane'.
+  raws:
+  - raw/2026/12/10/16/fed-raises-rates-by-25-bps-signals-more-hikes-should-gold-etf-investor-0e0659.md
+  - raw/2026/12/10/16/let-our-country-grow-donald-trump-rebukes-fed-after-rate-increase-6aea3d.md
+  - raw/policy-and-regulation/2026/12/11/trump-slams-fed-over-2-3-trillion-market-loss-calls-policy-insane-a72a78.md
+- question: At what prices did Encube Ethicals list on the BSE and NSE, how many times was its IPO subscribed, and who sold the shares?
+  k: 8
+  note: 'Listed at ₹950 on BSE (+44.6% over the ₹657 issue price) and ₹945 on NSE. Subscribed about 82 times overall (226 times in the QIB portion). The whole issue was an offer for sale: founder Mehul Shah sold US$198 million and kept 51.17%; Quadria Capital''s Frontier Investment Holdings sold US$108 million.'
+  raws:
+  - raw/2026/12/10/16/encube-ethicals-shares-list-at-nearly-45-premium-over-ipo-price-what-a-b7b5fe.md
+  - raw/companies-and-markets/2026/12/11/encube-ethicals-ipo-founder-sells-us-198-million-and-keeps-51-percent-1c0d16.md
+  - raw/companies-and-markets/2026/12/11/quadria-capital-secures-partial-exit-in-encube-ethicals-ipo-amid-stron-765fe2.md
+- question: By what date must messaging apps implement SIM binding, what approach were they told to take for existing users, and how often must the SIM be checked?
+  k: 8
+  note: By 31 December 2026 (Telecom Ministry letter of 10 December to WhatsApp, Telegram, JioChat, Arattai, ShareChat and Signal). Existing users get a graded, non-intrusive transition rather than a sudden cut-off. The SIM must be checked at least once every 24 hours.
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/govt-eases-sim-binding-mandate-directs-whatsapp-other-apps-to-adopt-ph-d63618.md
+  - raw/financial-services-and-technology/2026/12/11/govt-eases-sim-binding-rollout-for-whatsapp-telegram-no-sudden-cut-off-aeb1a1.md
+  - raw/fraud-and-cybersecurity/2026/12/11/dot-eases-sim-binding-rollout-to-curb-cyber-fraud-whatsapp-telegram-ex-459bc3.md
+- question: What does Union Bank of India expect India's November trade deficit to be compared with October, and what drove the change in crude oil and gold?
+  k: 8
+  note: About US$33.6 billion in November against US$35.9 billion in October. Average crude fell 12.5% to US$94.5 a barrel from US$108; gold imports fell to about 35 tonnes from 66.9 tonnes after Diwali buying.
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/india-s-trade-deficit-seen-narrowing-to-usd-33-6-billion-in-november-a-9b8eda.md
+  - raw/financial-services-and-technology/2026/12/11/india-trade-deficit-likely-narrowed-to-usd-33-6-billion-in-november-14720e.md
+- question: How much did India's exports to free trade agreement partners grow in July-September, and how did the trade deficit with those partners compare with a year earlier?
+  k: 8
+  note: Exports rose 22.1% to US$42.2 billion; imports rose 9.1% to US$72.5 billion. The deficit with FTA partners narrowed to US$30.3 billion from US$31.9 billion (Niti Aayog Trade Watch Quarterly).
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/indias-exports-to-trade-pact-partners-jump-22-1-to-42-2-billion-09c1f5.md
+- question: What are the sticking points in the India-Canada trade deal on lentils and investment, and when did the talks begin and freeze?
+  k: 8
+  note: Lentils would enter tariff-free in years of weak Indian production, with a quota in strong harvest years. India sought a long-term Canadian investment commitment potentially above US$100 billion. Talks began in 2010 and froze in 2023 after the Nijjar dispute.
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/canada-s-u-turn-with-india-how-a-trade-deal-may-repair-strained-relati-fda06b.md
+  - raw/global-finance/2026/12/11/why-have-lentils-and-yellow-peas-become-a-flashpoint-in-the-india-cana-c22f41.md
