@@ -1,0 +1,96 @@
+# Follow-up questions for the Mac archive (profile mac_16gb). followups.yml is the set for the RTX
+# machine. Same format: raws are the articles the model should pick; `note` is the expected answer.
+# Written 2026-12-21 from articles in this Mac's index.
+- question: How did India's merchandise trade deficit and current account deficit in October 2026 compare with September 2026?
+  k: 8
+  note: Merchandise deficit US$39.6 bn in October against 30.0 bn in September; current account deficit US$18.9 bn against 7.4 bn (preliminary).
+  raws:
+  - raw/2026/12/11/10/developments-in-indias-balance-of-payments-for-the-month-of-october-20-48c242.md
+  - raw/policy-and-regulation/2026/12/15/developments-in-indias-balance-of-payments-for-the-month-of-september-5dd999.md
+- question: How did net foreign direct investment and net foreign portfolio investment in India's balance of payments change from September to October 2026?
+  k: 8
+  note: Net FDI from -4.9 to +0.04 US$ bn; net portfolio investment from -6.7 to -1.3 US$ bn.
+  raws:
+  - raw/2026/12/11/10/developments-in-indias-balance-of-payments-for-the-month-of-october-20-48c242.md
+  - raw/policy-and-regulation/2026/12/15/developments-in-indias-balance-of-payments-for-the-month-of-september-5dd999.md
+- question: What were the premature redemption prices of the Sovereign Gold Bond tranches due on 19 November, 25 November and 11 December 2026?
+  k: 8
+  note: Rs 13,345 (19 Nov), Rs 12,612 (25 Nov), Rs 12,894 (11 Dec) per unit.
+  raws:
+  - raw/policy-and-regulation/2026/12/15/premature-redemption-under-sovereign-gold-bond-sgb-scheme-redemption-p-312365.md
+  - raw/policy-and-regulation/2026/12/15/premature-redemption-under-sovereign-gold-bond-sgb-scheme-redemption-p-b7d471.md
+  - raw/2026/12/11/10/premature-redemption-under-sovereign-gold-bond-sgb-scheme-redemption-p-4bf00c.md
+- question: When did the RBI put out draft concentration risk directions for rural co-operative banks, what was the comment deadline, and when do the final directions take effect?
+  k: 8
+  note: Draft issued August 2026, comments by 28 August 2026. Final issued 10 December 2026, effective 1 April 2027; the proviso to paragraph 6(1) from 1 April 2028.
+  raws:
+  - raw/policy-and-regulation/2026/12/15/review-of-guidelines-on-concentration-risk-management-rural-co-operati-b22507.md
+  - raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-810144.md
+  - raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-d38476.md
+- question: Which earlier concentration risk directions for rural co-operative banks were repealed, and what replaces them from what date?
+  k: 8
+  note: The 2025 directions of 28 November 2025, repealed from 1 April 2027 and replaced by the 2026 directions of 10 December 2026.
+  raws:
+  - raw/2026/12/11/11/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-ac1430.md
+  - raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-d38476.md
+- question: On 10 December 2026, what did the RBI change for rural co-operative banks on housing loan tenor and on the real estate exposure ceiling?
+  k: 8
+  note: 'Banks with deposits up to Rs 1,000 crore: tenor at most 20 years including moratorium, moratorium at most 24 months from first disbursement; others set their own tenor. Aggregate real estate exposure at most 15 per cent of total loans and advances.'
+  raws:
+  - raw/2026/12/11/11/reserve-bank-of-india-rural-co-operative-banks-credit-facilities-amend-ba8803.md
+  - raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-d38476.md
+- question: What counts as a significant holding in an NBFC under the RBI's draft amendment on acquisition of control, and by when can comments be sent?
+  k: 8
+  note: 25 per cent or more of paid-up equity capital; comments by 31 December 2026.
+  raws:
+  - raw/policy-and-regulation/2026/12/15/reserve-bank-of-india-non-banking-financial-companies-acquisition-of-s-a3e66b.md
+  - raw/2026/12/11/10/reserve-bank-invites-public-comments-on-the-draft-reserve-bank-of-indi-995bd3.md
+- question: What did the EU Council and Parliament agree on digital euro holding limits and merchant acceptance, and what cap did Christine Lagarde mention?
+  k: 8
+  note: ECB sets holding limits within a Council ceiling, adjustable every two years; businesses have 18 months from launch to accept it in person; Lagarde mentioned around 3,000 euros, not yet decided.
+  raws:
+  - raw/2026/12/11/11/eu-council-and-parliament-reach-agreement-on-digital-euro-rules-64b655.md
+- question: How subscribed was the OYO IPO on its last day, and what was its price band and size?
+  k: 8
+  note: 'As of 11 am on 15 December: 1.30 times overall, retail 2.28 times, employees 12.71 times. Price band Rs 12-13, size Rs 3,350 crore, all fresh issue.'
+  raws:
+  - raw/companies-and-markets/2026/12/15/oyo-ipo-last-day-issue-fully-subscribed-on-day-3-retail-portion-booked-787220.md
+  - raw/companies-and-markets/2026/12/15/oyo-ipo-fully-subscribed-on-day-3-check-allotment-date-and-steps-5ede8b.md
+- question: How much is the forecast loss on Breckland Council's Colkirk housing scheme, how does it compare with the January figure, and why did it happen?
+  k: 8
+  note: About 1.2 million pounds against 288,000 pounds in January; the original builder Wellingtons went bust in 2023. The council set aside 470,000 pounds for its share.
+  raws:
+  - raw/financial-services-and-technology/2026/12/15/norfolk-council-s-troubled-housing-scheme-set-to-lose-1-2m-as-forecast-349607.md
+  - raw/financial-services-and-technology/2026/12/15/breckland-council-colkirk-homes-scheme-set-to-lose-1-2m-3301b6.md
+- question: Is the India-US interim trade agreement in force yet, and what trade target and US tariff rate does it set?
+  k: 8
+  note: Not yet in force; tariff details in 2-3 months. Target US$500 billion by 2030. 17 per cent US tariff on eligible Indian goods.
+  raws:
+  - raw/financial-services-and-technology/2026/12/15/india-us-trade-pact-not-yet-operational-tariff-details-to-take-2-3-mon-2447ae.md
+  - raw/financial-services-and-technology/2026/12/15/india-us-seal-historic-trade-deal-following-productive-talks-between-p-e38a7b.md
+  - raw/financial-services-and-technology/2026/12/15/india-us-trade-deal-textile-exporters-gain-tariff-edge-access-to-111-b-640e27.md
+- question: How does the US tariff on Indian textiles under the trade deal compare with the rates for Bangladesh, Vietnam and China, and how large is the US textile market?
+  k: 8
+  note: India 17 per cent; Bangladesh and Indonesia 18; Vietnam and China 20. Market US$111 billion.
+  raws:
+  - raw/financial-services-and-technology/2026/12/15/india-us-trade-deal-textile-exporters-gain-tariff-edge-access-to-111-b-640e27.md
+- question: How much is PhonePe paying for Flipkart's lending arm, and what does the deal change about how PhonePe lends?
+  k: 8
+  note: Rs 56.7 crore initial consideration; gives PhonePe its own RBI-registered NBFC, so it can lend directly instead of only through partners.
+  raws:
+  - raw/2026/12/11/11/phonepe-to-acquire-flipkarts-lending-arm-for-56-7-crore-strengthening-46253a.md
+- question: How much has Prosus committed to Navi in total, and where does Navi rank among Indian UPI apps?
+  k: 8
+  note: US$160 million including a US$60 million follow-on; fourth, with over 1.1 billion monthly UPI transactions in September 2026.
+  raws:
+  - raw/2026/12/11/11/prosus-adds-60-million-to-navi-investment-as-indian-digital-payments-b-b21852.md
+- question: What did the RBI's Payments Regulatory Board discuss on 8 December 2026, and did the release announce any decision?
+  k: 8
+  note: Safeguards against digital payment fraud, and domestic and cross-border payment systems; no decisions or specific proposals were given.
+  raws:
+  - raw/2026/12/11/11/rbi-board-takes-up-digital-payment-fraud-and-security-measures-a07dbc.md
+- question: By what date does the GENIUS Act take effect, and who can ask the OCC for a waiver?
+  k: 8
+  note: '18 January 2027. Applicants with a substantially complete application pending: a subsidiary of an insured bank whose parent applied for it, or an applicant to be a federal qualified issuer.'
+  raws:
+  - raw/financial-services-and-technology/2026/12/15/occ-opens-stablecoin-issuer-applications-with-five-weeks-to-the-genius-80cc96.md

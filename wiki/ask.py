@@ -52,6 +52,8 @@ def build_argv(question: str, opts: dict) -> list[str]:
         argv.append("--timing")
     if opts.get("notes") is False:
         argv.append("--no-notes")
+    if opts.get("cache") is False:
+        argv.append("--no-cache")
     return argv + [question]
 
 
@@ -139,6 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fast", action="store_true", help="skip the tree walk (fewer model calls)")
     ap.add_argument("--no-notes", dest="notes", action="store_false",
                     help="do not take notes from each long document first (quicker, less accurate)")
+    ap.add_argument("--no-cache", dest="cache", action="store_false", help="ask the model again instead of reusing saved replies")
     ap.add_argument("--timing", action="store_true", help="print the model calls and seconds of each stage")
     ap.add_argument("--from", dest="date_from", help="only articles from this date (YYYY-MM-DD)")
     ap.add_argument("--to", dest="date_to", help="only articles up to this date (YYYY-MM-DD)")
@@ -150,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.max_articles is not None and args.max_articles < 1:
         ap.error("--max-articles must be at least 1")
-    opts = {"sources": not args.no_sources, "fast": args.fast, "timing": args.timing, "notes": args.notes, "date_from": args.date_from,
+    opts = {"sources": not args.no_sources, "fast": args.fast, "timing": args.timing, "notes": args.notes, "cache": args.cache, "date_from": args.date_from,
             "date_to": args.date_to, "max_articles": args.max_articles, "profile": args.profile,
             "model": args.model, "url": args.url, "output_dir": args.output_dir}
     if args.question:

@@ -565,13 +565,13 @@ def eval_questions(cfg, profile_name: str | None = None, model: str | None = Non
             k = int(row.get("k") or 8)
             gold = set(row.get("raws") or [])
             cands, names, _ = wiki_query.gather(
-                idx, None, question, wiki_query.parse_dates(question), None, use_tree=False, enough=k)
+                idx, None, question, wiki_query.publication_dates(question), None, use_tree=False, enough=k)
             short = wiki_query.shortlist(cands)
             picked = wiki_query.pick_articles(url, model, num_ctx, think, question, short, k)
             if picked is None:
                 if not any("keyword search" in r for c in cands.values() for r in c["reasons"]):
                     for rank, a in enumerate(idx.search(
-                            question, [e["name"] for e in names], wiki_query.parse_dates(question), limit=25)):
+                            question, [e["name"] for e in names], wiki_query.publication_dates(question), limit=25)):
                         c = cands.setdefault(a["id"], {**a, "reasons": [], "score": 0.0})
                         c["reasons"].append("keyword search (fallback)")
                         c["score"] += 0.6 / (1 + rank * 0.15)
@@ -827,15 +827,18 @@ def main(argv: list[str] | None = None) -> int:
     model = args.model or profile["model"]
     res = {"model": model, "profile": name, "at": dt.datetime.now().isoformat(timespec="seconds")}
     finder = EntityFinder(cfg)
+    # A profile with its own archive has its own follow-ups: followups_<profile>.yml.
+    own = HERE / f"followups_{name}.yml"
+    followups_file = own if own.exists() else FOLLOWUPS_FILE
     if args.only == "questions":
         block = eval_questions(cfg, args.profile, model)
         if block is None:
             raise SystemExit(f"no {QUESTIONS_FILE.relative_to(ROOT)}")
         res["questions"] = block
     if args.only == "followups":
-        block = eval_questions(cfg, args.profile, model, FOLLOWUPS_FILE)
+        block = eval_questions(cfg, args.profile, model, followups_file)
         if block is None:
-            raise SystemExit(f"no {FOLLOWUPS_FILE.relative_to(ROOT)}")
+            raise SystemExit(f"no {followups_file.relative_to(ROOT)}")
         res["followups"] = block
     if args.only in (None, "merges"):
         res["merges"] = eval_merges(profile["url"], model, profile, finder)
@@ -843,7 +846,7 @@ def main(argv: list[str] | None = None) -> int:
         res["articles"] = eval_articles(model, args.profile, profile, cfg, skip_merge=args.skip_merge)
         if args.only is None:
             questions = lambda c: eval_questions(c, args.profile, model)  # noqa: E731
-            followups = lambda c: eval_questions(c, args.profile, model, FOLLOWUPS_FILE)  # noqa: E731
+            followups = lambda c: eval_questions(c, args.profile, model, followups_file)  # noqa: E731
             for key, fn in (("links", eval_links), ("questions", questions),
                             ("followups", followups), ("keep", eval_keep)):
                 block = fn(cfg)

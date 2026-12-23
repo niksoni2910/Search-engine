@@ -282,3 +282,13 @@ wiki:
       num_ctx: 65536
       max_chars: 60000
       max_files: 0              # 0 = all new articles in one run
+    # Example: the same Mac with TensorFold (or any OpenAI-style server) instead of Ollama.
+    # Start it first:  tensorfold run mlx-community/Qwen3.5-9B-MLX-4bit --serve --port 8090 --context 16384
+    # Use it with:     python wiki/update.py --profile mac_16gb_tensorfold   (key in TENSORFOLD_API_KEY)
+    # mac_16gb_tensorfold:
+    #   backend: openai           # default: ollama
+    #   model: "Qwen3.5-9B-MLX-4bit"   # the id shown by <url>/v1/models
+    #   url: "http://localhost:8090"
+    #   num_ctx: 16384            # only used to size prompts; the server's --context decides
+    #   max_chars: 12000
+    #   max_files: 50

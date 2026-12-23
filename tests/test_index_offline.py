@@ -71,6 +71,13 @@ def main() -> int:
           [("2026-12-08", "2026-12-08"), ("2026-12-01", "2026-12-08"), ("2026-12-01", "2026-12-08"),
            ("2026-11-01", "2026-11-30"), None])
 
+    check("dates that filter: only when about when the news came out", [wiki_query.publication_dates(q, today) for q in
+          ("UPI news today", "what changed since 1 December", "Navi news in November", "November headlines on UPI",
+           "trade deficit in October 2026", "price for the tranche due on 19 November",
+           "what takes effect from 1 April 2027", "the figure first given in January")],
+          [("2026-12-08", "2026-12-08"), ("2026-12-01", "2026-12-08"), ("2026-11-01", "2026-11-30"),
+           ("2026-11-01", "2026-11-30"), None, None, None, None])
+
     # ---- model reply checks: bad extras are dropped, never fatal ----
     reply = {"topic": "x", "summary": "y", "npci_relevant": False, "why": "", "impact_type": "neutral-watch",
              "size": "low", "horizon": "now", "business_lines": [], "is_law": False,
@@ -402,7 +409,7 @@ def main() -> int:
         wiki_query.requests.post = fake_post
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            rc = wiki_query.main(["--output-dir", tmp, "--max-articles", "2",
+            rc = wiki_query.main(["--no-cache", "--output-dir", tmp, "--max-articles", "2",
                                   "Why did RBI fine Paytm Payments Bank?"])
         text = out.getvalue()
         check("query: answered", rc, 0)
@@ -482,11 +489,11 @@ def main() -> int:
               "- RBI penalised Paytm Payments Bank (fined) [1]" in fake_post.prompt,
               True)
         with contextlib.redirect_stdout(io.StringIO()):
-            rc = wiki_query.main(["--output-dir", tmp, "Navi news in March 2001"])
+            rc = wiki_query.main(["--no-cache", "--output-dir", tmp, "Navi news in March 2001"])
         check("query: nothing in that period or before it", rc, 1)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            rc = wiki_query.main(["--output-dir", tmp, "--from", "2026-12-09", "--to", "2026-12-09",
+            rc = wiki_query.main(["--no-cache", "--output-dir", tmp, "--from", "2026-12-09", "--to", "2026-12-09",
                                   "Why did RBI fine Paytm Payments Bank?"])
         text = out.getvalue()
         check("query: nothing on the date asked -> most recent earlier articles, and the answer says so",

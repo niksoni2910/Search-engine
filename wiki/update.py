@@ -37,8 +37,9 @@ from crawler import taxonomy  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
 from crawler.graph import RELATION_TYPES, acronym_of, normalise_relation  # noqa: E402
 from crawler.runlock import AlreadyRunning, run_lock  # noqa: E402
-from wiki import guardrails, newsindex  # noqa: E402
+from wiki import backend, guardrails, newsindex  # noqa: E402
 from wiki.entrystore import EntryStore  # noqa: E402
+from wiki.replycache import KEEP_ALIVE  # noqa: E402
 from wiki.newsindex import article_content_sections, article_node_id, read_article  # noqa: E402,F401
 
 PROMPT_FILE = ROOT / "prompts" / "local_article.md"
@@ -105,6 +106,7 @@ def load_profile(settings: dict, name: str | None) -> tuple[str, dict]:
         name = "mac_16gb" if platform.system() == "Darwin" else "rtx_5080"
     if name not in profiles:
         raise SystemExit(f"no wiki profile {name!r} in settings.yml; found: {', '.join(profiles) or 'none'}")
+    backend.use(profiles[name].get("backend"))     # ollama (default) or openai, e.g. TensorFold
     return name, profiles[name]
 
 
@@ -115,12 +117,12 @@ MODEL_OPTIONS = {"temperature": 0, "seed": 42}
 
 def ask_model(url: str, model: str, num_ctx: int, system: str, user: str,
               think: bool | str = False) -> dict:
-    res = requests.post(f"{url}/api/chat", timeout=600, json={
+    res = backend.post(f"{url}/api/chat", timeout=600, body={
         "model": model,
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": user}],
         "format": SCHEMA,
-        "stream": False,
+        "stream": False, "keep_alive": KEEP_ALIVE,
         "think": think,
         "options": {**MODEL_OPTIONS, "num_ctx": num_ctx, "num_predict": 4000 if think else 1400},   # reasoning counts too
     })
@@ -159,12 +161,12 @@ def split_long(body: str, head_chars: int, chunk_chars: int) -> tuple[str, list[
 
 def condense_text(url: str, model: str, num_ctx: int, text: str, limit: int, think=False) -> str:
     """One plain-text call. Raises on failure."""
-    res = requests.post(f"{url}/api/chat", timeout=600, json={
+    res = backend.post(f"{url}/api/chat", timeout=600, body={
         "model": model,
         "messages": [{"role": "system", "content": CONDENSE_SYSTEM},
                      {"role": "user", "content": f"Condense this to at most {limit} characters.\n\n"
                                                  f"<article>\n{guardrails.defuse_article(text)}\n</article>"}],
-        "stream": False, "think": think,
+        "stream": False, "keep_alive": KEEP_ALIVE, "think": think,
         "options": {**MODEL_OPTIONS, "num_ctx": num_ctx, "num_predict": max(300, limit // 2)},
     })
     res.raise_for_status()
@@ -200,18 +202,18 @@ def _short_call(url: str, model: str, num_ctx: int, system: str, user: str, thin
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": user}],
         "format": schema,
-        "stream": False,
+        "stream": False, "keep_alive": KEEP_ALIVE,
         "think": think,
         # Same num_ctx as ask_model: a different value makes Ollama reload the model, which costs
         # time and is where the CUDA runner has crashed (flash-attention init on reload).
         "options": {**MODEL_OPTIONS, "num_ctx": num_ctx, "num_predict": 3000 if think else num_predict},
     }
-    res = requests.post(f"{url}/api/chat", timeout=300, json=body)
+    res = backend.post(f"{url}/api/chat", timeout=300, body=body)
     if res.status_code >= 500:
         # A crashed runner is restarted by Ollama on the next request: retry once.
         print(f"Ollama error, retrying once: {res.text.strip()[:300]}", file=sys.stderr)
         time.sleep(10)
-        res = requests.post(f"{url}/api/chat", timeout=300, json=body)
+        res = backend.post(f"{url}/api/chat", timeout=300, body=body)
     res.raise_for_status()
     return json.loads(res.json()["message"]["content"])
 
@@ -265,14 +267,14 @@ def ask_topic(url: str, model: str, num_ctx: int, system: str, user: str, first:
     fix = (f'The topic "{first.get("topic")}" {problem}. Give only a new topic: two to six words '
            "naming the subject (the company, product, institution, rule or issue), not the headline "
            "or the event. Reuse an existing topic, copied exactly, if it is the same subject.")
-    res = requests.post(f"{url}/api/chat", timeout=300, json={
+    res = backend.post(f"{url}/api/chat", timeout=300, body={
         "model": model,
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": user},
                      {"role": "assistant", "content": json.dumps(first, ensure_ascii=False)},
                      {"role": "user", "content": fix}],
         "format": TOPIC_SCHEMA,
-        "stream": False,
+        "stream": False, "keep_alive": KEEP_ALIVE,
         "think": think,
         "options": {**MODEL_OPTIONS, "num_ctx": num_ctx, "num_predict": 3000 if think else 100},
     })

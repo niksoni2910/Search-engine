@@ -4,6 +4,8 @@ The project collects finance and fintech news (with a focus on NPCI), keeps the 
 
 One full pass is `python run_all.py`. It prepares the environment, starts search and the model if they are down, crawls, then updates the wiki. A failed step stops the later ones.
 
+![Architecture diagram](architecture.svg)
+
 ```mermaid
 flowchart LR
   subgraph discover [Discover]
@@ -106,7 +108,7 @@ pageindex/<year>/<month>/index.json  domains and subjects, and which days they a
 pageindex/<year>/<month>/<day>.json  domain, then topic, then story, then article
 ```
 
-A question with a date opens only those days. A question without a date starts at the latest month and opens an older month only while more evidence is needed. Inside a month the walk is domain, then subject, then only the days that subject appears on.
+A question asking for news of a date opens only those days. A question without a date starts at the latest month and opens an older month only while more evidence is needed. Inside a month the walk is domain, then subject, then only the days that subject appears on.
 
 ### News index
 
@@ -128,6 +130,8 @@ An article longer than about 4,800 characters is divided into sections by the mo
 
 `wiki/query.py` answers from the index and the PageIndex. `wiki/ask.py` (`scripts\ask.bat` on Windows) is the command-line front end: one question or an interactive session, with `/sources`, `/timing`, `/from`, `/to`, `/articles`, `/help`. It keeps no memory between questions.
 
+Model replies to a question are saved for 30 days in `<output_dir>/wiki/reply_cache.db`, keyed on the whole request and the model's digest, so asking the same question over unchanged articles does not run the model again. `--no-cache` skips this. Every request also asks Ollama to keep the model loaded for 30 minutes (`wiki/replycache.py`).
+
 ```mermaid
 flowchart TD
   Q[Question] --> M[Mask personal data, read dates and names]
@@ -143,7 +147,7 @@ flowchart TD
   A --> G[Grounding check, strip links]
 ```
 
-1. **Read the question.** Personal numbers and addresses are masked. Dates ("today", "this week", "since 1 December") and names are read without the model.
+1. **Read the question.** Personal numbers and addresses are masked. Dates and names are read without the model. A date limits the articles by publication date only when the question is about when the news came out ("today", "this week", "since 1 December", "news in March"). A data month or a due date ("trade deficit in October") filters nothing; `--from` and `--to` always do.
 2. **Gather candidates** from the entity graph, a walk of the PageIndex (up to four model calls), and articles linked to those found. Full-text search is a fallback: it runs when that set is smaller than the article cap, or when fewer than two candidate titles share three words with the question. For "latest" or "most recent" questions the newest reports of that kind are listed first.
 3. **Pick articles.** See how articles are ranked, below. The model chooses up to eight from one line per candidate (date, title, short summary, linked items). Up to two linked articles and up to two siblings (the same title except for numbers, dates or months) are then added.
 4. **Read the evidence.** Each article gets a share of about `num_ctx * 2` characters, up to 40,000 each; short ones are read whole. For a long document that does not fit, the first 4,800 characters are read and the model chooses further sections from their titles, in one call for all long documents. The model made those sections when the article was indexed (see News index).
@@ -209,6 +213,33 @@ The system is the same on both machines; the profile under `wiki:` in `config/se
 
 The settings file calls the RTX machine a "32 GB GPU", but an RTX 5080 has 16 GB. The 23 GB model would then run partly from system memory and slowly. Check with `nvidia-smi` and `ollama ps` before relying on that profile.
 
+## Model server
+
+By default every model call goes to Ollama. `wiki/backend.py` can send the same requests to any server with an OpenAI-style chat API instead: set `backend: openai` and the server's `url` in a profile of `config/settings.yml` (a commented example is there). Callers still build Ollama-style requests; `backend.post()` converts them to `/v1/chat/completions` and turns the reply back, so the rest of the code is unchanged. The key is read from `TENSORFOLD_API_KEY` or `OPENAI_API_KEY`.
+
+What does not carry over: `num_ctx` (an OpenAI-style server fixes the context when it starts, for example `tensorfold run MODEL --serve --port 8090 --context 16384`), `keep_alive` (the server stays loaded) and Ollama's own options. `think` becomes `chat_template_kwargs.enable_thinking`, `format` becomes a JSON-schema `response_format`, and `num_predict` becomes `max_tokens`. The reply cache keys on the model entry from `/v1/models` instead of Ollama's digest.
+
+Tried on the Mac (MacBook Air M4, 16 GB, December 2026), with the 20-article sample in `eval/bench_summaries.py`:
+
+| Server and model | Result |
+|---|---|
+| TensorFold, `mlx-community/Qwen3.5-9B-MLX-4bit` | Worked: 20 of 20 articles, 48.9 s each, topics and summaries close to the Ollama run's, NPCI flag the same on 18 of 20. Slower than the Ollama update (about 29 to 40 s per article, not run on the same sample). |
+| TensorFold, `prism-ml/Bonsai-27B-mlx-1bit` | Refused to load: "the native Qwen (27B class) engine cannot load ... (BadAffine)". |
+
+TensorFold limits Metal on this Mac to about 10.7 GiB, so a second model, or Ollama with a model loaded, can push it into "critical memory pressure" and it then answers 503. Free Ollama's model first (`curl localhost:11434/api/generate -d '{"model":"NAME","keep_alive":0}'`). Port 8080 may already be taken; the tests used 8090. Strata was installed but not tested.
+
+### Ollama settings on the Mac
+
+Three settings were changed for the 16 GB Mac and made permanent by a login item:
+
+| Variable | Value | Why |
+|---|---|---|
+| `OLLAMA_KV_CACHE_TYPE` | `q8_0` | the context cache at 8 bits: 544 MiB instead of 1024 MiB at 16,384 tokens |
+| `OLLAMA_FLASH_ATTENTION` | `1` | needed for the 8-bit cache |
+| `LLAMA_ARG_CACHE_RAM` | `0` | turns off the saved-prompt store, which the hybrid Bonsai model could not reuse anyway |
+
+`~/.ollama/apply-env.sh`, run by `~/Library/LaunchAgents/local.ollama-env.plist` at login, sets them and restarts Ollama once if it started without them. It has not been tested through a reboot. To undo: `launchctl bootout gui/$(id -u)/local.ollama-env; rm ~/Library/LaunchAgents/local.ollama-env.plist ~/.ollama/apply-env.sh`, then `launchctl unsetenv` each variable and restart Ollama.
+
 ## Guardrails
 
 `wiki/guardrails.py`.
@@ -233,7 +264,7 @@ Personal data inside stored articles is not masked.
 |---|---|
 | `eval/merge_pairs.yml` | Merge precision, recall, and F0.5, before and after the subject check. Also whether the production shortlist (shared names and words, top 8) would have shown each real duplicate. |
 | `eval/articles.yml` | Flag accuracy, positive-class precision and recall, macro-F1 for the category fields, topic clustering before and after merges, index story groups, and how many summary words also appear in the article. Only rows with `checked: true` count. |
-| `eval/followups.yml` | Questions with the articles each needs, including multi-document ones; `--only followups` scores recall@k |
+| `eval/followups.yml` | Questions with the articles each needs, including multi-document ones; `--only followups` scores recall@k. A profile with its own file, `eval/followups_<profile>.yml` (the Mac has `followups_mac_16gb.yml`), uses that instead |
 | `eval/links.yml`, `eval/questions.yml`, `eval/keep.yml` | Used on a full run when the file exists: link precision, shortlist recall@k, and whether the crawl filter would keep a labelled item. |
 
 Each run is written to `eval/results/`. `rescore` adds F0.5 and candidate-shortlist recall to results saved before those scores existed. `tests/test_eval_offline.py` checks the score arithmetic with no model.

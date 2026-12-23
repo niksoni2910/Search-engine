@@ -12,11 +12,12 @@ How an answer is found:
        b. a walk down the PageIndex tree, newest first: months are opened
           from the latest backwards (older ones only while more is needed),
           and inside a month the model chooses domain -> subject -> story;
-          with dates in the question, only those days are read;
+          if the question asks for news of a date ("this week",
+          "since 1 December", "news in March"), only those days are read;
        c. only if those names find fewer than eight articles: full-text
           search (SQLite FTS5), also used if the model pick fails.
   3. The model picks up to eight articles from that title list.
-     If the question names a date or period and nothing there is relevant,
+     If the question asks for news of a date or period and nothing there is relevant,
      the most recent earlier articles are used instead, and the answer says so.
   4. A long article: the model chooses which sections to read. Full-text
      passage search is only used if that call fails. The model then answers,
@@ -40,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from crawler import config as config_mod  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
-from wiki import guardrails, newsindex  # noqa: E402
+from wiki import guardrails, newsindex, replycache  # noqa: E402
 from wiki import update as wiki_update  # noqa: E402
 
 MAX_CHILDREN = 3          # branches the model may open at each tree level
@@ -130,10 +131,33 @@ def parse_dates(question: str, today: dt.date | None = None) -> tuple[str, str] 
     return (str(rng[0]), str(rng[1])) if rng else None
 
 
+def publication_dates(question: str, today: dt.date | None = None) -> tuple[str, str] | None:
+    """The parse_dates() range, only when the wording is about when the news came out.
+
+    A data month, a due date or a start date is not the publication date ("trade deficit in October" is
+    published in November), so filtering on it would drop the right articles. Such dates stay in the
+    question for the model to read, and nothing is filtered."""
+    today = today or dt.date.today()
+    rng = parse_dates(question, today)
+    if rng is None or rng[0] > str(today):
+        return None
+    q = question.lower()
+    mon = "|".join(sorted(MONTHS, key=len, reverse=True))
+    date = rf"(?:the\s+)?(?:\d{{4}}-\d\d-\d\d|\d{{1,2}}(?:st|nd|rd|th)?\s+(?:{mon})\b|(?:{mon})\b)"
+    news = r"(?:news|headlines|coverage|articles?|stories|updates)"
+    if (re.search(r"\b(?:today|yesterday)\b|\b(?:this|past|last)\s+(?:week|month)\b|\bprevious\s+month\b"
+                  r"|\b(?:last|past)\s+\d{1,3}\s+(?:days?|weeks?)\b", q)
+            or re.search(rf"\bsince\s+{date}", q)
+            or re.search(rf"\b(?:{news}|published|reported|happened)\s+(?:in|on|from|since|after|during|dated)\s+{date}", q)
+            or re.search(rf"(?:{date})(?:,?\s+\d{{4}})?(?:'s)?\s+{news}\b", q)):
+        return rng
+    return None
+
+
 # ---------- the model ----------
 def _request_json(url: str, model: str, num_ctx: int, system: str, user: str,
                   think: bool | str, schema: dict, num_predict: int) -> dict:
-    response = requests.post(f"{url}/api/chat", timeout=600, json={
+    response = replycache.post(f"{url}/api/chat", timeout=600, body={
         "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "format": schema,
@@ -634,7 +658,7 @@ def extract_notes(url: str, model: str, num_ctx: int, think, question: str, titl
     document at a time with a narrow task is easier for a small model than comparing several at once.
     Returns "" if the call fails (the caller then keeps the document's own text)."""
     try:
-        response = requests.post(f"{url}/api/chat", timeout=600, json={
+        response = replycache.post(f"{url}/api/chat", timeout=600, body={
             "model": model,
             "messages": [
                 {"role": "system", "content": (
@@ -774,7 +798,7 @@ def answer_query(url: str, model: str, num_ctx: int, think, question: str,
     graph = ("Relations reported in these articles, and links between them (may be imprecise):\n"
              + "\n".join(facts) + "\n\n") if facts else ""
     graph = (f"Note: {note}\n\n" if note else "") + graph
-    response = requests.post(f"{url}/api/chat", timeout=600, json={
+    response = replycache.post(f"{url}/api/chat", timeout=600, body={
         "model": model,
         "messages": [
             {"role": "system", "content": (
@@ -995,6 +1019,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--show-notes", action="store_true",
                         help="print the notes taken from each long document to stderr (for checking an answer)")
     parser.add_argument("--timing", action="store_true", help="print the model calls and seconds of each stage")
+    parser.add_argument("--no-cache", action="store_true", help="ask the model again instead of reusing saved replies")
     args = parser.parse_args(argv)
     if args.max_articles < 1:
         parser.error("--max-articles must be at least 1")
@@ -1015,13 +1040,14 @@ def main(argv: list[str] | None = None) -> int:
     question, private = guardrails.mask_question(" ".join(args.query))
     if private:
         print(f"Warning: removed from the question before use: {', '.join(private)}.", file=sys.stderr)
-    dates = parse_dates(question)
+    dates = publication_dates(question)
     if args.date_from or args.date_to:
         dates = (args.date_from or "0000-01-01", args.date_to or "9999-12-31")
     tree = load_tree(tree_dir)
 
     idx = newsindex.NewsIndex(db_path, EntityFinder(cfg))
     choose = make_chooser(url, model, num_ctx, think)
+    replycache.use(None if args.no_cache else base / "wiki" / "reply_cache.db", url, model)
     try:
         use_tree = not (args.no_tree or args.show_candidates)
 
@@ -1152,6 +1178,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         _stage("4 answer")
         print(answer_query(url, model, num_ctx, think, question, material, rel_lines, note, check))
+        if replycache.hits:
+            print(f"({replycache.hits} model replies reused from the cache; --no-cache asks again)", file=sys.stderr)
         if args.timing:
             print("\nTiming:", file=sys.stderr)
             for st, ts in sorted(_TIMES.items()):
@@ -1172,6 +1200,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Could not answer query: {ex}", file=sys.stderr)
         return 1
     finally:
+        replycache.use(None)
         idx.close()
 
 
