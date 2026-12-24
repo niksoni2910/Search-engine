@@ -808,12 +808,13 @@ def read_evidence(idx, base: Path, article: dict, question: str, names: list[str
     return text
 
 
-def answer_query(url: str, model: str, num_ctx: int, think, question: str,
-                 material: list[str], facts: list[str], note: str = "", check: list[str] | None = None) -> str:
+def _answer_body(model: str, num_ctx: int, think, question: str,
+                 material: list[str], facts: list[str], note: str = "") -> dict:
+    """The chat request that asks the model for the answer."""
     graph = ("Relations reported in these articles, and links between them (may be imprecise):\n"
              + "\n".join(facts) + "\n\n") if facts else ""
     graph = (f"Note: {note}\n\n" if note else "") + graph
-    response = replycache.post(f"{url}/api/chat", timeout=TIMEOUT, body={
+    return {
         "model": model,
         "messages": [
             {"role": "system", "content": (
@@ -855,7 +856,13 @@ def answer_query(url: str, model: str, num_ctx: int, think, question: str,
         "stream": False,
         "think": think,
         "options": {**wiki_update.MODEL_OPTIONS, "num_ctx": num_ctx, "num_predict": 1600 if not think else 4000},   # with think on, reasoning counts too
-    })
+    }
+
+
+def answer_query(url: str, model: str, num_ctx: int, think, question: str,
+                 material: list[str], facts: list[str], note: str = "", check: list[str] | None = None) -> str:
+    response = replycache.post(f"{url}/api/chat", timeout=TIMEOUT,
+                               body=_answer_body(model, num_ctx, think, question, material, facts, note))
     response.raise_for_status()
     text = response.json()["message"]["content"]
     if not isinstance(text, str) or not text.strip():
@@ -907,6 +914,32 @@ def _supporting_sources(sent: str, materials: list[str]) -> list[int]:
     return list(max(pairs, key=lambda p: len(words & (_trigrams(materials[p[0] - 1]) | _trigrams(materials[p[1] - 1])))))
 
 
+def _check_sentence(sent: str, materials: list[str]) -> str | None:
+    """One sentence of an answer, kept (re-cited if the model numbered the wrong source) or None when its
+    names and figures are not in its cited source. An uncited sentence needs them in some source."""
+    cites = [int(n) for n in re.findall(r"\[(\d+)\]", sent)]
+    if cites:
+        sources = [materials[n - 1] for n in cites if 1 <= n <= len(materials)]
+        # A figure may sit in only one of the cited texts. Keep the sentence
+        # when every name and figure appears in at least one of them.
+        if len(sources) != len(cites) or wiki_update._ungrounded(sent, "\n".join(sources)):
+            # The model may have written the right thing and numbered the wrong source.
+            right = _supporting_sources(sent, materials)
+            if not right:
+                return None
+            sent = re.sub(r"\s*\[\d+\](?:\s*\[\d+\])*", "\x00", sent)
+            sent = sent.replace("\x00", " " + "".join(f"[{n}]" for n in right), 1).replace("\x00", "")
+            sources = [materials[n - 1] for n in right]
+    elif wiki_update._ungrounded(sent, "\n".join(materials)):
+        return None
+    else:
+        sources = materials
+    return _soften_must(sent, sources).strip()
+
+
+NO_FIGURES = "The articles do not support a specific figure or name for this."
+
+
 def scrub_citations(answer: str, materials: list[str]) -> str:
     """Drop a sentence whose cited source does not contain its names and figures.
     An uncited sentence is kept only when those bits appear in some source."""
@@ -917,28 +950,64 @@ def scrub_citations(answer: str, materials: list[str]) -> str:
         gap = parts[i - 1] if i else ""
         if not sent.strip():
             continue
-        cites = [int(n) for n in re.findall(r"\[(\d+)\]", sent)]
-        if cites:
-            sources = [materials[n - 1] for n in cites if 1 <= n <= len(materials)]
-            # A figure may sit in only one of the cited texts. Keep the sentence
-            # when every name and figure appears in at least one of them.
-            if len(sources) != len(cites) or wiki_update._ungrounded(sent, "\n".join(sources)):
-                # The model may have written the right thing and numbered the wrong source.
-                right = _supporting_sources(sent, materials)
-                if not right:
-                    continue
-                sent = re.sub(r"\s*\[\d+\](?:\s*\[\d+\])*", "\x00", sent)
-                sent = sent.replace("\x00", " " + "".join(f"[{n}]" for n in right), 1).replace("\x00", "")
-                sources = [materials[n - 1] for n in right]
-        elif wiki_update._ungrounded(sent, "\n".join(materials)):
-            continue
-        else:
-            sources = materials
-        sent = _soften_must(sent, sources)
-        kept.append((gap, sent.strip()))
+        sent = _check_sentence(sent, materials)
+        if sent is not None:
+            kept.append((gap, sent))
     # Keep the model's own line breaks (list items, paragraphs); other gaps become a space.
     text = "".join((gap if "\n" in gap else " ") * bool(n) + sent for n, (gap, sent) in enumerate(kept))
-    return text or "The articles do not support a specific figure or name for this."
+    return text or NO_FIGURES
+
+
+def answer_stream(url: str, model: str, num_ctx: int, think, question: str,
+                  material: list[str], facts: list[str], note: str = "", check: list[str] | None = None):
+    """`answer_query` as it is written: yields the checked answer a sentence at a time. A sentence is shown
+    only after it is complete and has passed the same check as in `scrub_citations`, so the text printed
+    is the text `answer_query` would return (a sentence is held back until its last full stop arrives)."""
+    sources = check or material
+    buf, gap, shown, wrote = "", "", 0, False
+
+    def one(sent: str, before: str) -> str | None:
+        nonlocal shown
+        sent = _check_sentence(sent, sources) if sent.strip() else None
+        if sent is None:
+            return None
+        sent = guardrails.strip_output(sent)
+        out = ((before if "\n" in before else " ") if shown else "") + sent
+        shown += 1
+        return out
+
+    def header(text: str) -> bool:                    # a "Sources:" line the model started: stop there
+        return any(re.match(r"\s*sources\s*:?\s*$", ln, re.I) for ln in text.splitlines())
+
+    stopped = False
+    for delta in replycache.stream(f"{url}/api/chat", timeout=TIMEOUT,
+                                   body=_answer_body(model, num_ctx, think, question, material, facts, note)):
+        buf += delta
+        wrote = wrote or bool(buf.strip())
+        parts = re.split(r"(?<=[.!?])(\s+)", buf)
+        # the whitespace after a sentence is final only once text follows it (a blank line may still be arriving)
+        keep = 1 if parts[-1] else 3
+        if len(parts) <= keep:
+            continue
+        buf, parts = "".join(parts[-keep:]), parts[:-keep] + [""]
+        for i in range(0, len(parts) - 1, 2):
+            sent, after = parts[i], parts[i + 1]
+            if header(sent):
+                sent, stopped = _cut_source_list(sent), True
+            piece = one(sent, gap) if sent.strip() else None
+            gap = after
+            if piece:
+                yield piece
+            if stopped:
+                return
+    if not wrote:
+        raise ValueError("Ollama returned an empty answer")
+    last = _cut_source_list(buf) if header(buf) else buf
+    piece = one(last, gap) if last.strip() else None
+    if piece:
+        yield piece
+    if not shown:
+        yield NO_FIGURES
 
 
 def load_tree(tree_dir: Path) -> dict | None:
@@ -1040,6 +1109,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="skip the model's check that the articles are about what the question asks")
     parser.add_argument("--no-clarify", action="store_true", help="when the archive does not clearly cover the question, say so without asking what was meant")
     parser.add_argument("--clarify-json", action="store_true", help="print the question to ask as one JSON line (for ask.py)")
+    parser.add_argument("--stream", action=argparse.BooleanOptionalAction, default=None,
+                        help="show the answer as it is written, a checked sentence at a time "
+                             "(default: on when printing to a terminal)")
     parser.add_argument("--rewrite", action="store_true",
                         help="first ask the model for other words the articles may use (one more model call; terms are only added)")
     args = parser.parse_args(argv)
@@ -1230,7 +1302,19 @@ def main(argv: list[str] | None = None) -> int:
                 print(clarification_text(clar))
             return 0
         _stage("4 answer")
-        print(answer_query(url, model, num_ctx, think, question, material, rel_lines, note, check))
+        shown = False
+        if sys.stdout.isatty() if args.stream is None else args.stream:
+            try:
+                for piece in answer_stream(url, model, num_ctx, think, question, material, rel_lines, note, check):
+                    print(piece, end="", flush=True)
+                    shown = True
+                print()
+            except (requests.RequestException, ValueError, OSError):
+                if shown:                       # part of the answer is on screen: say so, do not start again
+                    print("\n[the answer stopped early: the model server did not finish]", file=sys.stderr)
+                    return 1
+        if not shown:
+            print(answer_query(url, model, num_ctx, think, question, material, rel_lines, note, check))
         if replycache.hits:
             print(f"({replycache.hits} model replies reused from the cache; --no-cache asks again)", file=sys.stderr)
         if args.timing:

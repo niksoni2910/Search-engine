@@ -64,6 +64,21 @@ def main() -> int:
         replycache.use(None)
         ask("q")
         check("switched off", len(calls), 8)
+        # streaming: pieces as they come, saved when complete, and shared with post()
+        pieces = [["Hel", "lo ", "there", {"done_reason": "stop"}]]
+        backend.stream = lambda url, body, timeout: iter(pieces[0])
+        replycache.use(db, "u", "m")
+        body = {"model": "m", "messages": [{"role": "user", "content": "streamed"}]}
+        check("stream gives the pieces", list(replycache.stream("u", body, 1)), ["Hel", "lo ", "there"])
+        calls.clear()
+        check("stream saved: post reuses it", replycache.post("u", body, 1).json()["message"]["content"], "Hello there")
+        check("no model call for it", len(calls), 0)
+        check("stream replays a saved reply in one piece", list(replycache.stream("u", body, 1)), ["Hello there"])
+        cut = {"model": "m", "messages": [{"role": "user", "content": "cut stream"}]}
+        pieces[0] = ["Half", {"done_reason": "length"}]
+        list(replycache.stream("u", cut, 1))
+        pieces[0] = ["Whole", {"done_reason": "stop"}]
+        check("a cut-off stream is not saved", list(replycache.stream("u", cut, 1)), ["Whole"])
     print("ALL TESTS PASSED" if ok else "TESTS FAILED")
     return 0 if ok else 1
 

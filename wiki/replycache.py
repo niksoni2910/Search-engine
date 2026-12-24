@@ -105,3 +105,36 @@ def post(url: str, body: dict, timeout: int):
             except sqlite3.Error:
                 pass
     return res
+
+
+def stream(url: str, body: dict, timeout: int):
+    """The reply's text as it arrives (strings). A request seen before is answered from the cache in one piece;
+    a new one is saved when it ends complete, under the same key `post` uses, so either call can reuse it."""
+    global hits
+    sent = {**body, "keep_alive": KEEP_ALIVE}
+    key = None
+    if _path is not None:
+        key = hashlib.sha256(json.dumps([_digest, body], sort_keys=True).encode()).hexdigest()
+        try:
+            with _db() as db:
+                row = db.execute("SELECT reply FROM replies WHERE key=?", (key,)).fetchone()
+            if row:
+                hits += 1
+                yield json.loads(row[0])["message"]["content"]
+                return
+        except (sqlite3.Error, ValueError, KeyError, TypeError):
+            pass
+    text, reason = [], "stop"
+    for part in backend.stream(url, sent, timeout):
+        if isinstance(part, dict):
+            reason = part.get("done_reason", reason)
+        else:
+            text.append(part)
+            yield part
+    data = {"message": {"role": "assistant", "content": "".join(text)}, "done_reason": reason}
+    if key and _usable(body, data):
+        try:
+            with _db() as db:
+                db.execute("INSERT OR REPLACE INTO replies VALUES (?,?,?)", (key, json.dumps(data), time.time()))
+        except sqlite3.Error:
+            pass

@@ -84,6 +84,49 @@ def post(url: str, body: dict, timeout: int):
     return _Reply(res)
 
 
+def stream(url: str, body: dict, timeout: int):
+    """Like `post`, but yields the reply's text as the server writes it, then {"done_reason": ...}.
+    Yields plain strings for text and one final dict. Only `message.content` is passed on, never reasoning."""
+    if kind == "ollama":
+        res = requests.post(url, timeout=timeout, json={**body, "stream": True}, stream=True)
+        res.raise_for_status()
+        reason = "stop"
+        for line in res.iter_lines(decode_unicode=True):
+            if not line:
+                continue
+            part = json.loads(line)
+            text = (part.get("message") or {}).get("content") or ""
+            if text:
+                yield text
+            if part.get("done"):
+                reason = part.get("done_reason") or "stop"
+        yield {"done_reason": reason}
+        return
+    base = url[:-len("/api/chat")] if url.endswith("/api/chat") else url
+    payload = {**_openai_body(body), "stream": True}
+    res = requests.post(f"{base}/v1/chat/completions", timeout=timeout, json=payload, headers=_headers(), stream=True)
+    if res.status_code == 400 and "chat_template_kwargs" in payload:
+        payload.pop("chat_template_kwargs")        # a model with no thinking switch refuses the setting
+        payload.pop("reasoning_effort", None)
+        res = requests.post(f"{base}/v1/chat/completions", timeout=timeout, json=payload, headers=_headers(), stream=True)
+    res.encoding = "utf-8"
+    res.raise_for_status()
+    reason = "stop"
+    for line in res.iter_lines(decode_unicode=True):
+        if not line or not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        choice = (json.loads(data).get("choices") or [{}])[0]
+        text = (choice.get("delta") or {}).get("content") or ""
+        if text:
+            yield text
+        if choice.get("finish_reason"):
+            reason = "length" if choice["finish_reason"] == "length" else "stop"
+    yield {"done_reason": reason}
+
+
 def model_digest(url: str, model: str) -> str:
     """Identifies the loaded model for the reply cache; "" when unknown."""
     try:

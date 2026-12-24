@@ -57,6 +57,8 @@ def build_argv(question: str, opts: dict) -> list[str]:
         argv.append("--no-cache")
     if opts.get("about"):
         argv += ["--about", str(opts["about"])]
+    if opts.get("stream"):
+        argv.append("--stream")
     if opts.get("no_clarify"):
         argv.append("--no-clarify")
     elif opts.get("ask_user"):
@@ -103,9 +105,80 @@ def put_question(clar: dict, question: str, out, input_fn) -> tuple[str, str | N
     return None
 
 
+class Live:
+    """Stands in for stdout while an answer is written: text goes to `out` as it arrives, except the line
+    that carries a question for the user (kept in `clar`) and, with sources off, the source list.
+    Only the start of a line that might be one of those is held back, until it is clear it is not."""
+    SOURCES = "Sources:"
+
+    def __init__(self, out, sources: bool = True):
+        self.out, self.sources = out, sources
+        self.line = ""          # the start of the current line, held back
+        self.passing = False    # this line is ordinary text and is written straight through
+        self.clar, self.cut = None, False
+
+    def _held(self) -> bool:
+        return MARK.startswith(self.line) or self.line.startswith(MARK) or (not self.sources and self.SOURCES.startswith(self.line))
+
+    def _put(self, text: str) -> None:
+        if not self.cut:
+            self.out.write(text)
+
+    def write(self, text: str) -> int:
+        for ch in text:
+            if self.passing:
+                self._put(ch)
+                self.passing = ch != "\n"
+                continue
+            self.line += ch
+            if ch == "\n":
+                line, self.line = self.line, ""
+                if line.startswith(MARK):
+                    try:
+                        self.clar = json.loads(line[len(MARK):])
+                    except ValueError:
+                        pass
+                elif not self.sources and line.strip() == self.SOURCES:
+                    self.cut = True
+                else:
+                    self._put(line)
+            elif not self._held():
+                self._put(self.line)
+                self.line, self.passing = "", True
+        if hasattr(self.out, "flush"):
+            self.out.flush()
+        return len(text)
+
+    def flush(self) -> None:
+        pass
+
+    def finish(self) -> None:
+        if self.line and not self.line.startswith(MARK):
+            self._put(self.line)
+        self.line = ""
+
+
 def ask(question: str, opts: dict, out=sys.stdout, input_fn=input) -> int:
     """Answer one question. Returns wiki_query's exit code (0 = answered). When the archive does not
-    clearly cover the question and the session can ask, one question is put to the user first."""
+    clearly cover the question and the session can ask, one question is put to the user first.
+    On a terminal the answer is shown as it is written (opts["stream"] overrides)."""
+    live = opts.get("stream")
+    if live is None:
+        live = bool(getattr(out, "isatty", lambda: False)())
+    if live:
+        opts = {**opts, "stream": True}
+        shown = Live(out, opts.get("sources", True))
+        with contextlib.redirect_stdout(shown):
+            code = wiki_query.main(build_argv(question, opts))
+        shown.finish()
+        if shown.clar and not opts.get("no_clarify"):
+            again = put_question(shown.clar, question, out, input_fn)
+            if again is None:
+                print(wiki_query.guardrails.NOT_FOUND, file=out)
+                return 0
+            question, about = again
+            return ask(question, {**opts, "about": about, "no_clarify": True}, out, input_fn)
+        return code
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         code = wiki_query.main(build_argv(question, opts))

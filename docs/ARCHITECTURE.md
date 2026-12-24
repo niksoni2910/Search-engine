@@ -131,7 +131,7 @@ An article longer than about 4,800 characters is divided into sections by the mo
 
 ## Questions
 
-`wiki/query.py` answers from the index and the PageIndex. `wiki/ask.py` (`scripts\ask.bat` on Windows) is the command-line front end: one question or an interactive session, with `/sources`, `/timing`, `/from`, `/to`, `/articles`, `/help`. It keeps no memory between questions.
+`wiki/query.py` answers from the index and the PageIndex. `wiki/ask.py` (`scripts\ask.bat` on Windows) is the command-line front end: one question or an interactive session, with `/sources`, `/timing`, `/from`, `/to`, `/articles`, `/help`. It keeps no memory between questions. On a terminal the answer streams: the model's text is checked one sentence at a time (`answer_stream`, using the same per-sentence check as `scrub_citations`) and shown as soon as each sentence is complete. Replies are cached the same way whether streamed or not.
 
 Whether the archive covers a question is judged twice, both times without any list of words or thresholds that belong to one archive. First `guardrails.weak_evidence`: do the chosen articles share at least two of the question's words (cheap, no model). If they do, `wiki/clarify.py` `covers()` asks the model one short question with the articles' titles, dates, summaries and openings: are these about what is asked, or about a different subject, event, period, or does the question assume something none of them reports? A failed call counts as covered, so the check can stop an answer but never break one (`--no-judge` skips it). When either check says no, `ask.py` does not just print "Not found": `similar_stories()` asks the model which of the top candidates are about the question's own subject (strictly; none is a normal reply), and `clarification()` turns them into one plain question. With similar stories it offers up to three short descriptions (one story each, never headlines or lists of names) to pick from, or a yes/no for one; with none it asks which company, organisation or product is meant. The pick re-runs the question on that article (`query.py --about ID`). `--no-clarify` turns the prompt off, and a run that cannot ask prints the choices as plain lines. `query.py --rewrite` additionally asks the model for extra search terms; it is off by default because the terms lowered recall in the eval.
 
@@ -188,6 +188,7 @@ An article can be missed by ranking below 25, or by being passed over because it
 | `--model`, `--num-ctx`, `--profile` | Model, context window, hardware profile for this run |
 | `--from`, `--to`, `--max-articles` | Limit the articles read |
 | `--timing` | Model calls and seconds of each stage |
+| `--stream`, `--no-stream` | Show the answer as it is written (default when printing to a terminal). Each sentence is checked against its cited source before it is shown, so the text is the same as without streaming; a sentence appears once its full stop arrives |
 | `--show-candidates` | Print the shortlist, no model call |
 | `--no-tree` | Skip the PageIndex walk |
 | `--lean` | Leave out the workarounds added for a small model (issue-date and changed-value prompt lines, section guidance, siblings, newest-first) |

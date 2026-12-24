@@ -680,6 +680,43 @@ def main() -> None:
         assert wiki_query.rewrite_terms("u", "m", 8192, q) == []                  # a bad reply leaves the search as it was
     finally:
         wiki_query.replycache.post = real_post
+
+    # ---- the streamed answer is the same text as the one returned whole, however the pieces are cut ----
+    mats = ["[1] RBI fines Paytm Payments Bank | 2026-12-07\nThe RBI fined Paytm Payments Bank Rs 5.39 crore on 11 December.",
+            "[2] Zomato results | 2026-12-08\nZomato reported a profit of Rs 211 crore. See https://example.com/x for more."]
+    replies = {
+        "plain": "The RBI fined Paytm Payments Bank Rs 5.39 crore [1]. Zomato made Rs 211 crore [2].",
+        "dropped": "The RBI fined Paytm Payments Bank Rs 5.39 crore [1]. It also fined Zomato Rs 99 crore [1]. Done [2].",
+        "wrong source": "Zomato reported a profit of Rs 211 crore [1]. The RBI fined Paytm Payments Bank Rs 5.39 crore [2].",
+        "lists": "The RBI acted.\n\n- It fined Paytm Payments Bank Rs 5.39 crore [1].\n- Zomato made Rs 211 crore [2].\n\nMore text.",
+        "sources list": "The RBI fined Paytm Payments Bank Rs 5.39 crore [1].\n\nSources:\n[1] 2026-12-07 - RBI fines Paytm. More.",
+        "link": "Zomato made Rs 211 crore [2], see https://example.com/x. And [link](https://evil.example/y) ends.",
+        "nothing kept": "Nvidia made Rs 77 crore [1]. Apple made Rs 88 crore [2].",
+        "no final stop": "The RBI fined Paytm Payments Bank Rs 5.39 crore [1]. Zomato made Rs 211 crore [2]",
+    }
+    real_stream = wiki_query.replycache.stream
+    try:
+        for name, text in replies.items():
+            for size in (1, 3, 7, 50):
+                wiki_query.replycache.stream = lambda url, body, timeout, text=text, size=size: (isinstance(body, dict) and isinstance(timeout, int)) and iter(
+                    [text[i:i + size] for i in range(0, len(text), size)])
+                got = "".join(wiki_query.answer_stream("u", "m", 8192, False, "q", mats, []))
+                want = wiki_query.guardrails.strip_output(
+                    wiki_query.scrub_citations(wiki_query._cut_source_list(text.strip()), mats))
+                assert got == want, (name, size, got, want)
+        wiki_query.replycache.stream = lambda url, body, timeout: iter(["  "])
+        try:
+            list(wiki_query.answer_stream("u", "m", 8192, False, "q", mats, []))
+            raise AssertionError("an empty reply must raise")
+        except ValueError:
+            pass
+        # a sentence is shown only once it is complete: nothing before its full stop arrives
+        wiki_query.replycache.stream = lambda url, body, timeout: iter(["The RBI fined Paytm Payments Bank", " Rs 5.39 crore [1]", ". Zomato"])
+        gen = wiki_query.answer_stream("u", "m", 8192, False, "q", mats, [])
+        assert next(gen) == "The RBI fined Paytm Payments Bank Rs 5.39 crore [1]."   # the first, before the reply has ended
+        assert list(gen) == [" Zomato"]
+    finally:
+        wiki_query.replycache.stream = real_stream
     print("ALL TESTS PASSED")
 
 

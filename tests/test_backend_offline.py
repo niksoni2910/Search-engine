@@ -68,6 +68,35 @@ def main() -> int:
         check("bad backend refused", False, True)
     except SystemExit:
         check("bad backend refused", True, True)
+    # streaming: the text arrives in pieces, then the reason it stopped (an OpenAI server, then Ollama)
+    class _Stream:
+        status_code, encoding = 200, None
+
+        def __init__(self, lines):
+            self.lines = lines
+
+        def raise_for_status(self):
+            pass
+
+        def iter_lines(self, decode_unicode=True):
+            return iter(self.lines)
+
+    sse = ['data: {"choices":[{"delta":{"role":"assistant"}}]}', "",
+           'data: {"choices":[{"delta":{"content":"Hel"}}]}', 'data: {"choices":[{"delta":{"reasoning_content":"hmm"}}]}',
+           'data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}', "data: [DONE]"]
+    seen = []
+    backend.requests.post = lambda url, timeout, json, headers=None, stream=False: (seen.append((url, json, stream)) or _Stream(sse))
+    backend.use("openai")
+    got = list(backend.stream("http://h:1/api/chat", body, 30))
+    check("openai stream text", [g for g in got if isinstance(g, str)], ["Hel", "lo"])
+    check("openai stream ends with the reason", got[-1], {"done_reason": "stop"})
+    check("openai stream asks for a stream", (seen[0][0], seen[0][1]["stream"], seen[0][2]), ("http://h:1/v1/chat/completions", True, True))
+    nd = ['{"message":{"content":"Hi "},"done":false}', '{"message":{"content":"there"},"done":false}',
+          '{"message":{"content":""},"done":true,"done_reason":"length"}']
+    backend.requests.post = lambda url, timeout, json, stream=False: _Stream(nd)
+    backend.use("ollama")
+    got = list(backend.stream("http://h:1/api/chat", body, 30))
+    check("ollama stream", ("".join(g for g in got if isinstance(g, str)), got[-1]), ("Hi there", {"done_reason": "length"}))
     backend.use("ollama")
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1

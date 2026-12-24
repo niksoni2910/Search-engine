@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import json
 import sys
 from pathlib import Path
 
@@ -132,6 +133,35 @@ def main() -> None:
         raise AssertionError("expected a usage error")
     except SystemExit as e:
         assert e.code == 2
+    # live answer: text reaches the terminal as it is written; the marker line and (if off) sources are held back
+    class Tty(io.StringIO):
+        def isatty(self):
+            return True
+
+    def live_main(argv):
+        log.append(argv)
+        print("Profile p.\n\nThe answer", end="", flush=True)
+        print(" [1].", end="", flush=True)
+        print("\n\nSources:\n[1] 2026-12-10 - Title - Src - raw/x.md")
+        return 0
+    ask.wiki_query.main = live_main
+    log.clear(); out = Tty()
+    ask.ask("q", {}, out)
+    assert "--stream" in log[0] and out.getvalue().startswith("Profile p.\n\nThe answer [1].") and "Sources:" in out.getvalue()
+    log.clear(); out = Tty()
+    ask.ask("q", {"sources": False}, out)
+    assert "Sources" not in out.getvalue() and out.getvalue().endswith("[1].\n\n"), repr(out.getvalue())
+    log.clear(); out = io.StringIO()
+    ask.ask("q", {}, out)                                       # not a terminal: the old buffered path
+    assert "--stream" not in log[0]
+
+    def live_clar(argv):
+        print("Profile p.\n\n@@clarify " + json.dumps({"kind": "detail", "text": "Which company?"}))
+        return 0
+    ask.wiki_query.main = live_clar
+    out = Tty()
+    ask.ask("q", {"ask_user": True}, out, lambda p: "")
+    assert "@@clarify" not in out.getvalue() and "Which company?" in out.getvalue() and "Not found" in out.getvalue()
     print("ALL TESTS PASSED")
 
 
