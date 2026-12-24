@@ -258,7 +258,7 @@ contacts:
 # ---------------------------------------------------------------------
 # Local model for wiki_update.py (Ollama)
 # profile: auto picks mac_16gb on a Mac and rtx_5080 otherwise. Now set to rtx_5080_tensorfold:
-# start the server first with start_tensorfold.bat (it runs in WSL).
+# start the server first with start_tensorfold.bat (native Windows build).
 # Override for one run:  python wiki_update.py --profile rtx_5080
 #   model      Ollama model name (download once: ollama pull <name>)
 #   url        where Ollama is running
@@ -306,7 +306,7 @@ wiki:
       backend: openai
       model: "qwen35-9b"
       url: "http://127.0.0.1:8090"
-      num_ctx: 16384
+      num_ctx: 32768
       max_chars: 12000
       max_files: 0
     # Example: the same Mac with TensorFold (or any OpenAI-style server) instead of Ollama.

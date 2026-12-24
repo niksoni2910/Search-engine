@@ -614,9 +614,34 @@ def main() -> None:
              {"id": "a2", "title": "SpiceJet appeals against BSE trading suspension", "summary": "", "story_id": 1},
              {"id": "a3", "title": "SpiceJet faces SEBI stock probe", "summary": "", "story_id": 2},
              {"id": "a4", "title": "Gold prices rise", "summary": "", "story_id": 3}]
-    sim = wiki_query.similar_stories("SpiceJet stock suspended", short, [{"name": "SpiceJet"}])
-    assert [c["id"] for c in sim] == ["a1", "a3"], sim                          # one per story, unrelated left out
-    assert wiki_query.similar_stories("What happened to Mars?", short) == []
+    class _J:
+        def __init__(s, body): s.body = body
+        def raise_for_status(s): pass
+        def json(s): return {"message": {"content": s.body}}
+    real_post = wiki_query.replycache.post
+    try:
+        # the model says which stories are about the question's own subject; one per story, bad numbers ignored
+        wiki_query.replycache.post = lambda *a, **k: _J('{"same_subject": [1, 2, 3, 9, "x"]}')
+        sim = wiki_query.similar_stories("u", "m", 8192, "SpiceJet stock suspended", short)
+        assert [c["id"] for c in sim] == ["a1", "a3"], sim
+        wiki_query.replycache.post = lambda *a, **k: _J('{"same_subject": []}')
+        assert wiki_query.similar_stories("u", "m", 8192, "What happened to Mars?", short) == []
+        wiki_query.replycache.post = lambda *a, **k: _J("not json")
+        assert wiki_query.similar_stories("u", "m", 8192, "What happened to Mars?", short) == []     # a failed call: ask for a detail
+        assert wiki_query.similar_stories("u", "m", 8192, "x", []) == []
+        # the coverage check can only stop an answer: a failed call counts as covered, no articles as not
+        brief = wiki_query.brief(short[0], "Trading in the stock was halted by the exchange.")
+        assert "BSE suspends SpiceJet" in brief and "halted" in brief
+        wiki_query.replycache.post = lambda *a, **k: _J('{"covered": false, "reason": "different subject"}')
+        assert wiki_query.covers("u", "m", 8192, "Why did Mars fall?", [brief]) is False
+        wiki_query.replycache.post = lambda *a, **k: _J('{"covered": true}')
+        assert wiki_query.covers("u", "m", 8192, "Why was SpiceJet suspended?", [brief]) is True
+        wiki_query.replycache.post = lambda *a, **k: _J("not json")
+        assert wiki_query.covers("u", "m", 8192, "q", [brief]) is True
+        assert wiki_query.covers("u", "m", 8192, "q", []) is False
+    finally:
+        wiki_query.replycache.post = real_post
+    sim = [short[0], short[2]]
     class _R2(_R):
         pass
     try:

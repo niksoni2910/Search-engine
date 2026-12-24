@@ -1,6 +1,6 @@
 # Architecture
 
-The project collects finance and fintech news (with a focus on NPCI), keeps the articles that are relevant, and turns them into a local wiki that can be queried. Article text stays on this machine. A local Ollama model reads each article; nothing is sent to a remote model API.
+The project collects finance and fintech news (with a focus on NPCI), keeps the articles that are relevant, and turns them into a local wiki that can be queried. Article text stays on this machine. A local model (TensorFold by default, or Ollama) reads each article; nothing is sent to a remote model API.
 
 One full pass is `python run_all.py`. It prepares the environment, starts search and the model if they are down, crawls, then updates the wiki. A failed step stops the later ones.
 
@@ -20,7 +20,7 @@ flowchart LR
     Save[Save Markdown]
   end
   subgraph wiki [wiki/update.py]
-    Read[Summarise with Ollama]
+    Read[Summarise with the local model]
     Index[News index]
     Pages[Wiki pages and PageIndex]
   end
@@ -32,6 +32,9 @@ flowchart LR
   Feeds --> Dedupe
   Dedupe --> Fetch --> Filter --> Save --> Read --> Index --> Pages --> Query
   Ask --> Query
+  Query --> Check[Coverage check]
+  Check --> Answer[Answer with citations]
+  Check -.-> Unsure[Not found or did you mean]
   Guard -.-> Read
   Guard -.-> Query
 ```
@@ -130,7 +133,7 @@ An article longer than about 4,800 characters is divided into sections by the mo
 
 `wiki/query.py` answers from the index and the PageIndex. `wiki/ask.py` (`scripts\ask.bat` on Windows) is the command-line front end: one question or an interactive session, with `/sources`, `/timing`, `/from`, `/to`, `/articles`, `/help`. It keeps no memory between questions.
 
-When the archive does not clearly cover a question (`guardrails.weak_evidence`), `ask.py` does not just say so: `wiki/clarify.py` asks the user which subject they mean. With similar stories it offers up to three short descriptions (one story each, never headlines or lists of names) to pick from, or a yes/no for one; with nothing similar and no name in the question it asks for the company or product. The pick re-runs the question on that article (`query.py --about ID`). `--no-clarify` turns it off, and a run that cannot ask prints the choices as plain lines. `query.py --rewrite` additionally asks the model for extra search terms; it is off by default because the terms lowered recall in the eval.
+Whether the archive covers a question is judged twice, both times without any list of words or thresholds that belong to one archive. First `guardrails.weak_evidence`: do the chosen articles share at least two of the question's words (cheap, no model). If they do, `wiki/clarify.py` `covers()` asks the model one short question with the articles' titles, dates, summaries and openings: are these about what is asked, or about a different subject, event, period, or does the question assume something none of them reports? A failed call counts as covered, so the check can stop an answer but never break one (`--no-judge` skips it). When either check says no, `ask.py` does not just print "Not found": `similar_stories()` asks the model which of the top candidates are about the question's own subject (strictly; none is a normal reply), and `clarification()` turns them into one plain question. With similar stories it offers up to three short descriptions (one story each, never headlines or lists of names) to pick from, or a yes/no for one; with none it asks which company, organisation or product is meant. The pick re-runs the question on that article (`query.py --about ID`). `--no-clarify` turns the prompt off, and a run that cannot ask prints the choices as plain lines. `query.py --rewrite` additionally asks the model for extra search terms; it is off by default because the terms lowered recall in the eval.
 
 Model replies to a question are saved for 30 days in `<output_dir>/wiki/reply_cache.db`, keyed on the whole request and the model's digest, so asking the same question over unchanged articles does not run the model again. `--no-cache` skips this. Every request also asks Ollama to keep the model loaded for 30 minutes (`wiki/replycache.py`).
 
@@ -217,7 +220,7 @@ The settings file calls the RTX machine a "32 GB GPU", but an RTX 5080 has 16 GB
 
 ## Model server
 
-The default profile is `rtx_5080_tensorfold`: TensorFold's native Windows build serving `Qwen3.5-9B-MLX-4bit` as `qwen35-9b` on port 8090. `start_tensorfold.bat` starts it (unload any Ollama model first; the 9B needs about 6 GB of VRAM). The build is from source under `C:\Users\AI\tf-win` (Zig 0.17.0, CUDA 13.2 compiler, Visual Studio C++; `zig build native install -Dsm=120`), plus `tfgrammar.dll` (`zig build grammar -Dxgrammar=DIR`, xgrammar v0.2.8), which structured output needs: without it every request that carries a JSON schema gets HTTP 400. On the RTX 5080 the 20-article benchmark averaged 4.1 s per article (WSL build: 4.6 s) and the eval scored 93% on questions and 88% on follow-ups. `wiki/model.py` holds the one function that makes these calls.
+The default profile is `rtx_5080_tensorfold`: TensorFold's native Windows build serving `Qwen3.5-9B-MLX-4bit` as `qwen35-9b` on port 8090 with a 32,768-token window (`--context` in the bat file; `num_ctx` in the profile must match, since the server fixes the window at start; 1.17 GiB per stream on top of the 5.27 GiB weights). The eval scores are the same at 16,384 and 32,768, because the eval only scores the title pick; the larger window lets `query.py` read about 65,000 characters of evidence instead of about 32,000. `start_tensorfold.bat` starts it (unload any Ollama model first; the 9B needs about 6 GB of VRAM). The build is from source under `C:\Users\AI\tf-win` (Zig 0.17.0, CUDA 13.2 compiler, Visual Studio C++; `zig build native install -Dsm=120`), plus `tfgrammar.dll` (`zig build grammar -Dxgrammar=DIR`, xgrammar v0.2.8), which structured output needs: without it every request that carries a JSON schema gets HTTP 400. On the RTX 5080 the 20-article benchmark averaged 4.1 s per article (WSL build: 4.6 s) and the eval scored 93% on questions and 88% on follow-ups. `wiki/model.py` holds the one function that makes these calls.
 
 By default every model call goes to Ollama. `wiki/backend.py` can send the same requests to any server with an OpenAI-style chat API instead: set `backend: openai` and the server's `url` in a profile of `config/settings.yml` (a commented example is there). Callers still build Ollama-style requests; `backend.post()` converts them to `/v1/chat/completions` and turns the reply back, so the rest of the code is unchanged. The key is read from `TENSORFOLD_API_KEY` or `OPENAI_API_KEY`.
 
@@ -256,7 +259,7 @@ Three settings were changed for the 16 GB Mac and made permanent by a login item
 | Email, phone, card, Aadhaar, PAN and UPI ID in a question are masked | Before the question is used |
 | OFFICIAL only for regulator and government web addresses, whatever the source is called | Evidence headers |
 | No investment, tax or legal advice; say when the articles do not cover a question | Answer prompt |
-| "Not found" when the articles share almost none of the question's words | Before the answer call |
+| "Not found" (plus a "did you mean" question) when the articles share almost none of the question's words, or the model says they are about something else than asked | Before the answer call |
 
 Personal data inside stored articles is not masked.
 
@@ -268,10 +271,16 @@ Personal data inside stored articles is not masked.
 |---|---|
 | `eval/merge_pairs.yml` | Merge precision, recall, and F0.5, before and after the subject check. Also whether the production shortlist (shared names and words, top 8) would have shown each real duplicate. |
 | `eval/articles.yml` | Flag accuracy, positive-class precision and recall, macro-F1 for the category fields, topic clustering before and after merges, index story groups, and how many summary words also appear in the article. Only rows with `checked: true` count. |
-| `eval/followups.yml` | Questions with the articles each needs, including multi-document ones; `--only followups` scores recall@k. A profile with its own file, `eval/followups_<profile>.yml` (the Mac has `followups_mac_16gb.yml`), uses that instead |
-| `eval/links.yml`, `eval/questions.yml`, `eval/keep.yml` | Used on a full run when the file exists: link precision, shortlist recall@k, and whether the crawl filter would keep a labelled item. |
+| `eval/followups.yml` | 24 questions with the articles each needs, including multi-document ones; `note` holds the expected answer, checked against the article text. `--only followups` scores recall@k. A profile with its own file, `eval/followups_<profile>.yml` (the Mac has `followups_mac_16gb.yml`), uses that instead |
+| `eval/questions.yml` | 39 questions, each with the `raws` that answer it and the `k` they must appear within; `--only questions` scores recall@k and "at least one gold article". 12 are the original set (SpiceJet, Tata Sons, Reliance, digital euro and others). 22 cover single stories not used before (IPO listings, RBI directions, stablecoin rules, scams, state schemes, courts). 5 are harder: vague wording, several stories at once, or a date ("Which companies made their stock market debut on 18 December?"). `--file eval/paraphrases.yml` runs the first 12 reworded; `--rewrite` adds the model's extra search terms. |
+| `eval/not_found.yml` | 32 questions the archive cannot answer, in 7 kinds: `absent` (a company or event with no article, checked against the index), `offscope` (not news at all), `near` (names something the archive has but asks for a fact or year it does not hold), `wrongdate` (a date outside the archive), `future`, `falsepremise` (assumes an event that did not happen), `mixed` (one entity in the archive, one not). `--only notfound` runs the retrieval as `query.py` does and applies the "Not found" gate (nothing picked, fewer than two shared question words, or the model's coverage check; `--no-judge` leaves the model out to show what it adds). A date with nothing on it that falls back to the nearest earlier articles counts as handled, because the answer says so. It reports the share stopped per kind, the **false alarm** rate (the gate firing on the 39 answerable questions of `questions.yml`), and the prompts the user would get instead of a bare "Not found", checked for being a question with at most three short choices. The gate reads the articles' whole text, more than `query.py` reads. |
+| `--only answers` | Runs `query.py` end to end (about 30 s a question) on the follow-ups that have `facts` and on `not_found.yml`: **facts** (each `facts` entry is a list of acceptable wordings, such as a date or amount, written alike before comparing: `December 10, 2026` = `10 December`, `\u20b91,200` = `Rs 1,200`); **citations** (each sentence citing [n] shares at least two content words with that article, a rough word check); **declines** (for unanswerable questions, the model reads the reply and says whether it declines or answers; stock phrases only if that call fails). Answers are saved in `eval/results/` to read when a check fails. |
+| `eval/typos.yml` | 19 of the `questions.yml` questions with one or two typing mistakes (swapped, missing, doubled or neighbouring letters) and the same gold articles. Run `--only questions --file eval/typos.yml` and compare with the same questions typed correctly; the gap is what typos cost. |
+| `eval/links.yml`, `eval/keep.yml` | Used on a full run when the file exists: link precision, and whether the crawl filter would keep a labelled item. |
 
-Each run is written to `eval/results/`. `rescore` adds F0.5 and candidate-shortlist recall to results saved before those scores existed. `tests/test_eval_offline.py` checks the score arithmetic with no model.
+Gold sets are built from the news index: take a story (`articles.story_id`), write a question the story answers, and list its `raw` paths; every fact in a `note` is read from the article body, not from a summary. Only articles that really answer the question belong in `raws`, because a missing gold article counts as a miss. The picker, not the model's answer, is what is scored. A question with a single article or a clear name scores near 100%; the hard ones are the ones that move. Latest run (TensorFold, Qwen3.5-9B, native Windows): 91% over 39 questions and 92% over 24 follow-ups, with at least one gold article found in 100% and 96%. Typing mistakes: the same 19 questions score 91% typed correctly and 78% with typos (at least one gold article: 100% against 90%); two questions with a misspelt name ("SpicJeet", "Aotmberg") found nothing. Not found: of 32 unanswerable questions the gate (words, then the model's coverage check) stops all 32, with no false alarm on the 39 answerable ones; with `--no-judge` (words only) it stops 25 (78%). Questions about a future event are stopped by the same check (the prompt says the articles must cover what is asked, not only what already happened). Answers (`--only answers`, a full answer per question): 88% of the expected facts are in the answer and every fact in 79% of the 24 follow-ups; 100% of 89 cited sentences are supported by the article they cite; the unanswerable questions were declined in all seven kinds in the last full answer run (that run's RBI "next meeting" answer is now stopped by the coverage check). A reply that never arrives (hung or failed request) is retried once, then listed as "no reply" and left out of the scores.
+
+Each run is written to `eval/results/`. `python eval/report.py` turns the latest run of each test into `eval/results.html` (scores, the questions that missed, typo and not-found breakdowns, and a model/engine comparison); run it again after an eval. `rescore` adds F0.5 and candidate-shortlist recall to results saved before those scores existed. `tests/test_eval_offline.py` checks the score arithmetic with no model.
 
 ## Processes and locks
 

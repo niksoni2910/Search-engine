@@ -7,9 +7,12 @@ from wiki import replycache
 from wiki import update as wiki_update
 
 
+TIMEOUT = 240  # seconds to wait for a reply; a server that hangs should fail in minutes, not ten
+
+
 def request_json(url: str, model: str, num_ctx: int, system: str, user: str,
                   think: bool | str, schema: dict, num_predict: int) -> dict:
-    response = replycache.post(f"{url}/api/chat", timeout=600, body={
+    response = replycache.post(f"{url}/api/chat", timeout=TIMEOUT, body={
         "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "format": schema,

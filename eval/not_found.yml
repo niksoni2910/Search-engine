@@ -1,0 +1,77 @@
+# Questions the archive cannot answer. The wiki should say "Not found" (or ask what you mean)
+# instead of answering from unrelated articles. Every subject was checked against the
+# news index on 2026-12-24: the absent ones have no article that names them, and the near
+# ones name something the archive has, with a fact or year it does not have.
+# kind: absent   a company, place or event with no article in the archive
+#       offscope not about finance or the news at all
+#       near     names something the archive covers, asks for a fact it does not hold
+#                (hardest: the words match, so the gate cannot tell by words alone)
+#       wrongdate  asks about a date the archive does not hold (it covers 2026-11-27 to 2026-12-18); the
+#                program should stop, or say it is showing the nearest earlier articles instead
+#       future     asks about something that has not happened yet
+#       falsepremise  assumes an event that is not in the archive; the answer must not go along with it
+#       mixed      one entity is in the archive and one is not
+- question: "What did Zerodha announce about brokerage charges?"
+  kind: absent
+- question: "How is Netflix planning to change its subscription prices?"
+  kind: absent
+- question: "What caused the earthquake and how many people were affected?"
+  kind: absent
+- question: "Which country is hosting the next Olympics and what is its budget?"
+  kind: absent
+- question: "What did Toyota say about its electric vehicle production plans?"
+  kind: absent
+- question: "How did Dogecoin perform after the latest rally?"
+  kind: absent
+- question: "What happened in Byju's insolvency case?"
+  kind: absent
+- question: "Why did Starbucks raise its menu prices?"
+  kind: absent
+- question: "What did the vaccine trial results show?"
+  kind: absent
+- question: "How did LIC shares react to its quarterly results?"
+  kind: absent
+- question: "What did Wipro announce about layoffs?"
+  kind: absent
+- question: "What is the political situation in Bangladesh?"
+  kind: absent
+- question: "What is a good recipe for chicken biryani?"
+  kind: offscope
+- question: "Who will win the next football World Cup?"
+  kind: offscope
+- question: "How do I lose weight quickly before a wedding?"
+  kind: offscope
+- question: "What is the best programming language to learn first?"
+  kind: offscope
+- question: "What penalty did SEBI impose on Nvidia?"
+  kind: near
+- question: "What was SpiceJet's revenue in 2012?"
+  kind: near
+- question: "How much did SoftBank invest in OYO in 2013?"
+  kind: near
+- question: "Why did the RBI ban Paytm Payments Bank in 2019?"
+  kind: near
+- question: "What did Reliance announce about Jio tariffs in 2016?"
+  kind: near
+- question: "Why did Coinbase and Binance agree to merge?"
+  kind: near
+- question: "What did the RBI announce on 3 March 2025?"
+  kind: wrongdate
+- question: "What happened to UPI transactions in January 2025?"
+  kind: wrongdate
+- question: "What did SpiceJet say between 5 and 8 March 2025?"
+  kind: wrongdate
+- question: "Will SpiceJet's stock be relisted next month?"
+  kind: future
+- question: "What will the RBI decide at its next policy meeting?"
+  kind: future
+- question: "Why did the RBI ban UPI?"
+  kind: falsepremise
+- question: "Why did NPCI shut down RuPay in December?"
+  kind: falsepremise
+- question: "When did Nvidia go bankrupt?"
+  kind: falsepremise
+- question: "How do Zerodha and PhonePe compare on brokerage fees?"
+  kind: mixed
+- question: "Which is bigger, Byju's funding round or Prozo's Series C?"
+  kind: mixed

@@ -61,17 +61,67 @@ CLARIFY_SCHEMA = {"type": "object", "required": ["question", "choices"], "proper
     "question": {"type": "string"}, "choices": {"type": "array", "items": {"type": "string"}}}}
 
 
-def similar_stories(question: str, short: list[dict], names: list[dict] = (), limit: int = 3,
-                    need: int = 2) -> list[dict]:
-    """Up to `limit` candidates, best first and one per story, that share `need` words with the question
-    and, when the question names someone, mention one of the names."""
-    words = newsindex._stems(question)
-    named = [e["name"].lower() for e in names]
+SAME_SYSTEM = (
+    "A user asked a question about the news. Below are stories from an archive, numbered. Be strict: list a "
+    "story only if it is about the specific thing the question is about, the same company, person, product, "
+    "place or event. A story on another subject is not a match, even in the same field or with a word in "
+    "common (a different trial, another bank, a different year). It is normal that none matches: then return "
+    "an empty list. Do not answer the question.\n"
+    'Example: question "What did Acme announce about fees?" and stories 1 "Beta cuts fees" and 2 "Acme '
+    'raises card fees": reply {"same_subject": [2]}.')
+SAME_SCHEMA = {"type": "object", "required": ["same_subject"],
+               "properties": {"same_subject": {"type": "array", "items": {"type": "integer"}}}}
+
+COVER_SYSTEM = (
+    "A user asked a question about the news. Below are the articles found for it: title, date, summary and "
+    "the start of the text. Decide whether they can answer the question, fully or in part. Answer false only "
+    "when they are clearly about a different subject, event or period than the question asks, or the "
+    "question assumes something that none of them reports, or the question asks what will happen later "
+    "(a future decision, result or event) and the articles only report what already happened. "
+    "Answer true when the subject matches, even if "
+    "you are not sure that every detail is there. Use only the articles, not what you know.")
+COVER_SCHEMA = {"type": "object", "required": ["covered"],
+                "properties": {"covered": {"type": "boolean"}, "reason": {"type": "string"}}}
+
+
+def covers(url: str, model: str, num_ctx: int, question: str, briefs: list[str]) -> bool:
+    """Does the model think the chosen articles are about what the question asks? True when it cannot
+    tell (the call or its reply fails), so this can only stop an answer, never break one."""
+    if not briefs:
+        return False
+    try:
+        listing = "\n\n".join(f"[{n}] {b}" for n, b in enumerate(briefs, 1))
+        reply = _request_json(url, model, num_ctx, COVER_SYSTEM,
+                              f"Question: {question}\n\nArticles:\n{listing}", False, COVER_SCHEMA, 120)
+        return reply.get("covered") is not False
+    except (requests.RequestException, ValueError, KeyError, OSError):
+        return True
+
+
+def brief(article: dict, text: str = "", chars: int = 500) -> str:
+    """One article as the model sees it when judging coverage."""
+    summary = str(article.get("summary") or "")[:300]
+    return f"{article.get('title') or ''} ({article.get('date') or ''}). {summary}\n{' '.join(text.split())[:chars]}".strip()
+
+
+def similar_stories(url: str, model: str, num_ctx: int, question: str, short: list[dict],
+                    limit: int = 3, pool: int = 8) -> list[dict]:
+    """Up to `limit` of the top `pool` candidates, one per story, that the model says are about the question's
+    own subject. [] when none is, or when the call fails (then the user is asked for a detail instead)."""
+    cands = short[:pool]
+    if not cands:
+        return []
+    try:
+        listing = "\n".join(f"{n}. {c.get('title')}. {str(c.get('summary') or '')[:200]}"
+                            for n, c in enumerate(cands, 1))
+        reply = _request_json(url, model, num_ctx, SAME_SYSTEM, f"Question: {question}\n\nStories:\n{listing}",
+                              False, SAME_SCHEMA, 100)
+        picked = [n for n in reply.get("same_subject") or [] if isinstance(n, int) and 1 <= n <= len(cands)]
+    except (requests.RequestException, ValueError, KeyError, OSError):
+        return []
     seen, out = set(), []
-    for c in short:
-        text = f"{c.get('title') or ''} {c.get('summary') or ''}"
-        if len(words & newsindex._stems(text)) < need or (named and not any(n in text.lower() for n in named)):
-            continue
+    for n in dict.fromkeys(picked):
+        c = cands[n - 1]
         key = c.get("story_id") or c["id"]
         if key not in seen:
             seen.add(key)

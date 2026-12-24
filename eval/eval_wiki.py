@@ -4,6 +4,9 @@
     python eval/eval_wiki.py --model gemma4:e4b --only merges
     python eval/eval_wiki.py --skip-merge    # article flags and first-pass topics only
     python eval/eval_wiki.py --only questions   # question retrieval only, about a minute
+    python eval/eval_wiki.py --only questions --file eval/typos.yml   # the same with typing mistakes
+    python eval/eval_wiki.py --only answers     # whole answers: facts, citations, declines (slow, ~30 s each)
+    python eval/eval_wiki.py --only notfound    # does "Not found" fire for what the archive cannot answer?
     python eval/eval_wiki.py seed            # pick ~100 articles for the article test
     python eval/eval_wiki.py rescore         # add the new merge scores to saved results
 
@@ -39,6 +42,8 @@ Optional files, used on a full run when they exist:
 
   links.yml         - raw, links: [{raw, type}]   precision / recall of article links
   questions.yml     - question, raws, k           recall@k of the shortlist, no model
+  not_found.yml     - question, kind (absent|offscope|near)   share of these the gate stops, and false alarms
+  typos.yml         - questions with typing mistakes and the same gold articles (run with --file)
   keep.yml          - title, text, keep           precision / recall of the crawl filter
 
 Each run is saved to eval/results/ so runs (models, prompt changes) can be compared.
@@ -48,8 +53,11 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import random
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -78,6 +86,7 @@ LINKS_FILE = HERE / "links.yml"
 QUESTIONS_FILE = HERE / "questions.yml"
 FOLLOWUPS_FILE = HERE / "followups.yml"
 KEEP_FILE = HERE / "keep.yml"
+NOT_FOUND_FILE = HERE / "not_found.yml"
 FLAGS = ("npci_relevant", "is_scam", "is_law", "law_status", "impact_type", "size", "horizon")
 BOOL_FLAGS = ("npci_relevant", "is_scam", "is_law")
 ENUM_FLAGS = ("impact_type", "size", "horizon")
@@ -542,6 +551,29 @@ def eval_links(cfg) -> dict | None:
             "extra": sorted(f"{a} -{t}-> {b}" for a, b, t in pred - gold)}
 
 
+def _retrieve(idx, wiki_query, url: str, model: str, num_ctx: int, think, question: str, k: int,
+              extra=(), recent: bool = False, dates="question"):
+    """Candidates, the names found in the question, and the articles the model picks (the first k of the
+    shortlist if the pick fails, after a keyword search). The same steps as `query.py`, before it reads."""
+    dates = wiki_query.publication_dates(question) if dates == "question" else dates
+    cands, names, _ = wiki_query.gather(
+        idx, None, question, dates, None, use_tree=False, enough=k, extra_terms=extra)
+    short = wiki_query.shortlist(cands)
+    if recent:
+        short = wiki_query.recent_first(short, question)
+    picked = wiki_query.pick_articles(url, model, num_ctx, think, question, short, k) if short else []
+    if picked is None:
+        if not any("keyword search" in r for c in cands.values() for r in c["reasons"]):
+            for rank, a in enumerate(idx.search(question, [e["name"] for e in names], dates, limit=25)):
+                c = cands.setdefault(a["id"], {**a, "reasons": [], "score": 0.0})
+                c["reasons"].append("keyword search (fallback)")
+                c["score"] += 0.6 / (1 + rank * 0.15)
+            short = wiki_query.shortlist(cands)
+        return short, names, short[:k]
+    by_id = {c["id"]: c for c in short}
+    return short, names, [by_id[i] for i in picked if i in by_id]
+
+
 def eval_questions(cfg, profile_name: str | None = None, model: str | None = None,
                    path: Path | None = None, rewrite: bool = False) -> dict | None:
     """Recall@k after the model picks titles. Full-text search is only the fallback."""
@@ -565,23 +597,8 @@ def eval_questions(cfg, profile_name: str | None = None, model: str | None = Non
             extra = wiki_query.rewrite_terms(url, model, num_ctx, question) if rewrite else []
             k = int(row.get("k") or 8)
             gold = set(row.get("raws") or [])
-            cands, names, _ = wiki_query.gather(
-                idx, None, question, wiki_query.publication_dates(question), None, use_tree=False, enough=k,
-                extra_terms=extra)
-            short = wiki_query.shortlist(cands)
-            picked = wiki_query.pick_articles(url, model, num_ctx, think, question, short, k)
-            if picked is None:
-                if not any("keyword search" in r for c in cands.values() for r in c["reasons"]):
-                    for rank, a in enumerate(idx.search(
-                            question, [e["name"] for e in names], wiki_query.publication_dates(question), limit=25)):
-                        c = cands.setdefault(a["id"], {**a, "reasons": [], "score": 0.0})
-                        c["reasons"].append("keyword search (fallback)")
-                        c["score"] += 0.6 / (1 + rank * 0.15)
-                    short = wiki_query.shortlist(cands)
-                top = {c.get("raw") for c in short[:k]}
-            else:
-                by_id = {c["id"]: c for c in short}
-                top = {by_id[i]["raw"] for i in picked if i in by_id}
+            _, _, chosen = _retrieve(idx, wiki_query, url, model, num_ctx, think, question, k, extra)
+            top = {c.get("raw") for c in chosen}
             hit = len(gold & top)
             missed = sorted(Path(raw).name for raw in gold - top)
             scored.append({"question": question, "extra_terms": extra, "k": k, "gold": len(gold), "hit": hit,
@@ -597,6 +614,244 @@ def eval_questions(cfg, profile_name: str | None = None, model: str | None = Non
                     "question words are in the title, then by date. Full-text search runs only "
                     "when fewer than 8 articles match, or the pick fails. "
                     "The page tree is not walked and the model does not write the answer."}
+
+
+def _prompt_ok(clar: dict) -> bool:
+    """A "did you mean" prompt the user could answer: a question, at most three short plain choices."""
+    choices = clar.get("choices") or []
+    if clar["kind"] == "detail":
+        return clar["text"].endswith("?") and not choices
+    return (clar["text"].endswith("?") and 1 <= len(choices) <= 3
+            and all(0 < len(c["label"]) <= 100 and c.get("id") for c in choices))
+
+
+def eval_not_found(cfg, profile_name: str | None = None, model: str | None = None,
+                   path: Path | None = None, controls: bool = True, judge: bool = True) -> dict | None:
+    """Does the "not found" gate fire for questions the archive cannot answer, and stay quiet for ones it can?
+    The gate is the one in `query.py`: nothing picked, or the picked articles share fewer than two of the
+    question's words (`guardrails.weak_evidence`). The articles' whole text is used, which is more than
+    `query.py` reads, so a question that gets through here may still be stopped there, never the reverse.
+    Controls are the answerable questions of questions.yml: a gate that fires on them is a false alarm."""
+    src = path or NOT_FOUND_FILE
+    if not src.exists():
+        return None
+    rows = yaml.safe_load(src.read_text(encoding="utf-8")) or []
+    db = cfg.path("output_dir") / "news_index.db"
+    if not db.exists():
+        return {"skipped": "no news index; run a wiki update first"}
+    from wiki import guardrails, query as wiki_query
+    _name, profile = wiki_update.load_profile(cfg.settings, profile_name)
+    model, url = model or profile["model"], profile["url"]
+    think, num_ctx = profile.get("think", False), profile["num_ctx"]
+    base = cfg.path("output_dir")
+    control_rows = []
+    if controls and QUESTIONS_FILE.exists():
+        control_rows = [{"question": r["question"], "kind": "answerable"}
+                        for r in yaml.safe_load(QUESTIONS_FILE.read_text(encoding="utf-8")) or []]
+    idx = newsindex.NewsIndex(db, EntityFinder(cfg))
+    try:
+        scored = []
+        for n, row in enumerate(rows + control_rows, 1):
+            print(f"  question {n}/{len(rows) + len(control_rows)}", flush=True)
+            question, kind = row["question"], row.get("kind") or "absent"
+            short, names, chosen = _retrieve(idx, wiki_query, url, model, num_ctx, think, question, 8, recent=True)
+            fallback = False
+            dates = wiki_query.publication_dates(question)
+            if dates and not chosen and dates[0] > "0001":
+                # as query.py does: nothing on those dates, so the nearest earlier articles, and the answer says so
+                before = ("0000-01-01", str(dt.date.fromisoformat(dates[0][:10]) - dt.timedelta(days=1)))
+                _, _, chosen = _retrieve(idx, wiki_query, url, model, num_ctx, think, question, 8, recent=True,
+                                         dates=before)
+                fallback = bool(chosen)
+            texts = [f"{c.get('title') or ''} {newsindex.read_article(base / c['raw'])[1]}" for c in chosen]
+            gate = not chosen or guardrails.weak_evidence(question, texts)
+            by_words = gate
+            if not gate and judge:      # the words match: does the model agree it is the same subject?
+                gate = not wiki_query.covers(url, model, num_ctx, question,
+                                             [wiki_query.brief(c, t[:600]) for c, t in zip(chosen, texts)])
+            clar = None
+            if gate and kind != "answerable":      # what the user would be asked instead of a bare "Not found"
+                clar = wiki_query.clarification(url, model, num_ctx, question, names,
+                                                wiki_query.similar_stories(url, model, num_ctx, question, short))
+            scored.append({"question": question, "kind": kind, "stopped": gate or fallback, "gate": gate, "by_words": by_words,
+                           "fallback": fallback, "picked": len(chosen), "clarify": clar,
+                           "titles": [str(c.get("title") or "")[:80] for c in chosen[:3]]})
+    finally:
+        idx.close()
+    by_kind: dict[str, dict] = {}
+    for s_ in scored:
+        g = by_kind.setdefault(s_["kind"], {"n": 0, "stopped": 0})
+        g["n"] += 1
+        g["stopped"] += int(s_["stopped"])
+    unanswerable = [s_ for s_ in scored if s_["kind"] != "answerable"]
+    caught = [s_ for s_ in unanswerable if s_["stopped"]]
+    alarms = [s_ for s_ in scored if s_["kind"] == "answerable" and s_["stopped"]]
+    answerable = by_kind.get("answerable", {}).get("n", 0)
+    prompts = [s_["clarify"] for s_ in unanswerable if s_["clarify"]]
+    kinds = {k_: sum(1 for c in prompts if c["kind"] == k_) for k_ in ("detail", "confirm", "choice")}
+    bad = [c["text"] for c in prompts if not _prompt_ok(c)]
+    return {"n": len(unanswerable), "caught": ratio(len(caught), len(unanswerable)),
+            "false_alarm": ratio(len(alarms), answerable), "by_kind": by_kind, "questions": scored,
+            "prompts": {"asked": len(prompts), **kinds, "unusable": bad},
+            "note": "caught = share of unanswerable questions the gate stops; false_alarm = share of answerable "
+                    "ones it stops. Whether the model then answers 'not covered' on its own is not scored."}
+
+
+def _plain(text: str) -> str:
+    """Lower case, with the writing of amounts and numbers made alike: Rs/INR/rupee sign, US$/USD, 1,200."""
+    t = str(text).lower().replace("\u20b9", "rs ").replace("us$", "$").replace("usd ", "$")
+    t = re.sub(r"(?<=\d),(?=\d)", "", t)
+    t = re.sub(r"\b(?:rs|inr)\.?\s*(?=\d)", "rs", t)
+    t = re.sub(r"\$\s+(?=\d)", "$", t)
+    t = re.sub(r"\b(\d{1,2})(?:st|nd|rd|th)\b", r"\1", t)
+    mon = "january|february|march|april|may|june|july|august|september|october|november|december"
+    t = re.sub(rf"\b({mon})\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(\d{{4}}))?",
+               lambda m: f"{m[2]} {m[1]}" + (f" {m[3]}" if m[3] else ""), t)      # "December 10, 2026" -> "10 december 2026"
+    return re.sub(r"\s+", " ", t)
+
+
+def facts_found(answer: str, facts: list) -> tuple[int, list]:
+    """How many facts appear in the answer; each fact is a list of acceptable wordings."""
+    text = _plain(answer)
+    missing = [f[0] for f in facts if not any(_plain(v) in text for v in f)]
+    return len(facts) - len(missing), missing
+
+
+DECLINES = ("not found", "do not appear to cover", "does not cover", "do not cover", "not covered", "no information",
+            "nothing relevant", "nothing about this was found", "does not mention", "do not mention", "cannot find",
+            "unable to find", "no articles", "doesn't mention", "not available in", "do not contain", "does not contain",
+            "no mention", "not in the indexed", "has nothing that matches", "do not support", "does not support")
+
+
+def declined(answer: str, judge=None) -> bool:
+    """The reply says the archive does not cover the question (or the program printed Not found), instead of
+    answering it. `judge(answer) -> bool | None` is the model's reading; the stock phrases are the fallback."""
+    verdict = judge(answer) if judge else None
+    if verdict is not None:
+        return verdict
+    low = answer.lower()
+    return any(d in low for d in DECLINES)
+
+
+DECLINE_SYSTEM = ("Below is a reply from a news archive assistant to a user's question. Does the reply say that "
+                  "the archive does not have, or does not cover, what was asked (including a plain 'not found'), "
+                  "instead of giving an answer? Answer true if it declines or only says it cannot support an "
+                  "answer; answer false if it gives an answer, even a short or partial one.")
+
+
+def model_judge(url: str, model: str, num_ctx: int, question: str):
+    """A `declined` judge that asks the model; None for a reply it cannot read."""
+    from wiki import query as wiki_query
+
+    def judge(answer: str):
+        try:
+            reply = wiki_query._request_json(url, model, num_ctx, DECLINE_SYSTEM,
+                                             f"Question: {question}\n\nReply:\n{answer[:1500]}", False,
+                                             {"type": "object", "required": ["declines"],
+                                              "properties": {"declines": {"type": "boolean"}}}, 40)
+            return reply.get("declines") if isinstance(reply.get("declines"), bool) else None
+        except Exception:      # a judge that fails must not fail the run
+            return None
+    return judge
+
+
+def split_answer(output: str) -> tuple[str, dict[int, str]]:
+    """The answer text, and {source number: raw path} from the printed Sources list."""
+    head, _, tail = output.partition("\nSources:")
+    head = re.sub(r"\A\s*Profile [^\n]*\n+", "", head)                  # the program's own first line
+    sources = {int(m[1]): m[2] for m in re.finditer(r"^\[(\d+)\] .* - (raw/\S+)\s*$", tail, re.M)}
+    return head, sources
+
+
+def citation_support(answer: str, sources: dict[int, str], base: Path, need: int = 2) -> tuple[int, int, list]:
+    """For every sentence that cites [n]: does the cited article share at least `need` of its content words?
+    Returns (supported, cited sentences, the unsupported ones). A rough check on words, not on meaning."""
+    cache: dict[int, set] = {}
+    bad, total = [], 0
+    for sent in re.split(r"(?<=[.!?])\s+|\n+", answer):
+        cites = [int(n) for n in re.findall(r"\[(\d+)\]", sent)]
+        words = newsindex._stems(re.sub(r"\[\d+\]", " ", sent))
+        if not cites or len(words) < 3:
+            continue
+        total += 1
+        ok = False
+        for n in cites:
+            if n in sources and n not in cache:
+                raw = base / sources[n]
+                cache[n] = newsindex._stems(newsindex.read_article(raw)[1]) if raw.exists() else set()
+            ok = ok or len(words & cache.get(n, set())) >= need
+        if not ok:
+            bad.append(sent.strip()[:140])
+    return total - len(bad), total, bad
+
+
+def _ask(question: str, profile_name: str | None, model: str | None) -> str:
+    cmd = [sys.executable, "-I", "-X", "utf8", str(ROOT / "wiki" / "query.py"), question, "--no-clarify"]
+    if profile_name:
+        cmd += ["--profile", profile_name]
+    if model:
+        cmd += ["--model", model]
+    for _ in range(2):  # a hung or failed request gives an empty answer: try once more
+        try:
+            done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  env={**os.environ, "PYTHONUTF8": "1"}, timeout=600)
+        except subprocess.TimeoutExpired:
+            continue
+        if split_answer(done.stdout)[0].strip():
+            return done.stdout
+    return ""
+
+
+def eval_answers(cfg, profile_name: str | None = None, model: str | None = None, limit: int | None = None) -> dict:
+    """Runs `query.py` end to end and checks the answer, not just the articles it picked:
+      facts      the follow-up questions' `facts` (dates, amounts, names) appear in the answer;
+      citations  each cited sentence shares words with the article it cites;
+      declines   unanswerable questions (not_found.yml, not the date kinds' fallback) get "not found"
+                 or an answer that says the articles do not cover it, instead of an invented one.
+    Slow: one full answer per question (about 30 s each) and the model is the one the profile names."""
+    base = cfg.path("output_dir")
+    _name, profile = wiki_update.load_profile(cfg.settings, profile_name)
+    model_name, url, num_ctx = model or profile["model"], profile["url"], profile["num_ctx"]
+    follow = [r for r in yaml.safe_load(FOLLOWUPS_FILE.read_text(encoding="utf-8")) or [] if r.get("facts")]
+    nf = yaml.safe_load(NOT_FOUND_FILE.read_text(encoding="utf-8")) if NOT_FOUND_FILE.exists() else []
+    if limit:
+        follow, nf = follow[:limit], nf[:limit]
+    rows, cited_ok, cited_all = [], 0, 0
+    for n, row in enumerate(follow, 1):
+        print(f"  answer {n}/{len(follow) + len(nf)}", flush=True)
+        out = _ask(row["question"], profile_name, model)
+        answer, sources = split_answer(out)
+        got, missing = facts_found(answer, row["facts"])
+        ok, total, bad = citation_support(answer, sources, base)
+        cited_ok, cited_all = cited_ok + ok, cited_all + total
+        rows.append({"question": row["question"], "kind": "facts", "facts": len(row["facts"]), "found": got,
+                     "missing": missing, "cited": total, "supported": ok, "unsupported": bad,
+                     "words": len(answer.split()), "answer": answer.strip()[:1500]})
+    for n, row in enumerate(nf, 1):
+        print(f"  answer {len(follow) + n}/{len(follow) + len(nf)}", flush=True)
+        out = _ask(row["question"], profile_name, model)
+        answer, _sources = split_answer(out)
+        rows.append({"question": row["question"], "kind": row.get("kind") or "absent",
+                     "declined": declined(answer, model_judge(url, model_name, num_ctx, row["question"])),
+                     "answer": answer.strip()[:1500]})
+    errors = [r["question"] for r in rows if not r["answer"]]  # no reply at all: left out of every score
+    rows_ok = [r for r in rows if r["answer"]]
+    fact_rows = [r for r in rows_ok if r["kind"] == "facts"]
+    nf_rows = [r for r in rows_ok if r["kind"] != "facts"]
+    all_facts = sum(r["facts"] for r in fact_rows)
+    by_kind: dict[str, dict] = {}
+    for r in nf_rows:
+        g = by_kind.setdefault(r["kind"], {"n": 0, "declined": 0})
+        g["n"] += 1
+        g["declined"] += int(r["declined"])
+    return {"n": len(rows), "errors": errors, "facts_found": ratio(sum(r["found"] for r in fact_rows), all_facts),
+            "all_facts_questions": ratio(sum(r["found"] == r["facts"] for r in fact_rows), len(fact_rows)),
+            "citations_supported": ratio(cited_ok, cited_all), "cited_sentences": cited_all,
+            "declined": ratio(sum(r["declined"] for r in nf_rows), len(nf_rows)), "by_kind": by_kind,
+            "questions": rows,
+            "note": "Checked on words: a fact counts if one of its wordings is in the answer, a citation if the "
+                    "article shares two content words with the sentence, a decline if a stock phrase is used. "
+                    "Read `answer` in the saved result for the ones that fail."}
 
 
 def eval_keep(cfg) -> dict | None:
@@ -761,7 +1016,8 @@ def report(res: dict) -> None:
                   f"{info['changed']} articles moved")
         _print_clusters("index stories", a.get("stories"), "clusters")
     for key, title in (("links", "links"), ("questions", "questions"),
-                       ("followups", "follow-ups"), ("keep", "crawl filter")):
+                       ("followups", "follow-ups"), ("not_found", "not found"), ("answers", "answers"),
+                       ("keep", "crawl filter")):
         block = res.get(key)
         if not block:
             continue
@@ -775,6 +1031,41 @@ def report(res: dict) -> None:
             for q in block.get("questions") or []:
                 if q.get("recall") is not None and q["recall"] < 1:
                     print(f"  {q['hit']}/{q['gold']}  {q['question']}")
+        elif key == "answers":
+            print(f"{title}: facts {pct(block['facts_found'])} found, every fact in {pct(block['all_facts_questions'])} "
+                  f"of the questions; citations supported {pct(block['citations_supported'])} "
+                  f"of {block['cited_sentences']} cited sentences; unanswerable questions declined "
+                  f"{pct(block['declined'])}")
+            for kind, g in block["by_kind"].items():
+                print(f"  {kind:12s} {g['declined']}/{g['n']} declined")
+            for q in block.get("errors", []):
+                print(f"  no reply (left out of the scores): {q}")
+            for q in block["questions"]:
+                if q["kind"] == "facts" and q["found"] < q["facts"]:
+                    print(f"  missing {q['missing']}  <- {q['question'][:90]}")
+                elif q["kind"] != "facts" and not q["declined"]:
+                    print(f"  answered anyway [{q['kind']}] {q['question']}")
+        elif key == "not_found":
+            line = f"{title}: stopped {pct(block['caught'])} of {block['n']} unanswerable"
+            if block.get("false_alarm") is not None:
+                line += f", false alarms {pct(block['false_alarm'])} on answerable ones"
+            print(line)
+            for kind, g in block["by_kind"].items():
+                print(f"  {kind:12s} {g['stopped']}/{g['n']} stopped")
+            pr = block.get("prompts")
+            if pr:
+                print(f"  prompts asked instead of a bare 'Not found': {pr['asked']} "
+                      f"(detail {pr['detail']}, confirm {pr['confirm']}, choice {pr['choice']}), "
+                      f"unusable {len(pr['unusable'])}")
+            for q in block["questions"]:
+                if q.get("clarify") and q["clarify"]["kind"] != "detail":
+                    print(f"  asks: {q['clarify']['text']}  <- {q['question']}")
+                if q.get("fallback"):
+                    print(f"  shows earlier articles instead: {q['question']}")
+            for q in block["questions"]:
+                if (q["kind"] != "answerable") != q["stopped"]:
+                    print(f"  {'got through' if q['kind'] != 'answerable' else 'false alarm'} [{q['kind']}] {q['question']}"
+                          f" -> {'; '.join(q['titles'][:2]) or 'nothing'}")
         else:
             print(f"{title}: n {block['n']}  precision {pct(block['precision'])}  "
                   f"recall {pct(block['recall'])}  F1 {pct(block['f1'])}")
@@ -812,13 +1103,15 @@ def main(argv: list[str] | None = None) -> int:
         pass
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("command", nargs="?", default="run", choices=("run", "seed", "rescore"))
-    ap.add_argument("--only", choices=("merges", "articles", "questions", "followups"))
+    ap.add_argument("--only", choices=("merges", "articles", "questions", "followups", "notfound", "answers"))
     ap.add_argument("--profile")
     ap.add_argument("--model")
     ap.add_argument("--skip-merge", action="store_true",
                     help="score article topics from the first pass only")
     ap.add_argument("-n", type=int, default=100, help="articles to pick with `seed`")
     ap.add_argument("--rewrite", action="store_true", help="questions: ask the model for extra search terms first")
+    ap.add_argument("--no-judge", action="store_true", help="notfound: word check only, without the model's coverage check")
+    ap.add_argument("--limit", type=int, help="answers: only the first N questions of each list")
     ap.add_argument("--file", type=Path, help="questions: another question file (eval/paraphrases.yml)")
     args = ap.parse_args(argv)
     cfg = config_mod.load(ROOT)
@@ -844,6 +1137,13 @@ def main(argv: list[str] | None = None) -> int:
         if block is None:
             raise SystemExit(f"no {followups_file.relative_to(ROOT)}")
         res["followups"] = block
+    if args.only == "notfound":
+        block = eval_not_found(cfg, args.profile, model, args.file, judge=not args.no_judge)
+        if block is None:
+            raise SystemExit(f"no {(args.file or NOT_FOUND_FILE).name}")
+        res["not_found"] = block
+    if args.only == "answers":
+        res["answers"] = eval_answers(cfg, args.profile, args.model, args.limit)
     if args.only in (None, "merges"):
         res["merges"] = eval_merges(profile["url"], model, profile, finder)
     if args.only in (None, "articles"):
@@ -851,8 +1151,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.only is None:
             questions = lambda c: eval_questions(c, args.profile, model)  # noqa: E731
             followups = lambda c: eval_questions(c, args.profile, model, followups_file)  # noqa: E731
+            not_found = lambda c: eval_not_found(c, args.profile, model, judge=not args.no_judge)  # noqa: E731
             for key, fn in (("links", eval_links), ("questions", questions),
-                            ("followups", followups), ("keep", eval_keep)):
+                            ("followups", followups), ("not_found", not_found), ("keep", eval_keep)):
                 block = fn(cfg)
                 if block is not None:
                     res[key] = block

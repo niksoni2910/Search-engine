@@ -71,6 +71,19 @@ def main() -> int:
           [("2026-12-08", "2026-12-08"), ("2026-12-01", "2026-12-08"), ("2026-12-01", "2026-12-08"),
            ("2026-11-01", "2026-11-30"), None])
 
+    today = dt.date(2026, 12, 24)
+    check("date ranges and limits", [wiki_query.parse_dates("What happened " + q + "?", today) for q in
+          ("between 5 and 8 December", "from 5 to 8 December", "from 1 December to 8 December",
+           "between 28 November and 3 December", "before 5 December", "until 15 December", "before the IPO",
+           "from UPI to cards")],
+          [("2026-12-05", "2026-12-08"), ("2026-12-05", "2026-12-08"), ("2026-12-01", "2026-12-08"),
+           ("2026-11-28", "2026-12-03"), ("0000-01-01", "2026-12-04"), ("0000-01-01", "2026-12-15"), None, None])
+    check("date ranges filter when about the news", [wiki_query.publication_dates(q, today) for q in
+          ("news between 5 and 8 December", "what happened between 28 November and 3 December",
+           "what was reported before 5 December", "the deadline until 15 December")],
+          [("2026-12-05", "2026-12-08"), ("2026-11-28", "2026-12-03"), ("0000-01-01", "2026-12-04"), None])
+    today = dt.date(2026, 12, 8)
+
     check("dates that filter: only when about when the news came out", [wiki_query.publication_dates(q, today) for q in
           ("UPI news today", "what changed since 1 December", "Navi news in November", "November headlines on UPI",
            "trade deficit in October 2026", "price for the tranche due on 19 November",
@@ -395,6 +408,8 @@ def main() -> int:
 
         def fake_post(url, timeout, json):
             user = json["messages"][1]["content"]
+            if "covered" in str(json.get("format")):      # the model's coverage check: yes, the articles cover it
+                return Resp('{"covered": true, "reason": "same story"}')
             if json.get("format"):
                 calls.append("choose")
                 if len(calls) == 1:

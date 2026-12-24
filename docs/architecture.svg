@@ -34,7 +34,7 @@
 <text x="36" y="236" font-size="13" font-weight="700" fill="#334155">2. Wiki update  (wiki/update.py)</text>
 <rect x="36" y="254" width="150" height="100" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
 <text x="111.0" y="296.0" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Summarise</text>
-<text x="111.0" y="312.0" text-anchor="middle" font-size="11" fill="#475569">one Ollama call</text>
+<text x="111.0" y="312.0" text-anchor="middle" font-size="11" fill="#475569">one model call</text>
 <text x="111.0" y="326.0" text-anchor="middle" font-size="11" fill="#475569">per article: topic,</text>
 <text x="111.0" y="340.0" text-anchor="middle" font-size="11" fill="#475569">summary, flags</text>
 <rect x="220" y="264" width="140" height="80" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.3"/>
@@ -53,10 +53,10 @@
 <text x="837.0" y="312.0" text-anchor="middle" font-size="11" fill="#475569">topics, entities, this-week,</text>
 <text x="837.0" y="326.0" text-anchor="middle" font-size="11" fill="#475569">NPCI impact register</text>
 <rect x="956" y="254" width="190" height="100" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
-<text x="1051.0" y="296.0" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Local model (Ollama)</text>
+<text x="1051.0" y="296.0" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Local model server</text>
 <text x="1051.0" y="312.0" text-anchor="middle" font-size="11" fill="#475569">amber boxes call it</text>
-<text x="1051.0" y="326.0" text-anchor="middle" font-size="11" fill="#475569">Mac: Bonsai 27B or Qwen 9B</text>
-<text x="1051.0" y="340.0" text-anchor="middle" font-size="11" fill="#475569">RTX: Qwen 3.6 35B</text>
+<text x="1051.0" y="326.0" text-anchor="middle" font-size="11" fill="#475569">RTX: Qwen3.5 9B on TensorFold</text>
+<text x="1051.0" y="340.0" text-anchor="middle" font-size="11" fill="#475569">Mac: Bonsai 27B or Qwen 9B</text>
 <line x1="186" y1="304" x2="220" y2="304" stroke="#334155" stroke-width="1.4" marker-end="url(#a)"/>
 <line x1="360" y1="304" x2="394" y2="304" stroke="#334155" stroke-width="1.4" marker-end="url(#a)"/>
 <line x1="534" y1="304" x2="568" y2="304" stroke="#334155" stroke-width="1.4" marker-end="url(#a)"/>
@@ -79,9 +79,10 @@
 <rect x="544" y="446" width="140" height="60" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
 <text x="614.0" y="468.0" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Model picks</text>
 <text x="614.0" y="484.0" text-anchor="middle" font-size="11" fill="#475569">articles + sections</text>
-<rect x="710" y="446" width="140" height="60" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.3"/>
+<rect x="710" y="446" width="140" height="60" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
 <text x="780.0" y="468.0" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Evidence check</text>
-<text x="780.0" y="484.0" text-anchor="middle" font-size="11" fill="#475569">does it match?</text>
+<text x="780.0" y="484.0" text-anchor="middle" font-size="11" fill="#475569">words, then model:</text>
+<text x="780.0" y="498.0" text-anchor="middle" font-size="11" fill="#475569">do they cover it?</text>
 <rect x="876" y="446" width="140" height="60" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
 <text x="946.0" y="468.0" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Model answers</text>
 <text x="946.0" y="484.0" text-anchor="middle" font-size="11" fill="#475569">with citations</text>
@@ -98,10 +99,11 @@
 <text x="614.0" y="546.0" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Reply cache</text>
 <text x="614.0" y="562.0" text-anchor="middle" font-size="11" fill="#475569">reply_cache.db, 30 days</text>
 <line x1="614" y1="528" x2="614" y2="506" stroke="#334155" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#a)"/>
-<rect x="710" y="528" width="300" height="52" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.3"/>
-<text x="860.0" y="546.0" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Not found</text>
-<text x="860.0" y="562.0" text-anchor="middle" font-size="11" fill="#475569">if the evidence does not match the question</text>
-<line x1="780" y1="506" x2="780" y2="528" stroke="#334155" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#a)"/>
+<rect x="710" y="526" width="300" height="60" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.3"/>
+<text x="860.0" y="543.0" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Not found / did you mean?</text>
+<text x="860.0" y="558.0" text-anchor="middle" font-size="11" fill="#475569">if the evidence does not cover the question;</text>
+<text x="860.0" y="572.0" text-anchor="middle" font-size="11" fill="#475569">offers close stories or asks for detail</text>
+<line x1="780" y1="506" x2="780" y2="526" stroke="#334155" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#a)"/>
 <polyline points="643,344 643,396 433,396 433,444" fill="none" stroke="#334155" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#a)"/>
 <text x="450" y="392" font-size="10" fill="#475569">reads the news index and PageIndex</text>
 <text x="470" y="440" font-size="10" fill="#475569" transform="rotate(-33 470 440)"></text>

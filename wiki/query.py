@@ -43,9 +43,9 @@ from crawler import config as config_mod  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
 from wiki import guardrails, newsindex, replycache  # noqa: E402
 from wiki import update as wiki_update  # noqa: E402
-from wiki.clarify import (clarification, clarification_text, clean_terms, rewrite_terms,  # noqa: E402,F401
-                          similar_stories)
-from wiki.model import request_json as _request_json  # noqa: E402
+from wiki.clarify import (brief, clarification, clarification_text, clean_terms, covers,  # noqa: E402,F401
+                          rewrite_terms, similar_stories)
+from wiki.model import TIMEOUT, request_json as _request_json  # noqa: E402
 
 MAX_CHILDREN = 3          # branches the model may open at each tree level
 MAX_TREE_CALLS = 4        # model calls spent walking the tree (years and months with
@@ -105,6 +105,21 @@ def _one_date(text: str, today: dt.date) -> tuple[dt.date, dt.date] | None:
     return None
 
 
+def _span(first: str, last: str, today: dt.date) -> tuple[dt.date, dt.date] | None:
+    """"5 and 8 December", "1 December to 8 December": the first date may leave out the month."""
+    end = _one_date(last, today)
+    if not end:
+        return None
+    start = _one_date(first, today)
+    if not start and re.fullmatch(r"\s*\d{1,2}(?:st|nd|rd|th)?\s*", first):
+        mon = "|".join(sorted(MONTHS, key=len, reverse=True))
+        tail = re.search(rf"\b(?:{mon})\b\.?(?:,?\s+\d{{4}})?", last.lower())
+        start = _one_date(f"{first.strip()} {tail.group(0)}", today) if tail else None
+    if not start or start[0] > end[1]:
+        return None
+    return start[0], end[1]
+
+
 def parse_dates(question: str, today: dt.date | None = None) -> tuple[str, str] | None:
     """Time words in the question -> (from, to) as YYYY-MM-DD, or None."""
     today = today or dt.date.today()
@@ -125,13 +140,21 @@ def parse_dates(question: str, today: dt.date | None = None) -> tuple[str, str] 
     elif re.search(r"\b(?:last|previous)\s+month\b", q):
         prev = today.replace(day=1) - dt.timedelta(days=1)
         rng = _month_range(prev.year, prev.month)
+    elif m := re.search(r"\b(?:between|from)\s+(.{1,22}?)\s+(?:and|to|till|until|through)\s+(.{3,30}?)(?:[?.,;]|$)", q):
+        rng = _span(m[1], m[2], today)
+    elif m := re.search(r"\b(before|until|till|up to)\s+(.{3,30}?)(?:[?.,;]|\band\b|$)", q):
+        end = _one_date(m[2], today)
+        if end:       # everything up to it: the start is the "no lower limit" date used for earlier coverage
+            rng = dt.date(1, 1, 1), (end[0] - dt.timedelta(days=1) if m[1] == "before" else end[1])
     elif m := re.search(r"\b(?:since|after|from)\s+(.{3,30}?)(?:[?.,;]|\band\b|$)", q):
         start = _one_date(m[1], today)
         if start:
             rng = start[0], today
     if rng is None:
         rng = _one_date(q, today)
-    return (str(rng[0]), str(rng[1])) if rng else None
+    if not rng:
+        return None
+    return ("0000-01-01" if rng[0].year == 1 else str(rng[0])), str(rng[1])   # 0000-01-01: no lower limit
 
 
 def publication_dates(question: str, today: dt.date | None = None) -> tuple[str, str] | None:
@@ -151,6 +174,8 @@ def publication_dates(question: str, today: dt.date | None = None) -> tuple[str,
     if (re.search(r"\b(?:today|yesterday)\b|\b(?:this|past|last)\s+(?:week|month)\b|\bprevious\s+month\b"
                   r"|\b(?:last|past)\s+\d{1,3}\s+(?:days?|weeks?)\b", q)
             or re.search(rf"\bsince\s+{date}", q)
+            or re.search(rf"\b(?:{news}|published|reported|happened)\s+(?:between\s+.{{1,20}}?\s+and|from\s+.{{1,20}}?\s+(?:to|till|until)"
+                         rf"|(?:before|until|till))\s+{date}", q)
             or re.search(rf"\b(?:{news}|published|reported|happened)\s+(?:in|on|from|since|after|during|dated)\s+{date}", q)
             or re.search(rf"(?:{date})(?:,?\s+\d{{4}})?(?:'s)?\s+{news}\b", q)):
         return rng
@@ -648,7 +673,7 @@ def extract_notes(url: str, model: str, num_ctx: int, think, question: str, titl
     document at a time with a narrow task is easier for a small model than comparing several at once.
     Returns "" if the call fails (the caller then keeps the document's own text)."""
     try:
-        response = replycache.post(f"{url}/api/chat", timeout=600, body={
+        response = replycache.post(f"{url}/api/chat", timeout=TIMEOUT, body={
             "model": model,
             "messages": [
                 {"role": "system", "content": (
@@ -788,7 +813,7 @@ def answer_query(url: str, model: str, num_ctx: int, think, question: str,
     graph = ("Relations reported in these articles, and links between them (may be imprecise):\n"
              + "\n".join(facts) + "\n\n") if facts else ""
     graph = (f"Note: {note}\n\n" if note else "") + graph
-    response = replycache.post(f"{url}/api/chat", timeout=600, body={
+    response = replycache.post(f"{url}/api/chat", timeout=TIMEOUT, body={
         "model": model,
         "messages": [
             {"role": "system", "content": (
@@ -1011,6 +1036,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timing", action="store_true", help="print the model calls and seconds of each stage")
     parser.add_argument("--no-cache", action="store_true", help="ask the model again instead of reusing saved replies")
     parser.add_argument("--about", help="read only this article (id) and the ones linked to it, as chosen by the user")
+    parser.add_argument("--no-judge", action="store_true",
+                        help="skip the model's check that the articles are about what the question asks")
     parser.add_argument("--no-clarify", action="store_true", help="when the archive does not clearly cover the question, say so without asking what was meant")
     parser.add_argument("--clarify-json", action="store_true", help="print the question to ask as one JSON line (for ask.py)")
     parser.add_argument("--rewrite", action="store_true",
@@ -1187,10 +1214,14 @@ def main(argv: list[str] | None = None) -> int:
                       + (f": {x['why']}" if x.get("why") else "")
                       for x in idx.links_of(list(numbers))
                       if x["article_id"] in numbers and x["other_id"] in numbers][:15]
-        if not args.about and guardrails.weak_evidence(
-                question, [f"{c.get('title') or ''} {t}" for c, t in zip(chosen, full_texts)]):
+        weak = not args.about and guardrails.weak_evidence(
+            question, [f"{c.get('title') or ''} {t}" for c, t in zip(chosen, full_texts)])
+        if not weak and not args.about and not args.no_judge:     # the words match: does the model agree it is the same subject?
+            _stage("3 coverage")
+            weak = not covers(url, model, num_ctx, question, [brief(c, t) for c, t in zip(chosen, full_texts)])
+        if weak:
             clar = None if args.no_clarify else clarification(
-                url, model, num_ctx, question, names, similar_stories(question, short, names))
+                url, model, num_ctx, question, names, similar_stories(url, model, num_ctx, question, short))
             if clar and args.clarify_json:
                 print("@@clarify " + json.dumps(clar))
                 return 0

@@ -1,0 +1,148 @@
+# The questions of questions.yml (every second one) with one or two typos in a word: swapped, missing,
+# doubled or neighbouring letters. Same gold articles. Run: python eval/eval_wiki.py --only questions --file eval/typos.yml
+# Compare its recall with the same questions typed correctly; the gap is what typos cost.
+- question: Why was SpicJeet stock suspened?
+  original: Why was SpiceJet stock suspended?
+  k: 8
+  raws:
+  - raw/2026/12/10/16/bse-suspends-spicejet-stock-trading-as-crisis-hit-airline-extends-flig-fe02fa.md
+  - raw/2026/12/10/16/spicejet-appeals-before-sat-against-bse-trading-suspension-hearing-on-0609f2.md
+  - raw/2026/12/10/16/spicejet-shareholders-may-get-weekly-trading-window-after-15-day-suspe-51190f.md
+  - raw/companies-and-markets/2026/12/11/spicejet-seeks-december-31-deadline-as-sebi-flags-disclosure-lapses-mi-56b12f.md
+  - raw/financial-services-and-technology/2026/12/11/spicejet-faces-sebi-probe-as-chairman-ajay-singh-seeks-usd-195-million-d8c253.md
+  - raw/financial-services-and-technology/2026/12/11/spicejet-invokes-indigo-air-india-duopoly-in-arguments-against-bse-tra-035fb0.md
+  - raw/financial-services-and-technology/2026/12/11/spicejet-s-fundraising-plans-at-risk-why-airline-wants-sat-to-interven-c26f60.md
+- question: What did Reeliance agree to pay the government to settle the KG basin gas dispute?
+  original: What did Reliance agree to pay the government to settle the KG basin gas dispute?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/a-decade-long-gas-dispute-and-its-rs-16-371-crore-mediated-settlement-ae74ba.md
+  - raw/financial-services-and-technology/2026/12/11/reliance-to-pay-centre-16-371-crore-to-settle-kg-basin-gas-migration-d-de749d.md
+  - raw/policy-and-regulation/2026/12/11/reliance-agrees-to-pay-centre-in-settlement-of-kg-basin-claims-supreme-712834.md
+- question: What did the goveernment say about SIM binding for messaging apps like WhatsApp?
+  original: What did the government say about SIM binding for messaging apps like WhatsApp?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/govt-eases-sim-binding-mandate-directs-whatsapp-other-apps-to-adopt-ph-d63618.md
+  - raw/financial-services-and-technology/2026/12/11/govt-eases-sim-binding-rollout-for-whatsapp-telegram-no-sudden-cut-off-aeb1a1.md
+  - raw/fraud-and-cybersecurity/2026/12/11/dot-eases-sim-binding-rollout-to-curb-cyber-fraud-whatsapp-telegram-ex-459bc3.md
+- question: Who becmae Israel's new prime minister after the Knsset vote?
+  original: Who became Israel's new prime minister after the Knesset vote?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/gadi-eisenkot-confirmed-as-israel-s-new-prime-minister-after-knesset-v-c3e506.md
+  - raw/financial-services-and-technology/2026/12/11/gadi-eisenkot-sworn-in-as-israels-prime-minister-ending-benjamin-netan-d25e1b.md
+  - raw/global-finance/2026/12/11/israel-s-eisenkot-government-sets-record-with-10-women-ministers-5d79fc.md
+  - raw/global-finance/2026/12/11/new-israel-pm-eisenkot-vows-to-turn-page-as-netanyahu-urges-rallies-1a47d2.md
+  - raw/global-finance/2026/12/11/world-leaders-congratulate-israels-new-prime-minister-as-challenges-lo-74107c.md
+- question: How did Doonald Trump react to the Fed rate hike?
+  original: How did Donald Trump react to the Fed rate hike?
+  k: 8
+  raws:
+  - raw/2026/12/10/16/let-our-country-grow-donald-trump-rebukes-fed-after-rate-increase-6aea3d.md
+  - raw/global-finance/2026/12/11/trump-rages-against-fed-for-killing-stock-market-after-massive-drop-am-a5bd95.md
+  - raw/policy-and-regulation/2026/12/11/trump-slams-fed-over-2-3-trillion-market-loss-calls-policy-insane-a72a78.md
+  - raw/policy-and-regulation/2026/12/11/is-fed-killing-market-trump-blames-interest-rate-policy-for-dow-crash-d623af.md
+  - raw/global-finance/2026/12/11/president-donald-trump-just-threw-the-federal-reserve-under-the-bus-ag-66569a.md
+- question: How did Aotmberg shares do on their liting day?
+  original: How did Atomberg shares do on their listing day?
+  k: 8
+  raws:
+  - raw/companies-and-markets/2026/12/18/atomberg-shares-list-at-31-premium-to-ipo-price-c7740d.md
+  - raw/companies-and-markets/2026/12/18/atomberg-technologies-ipo-listing-stock-makes-strong-debut-lists-aroun-7ed6e7.md
+  - raw/companies-and-markets/2026/12/18/atomberg-technologies-ipo-shares-surge-49-on-debut-market-cap-crosses-ac39f9.md
+  - raw/companies-and-markets/2026/12/18/atomberg-technologies-lights-up-dalal-street-shares-debut-at-31-premiu-0ed069.md
+- question: What price band and issue size did OYO's IPO have, and what will the proceeeds be used for?
+  original: What price band and issue size did OYO's IPO have, and what will the proceeds be used for?
+  k: 8
+  raws:
+  - raw/2026/12/10/16/oyo-ipo-a-complete-guide-to-ipo-application-and-allotment-status-1e0748.md
+  - raw/companies-and-markets/2026/12/11/beyond-softbank-oyo-ipo-faces-toughest-investor-scrutiny-yet-21893f.md
+  - raw/global-finance/2026/12/11/from-rs-30-in-his-bank-account-to-rs-19-900-crore-fortune-inside-rites-f6dcdc.md
+- question: What annaul fee will SBI carge on some RuPay debit cards, and who pays it?
+  original: What annual fee will SBI charge on some RuPay debit cards, and who pays it?
+  k: 8
+  raws:
+  - raw/2026/12/10/16/sbi-to-levy-up-to-1-200-annual-fee-on-select-rupay-debit-cards-check-w-5226a5.md
+  - raw/payments/2026/12/11/sbi-card-big-news-for-customers-rupay-debit-card-charges-to-change-fro-7d4269.md
+- question: Which bank is takiing over Apna Microfinance Bank and how big a stake is being sold?
+  original: Which bank is taking over Apna Microfinance Bank and how big a stake is being sold?
+  k: 8
+  raws:
+  - raw/companies-and-markets/2026/12/11/apna-microfinance-bank-board-approves-sale-of-82-51-stake-to-mobilink-f37899.md
+  - raw/companies-and-markets/2026/12/11/mobilink-bank-cleared-to-take-over-apna-microfinance-in-82-51-stake-de-a5e233.md
+- question: How did the Lduhiana woman lose Rs 18 lakh to an AI voice clning scam?
+  original: How did the Ludhiana woman lose Rs 18 lakh to an AI voice cloning scam?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/scamsters-dupe-ludhiana-woman-of-rs-18-lakh-using-her-son-s-voice-with-b70605.md
+  - raw/fraud-and-cybersecurity/2026/12/11/ai-voice-cloning-scam-how-a-mother-lost-rs-18-5-lakh-40e9d5.md
+- question: What did Cappitec and Mama Money win an award for?
+  original: What did Capitec and Mama Money win an award for?
+  k: 8
+  raws:
+  - raw/global-finance/2026/12/11/capitec-and-mama-money-win-ecosystem-collaboration-of-the-year-at-the-199a79.md
+  - raw/global-finance/2026/12/11/capitec-mama-money-collab-gains-momentum-bc9d44.md
+- question: What did the South African Reserve Bank cahnge for cross-border transers in the Common Monetary Area?
+  original: What did the South African Reserve Bank change for cross-border transfers in the Common Monetary Area?
+  k: 8
+  raws:
+  - raw/global-finance/2026/12/11/reserve-bank-cuts-the-low-value-cross-border-eft-limit-in-the-common-m-3ec078.md
+  - raw/policy-and-regulation/2026/12/11/the-reserve-bank-other-regulators-tighten-the-screws-on-cross-border-c-c6ff42.md
+- question: What is Prozo's Seriies C funding round and who led it?
+  original: What is Prozo's Series C funding round and who led it?
+  k: 8
+  raws:
+  - raw/companies-and-markets/2026/12/18/prozo-secures-330-crore-series-c-investment-led-by-l-catterton-e23f9e.md
+  - raw/financial-services-and-technology/2026/12/18/l-catterton-leads-rs-330-cr-series-c-round-in-supply-chain-startup-pro-31ddf1.md
+- question: What is Elizabeth Holmes asknig the court to do and on what grunds?
+  original: What is Elizabeth Holmes asking the court to do and on what grounds?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/18/elizabeth-holmes-seeks-prison-release-by-alleging-the-jury-didnt-see-e-7c7541.md
+  - raw/fraud-and-cybersecurity/2026/12/18/imprisoned-former-theranos-ceo-elizabeth-holmes-moves-to-vacate-fraud-e469db.md
+- question: What will the Banking Corporrate Governance Reforms Bill change about foreign investment in public sector banks?
+  original: What will the Banking Corporate Governance Reforms Bill change about foreign investment in public sector banks?
+  k: 8
+  raws:
+  - raw/global-finance/2026/12/18/parliament-winter-session-2026-begins-december-21-check-the-six-propos-5fd317.md
+  - raw/policy-and-regulation/2026/12/18/from-tax-reforms-to-anti-doping-rules-what-s-on-parliament-s-winter-se-294c8b.md
+  - raw/policy-and-regulation/2026/12/18/india-to-propose-raising-fii-limit-in-psbs-to-49-through-bill-in-winte-69047a.md
+  - raw/policy-and-regulation/2026/12/18/winter-session-of-parliament-government-lists-six-new-bills-including-0ee39b.md
+- question: Why did Nvidia's CEO take a USD 1 saalry?
+  original: Why did Nvidia's CEO take a USD 1 salary?
+  k: 8
+  raws:
+  - raw/2026/12/10/16/nvidia-ceo-jensen-huang-takes-usd-1-salary-as-company-discloses-govern-500704.md
+  - raw/companies-and-markets/2026/12/11/nvidia-shares-fall-as-jensen-huang-faces-fresh-scrutiny-over-ai-chip-s-470e23.md
+- question: Which compannies made their stock market debut on 18 December?
+  original: Which companies made their stock market debut on 18 December?
+  k: 10
+  raws:
+  - raw/companies-and-markets/2026/12/18/atomberg-shares-list-at-31-premium-to-ipo-price-c7740d.md
+  - raw/companies-and-markets/2026/12/18/atomberg-technologies-ipo-listing-stock-makes-strong-debut-lists-aroun-7ed6e7.md
+  - raw/companies-and-markets/2026/12/18/atomberg-technologies-ipo-shares-surge-49-on-debut-market-cap-crosses-ac39f9.md
+  - raw/companies-and-markets/2026/12/18/atomberg-technologies-lights-up-dalal-street-shares-debut-at-31-premiu-0ed069.md
+  - raw/companies-and-markets/2026/12/18/oyo-ipo-listing-oravel-stays-share-price-lists-at-a-modest-premium-of-823c00.md
+  - raw/companies-and-markets/2026/12/18/oyo-shares-list-at-nearly-4-premium-market-capitalisation-hits-23-840-61226c.md
+  - raw/companies-and-markets/2026/12/18/oyo-shares-list-at-nearly-4-premium-on-nse-bse-here-s-how-much-investo-2ef475.md
+- question: Which Indain agencies searched the homes of political leaders on 18 Dcember and what did the parties say?
+  original: Which Indian agencies searched the homes of political leaders on 18 December and what did the parties say?
+  k: 10
+  raws:
+  - raw/financial-services-and-technology/2026/12/18/bjp-and-congress-are-in-collusion-saurabh-bharadwaj-on-ed-raids-6558bd.md
+  - raw/financial-services-and-technology/2026/12/18/ed-raids-in-punjab-aap-accuses-centre-of-using-agencies-to-target-part-620a89.md
+  - raw/financial-services-and-technology/2026/12/18/ed-raids-residences-of-several-aap-leaders-in-punjab-party-claims-poli-488d48.md
+  - raw/financial-services-and-technology/2026/12/18/punjab-ed-searches-aap-leaders-residences-in-money-laundering-case-par-415ee7.md
+  - raw/financial-services-and-technology/2026/12/18/former-keralam-minister-terms-ed-search-at-home-a-wedding-gift-from-cm-7d3082.md
+  - raw/financial-services-and-technology/2026/12/18/messi-visit-row-ex-keralam-sports-minister-abdurahiman-calls-ed-search-53bfea.md
+- question: What did Indian regulators chhange for co-operative banks this week?
+  original: What did Indian regulators change for co-operative banks this week?
+  k: 10
+  raws:
+  - raw/policy-and-regulation/2026/12/11/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-ac1430.md
+  - raw/policy-and-regulation/2026/12/11/final-directions-on-concentration-norms-of-rcbs-1d6d0a.md
+  - raw/policy-and-regulation/2026/12/11/reserve-bank-of-india-rural-co-operative-banks-credit-facilities-amend-ba8803.md
+  - raw/companies-and-markets/2026/12/11/rbi-raises-housing-loan-limit-to-rs-3-crore-for-rural-co-operative-ban-c4d0b0.md
+  - raw/policy-and-regulation/2026/12/18/directions-under-section-35a-read-with-section-56-of-the-banking-regul-12c340.md
+  - raw/policy-and-regulation/2026/12/18/directions-under-section-35a-read-with-section-56-of-the-banking-regul-f74aa3.md

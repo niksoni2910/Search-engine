@@ -83,3 +83,165 @@
   - raw/companies-and-markets/2026/12/11/tmc-transformers-shares-list-at-9-premium-on-nse-here-s-how-much-inves-2e8959.md
   - raw/companies-and-markets/2026/12/11/integris-medtech-shares-list-at-1-5-premium-on-nse-here-s-how-much-inv-f60b09.md
   - raw/companies-and-markets/2026/12/11/travelstack-tech-shares-make-flat-debut-on-bse-nse-after-ipo-sees-96-s-555898.md
+# Added 2026-12-24: 22 questions on stories the first 12 did not cover (payments, regulation, IPOs, markets, crypto, scams, politics).
+- question: How did Atomberg shares do on their listing day?
+  k: 8
+  raws:
+  - raw/companies-and-markets/2026/12/18/atomberg-shares-list-at-31-premium-to-ipo-price-c7740d.md
+  - raw/companies-and-markets/2026/12/18/atomberg-technologies-ipo-listing-stock-makes-strong-debut-lists-aroun-7ed6e7.md
+  - raw/companies-and-markets/2026/12/18/atomberg-technologies-ipo-shares-surge-49-on-debut-market-cap-crosses-ac39f9.md
+  - raw/companies-and-markets/2026/12/18/atomberg-technologies-lights-up-dalal-street-shares-debut-at-31-premiu-0ed069.md
+- question: How did OYO's shares list compared with the issue price?
+  k: 8
+  raws:
+  - raw/companies-and-markets/2026/12/18/oyo-ipo-listing-oravel-stays-share-price-lists-at-a-modest-premium-of-823c00.md
+  - raw/companies-and-markets/2026/12/18/oyo-shares-list-at-nearly-4-premium-market-capitalisation-hits-23-840-61226c.md
+  - raw/companies-and-markets/2026/12/18/oyo-shares-list-at-nearly-4-premium-on-nse-bse-here-s-how-much-investo-2ef475.md
+- question: What price band and issue size did OYO's IPO have, and what will the proceeds be used for?
+  k: 8
+  raws:
+  - raw/2026/12/10/16/oyo-ipo-a-complete-guide-to-ipo-application-and-allotment-status-1e0748.md
+  - raw/companies-and-markets/2026/12/11/beyond-softbank-oyo-ipo-faces-toughest-investor-scrutiny-yet-21893f.md
+  - raw/global-finance/2026/12/11/from-rs-30-in-his-bank-account-to-rs-19-900-crore-fortune-inside-rites-f6dcdc.md
+- question: What profit did PhonePe report for the first half of FY27, and what valuation is it targeting for its IPO?
+  k: 8
+  raws:
+  - raw/2026/12/10/16/phonepe-turns-profitable-in-h1-fy27-clocks-rs-201-cr-profit-after-wind-15d998.md
+  - raw/companies-and-markets/2026/12/11/phonepe-may-list-in-late-january-at-a-valuation-of-up-to-15-billion-af-129088.md
+  - raw/companies-and-markets/2026/12/11/phonepe-targets-12-15-billion-ipo-valuation-eyes-1-billion-fundraise-i-efafa8.md
+- question: What annual fee will SBI charge on some RuPay debit cards, and who pays it?
+  k: 8
+  raws:
+  - raw/2026/12/10/16/sbi-to-levy-up-to-1-200-annual-fee-on-select-rupay-debit-cards-check-w-5226a5.md
+  - raw/payments/2026/12/11/sbi-card-big-news-for-customers-rupay-debit-card-charges-to-change-fro-7d4269.md
+- question: What did the RBI change about housing loan limits for rural co-operative banks?
+  k: 8
+  raws:
+  - raw/policy-and-regulation/2026/12/11/reserve-bank-of-india-rural-co-operative-banks-credit-facilities-amend-ba8803.md
+  - raw/companies-and-markets/2026/12/11/rbi-raises-housing-loan-limit-to-rs-3-crore-for-rural-co-operative-ban-c4d0b0.md
+- question: Which bank is taking over Apna Microfinance Bank and how big a stake is being sold?
+  k: 8
+  raws:
+  - raw/companies-and-markets/2026/12/11/apna-microfinance-bank-board-approves-sale-of-82-51-stake-to-mobilink-f37899.md
+  - raw/companies-and-markets/2026/12/11/mobilink-bank-cleared-to-take-over-apna-microfinance-in-82-51-stake-de-a5e233.md
+- question: How much will Lupin pay to settle the US generic drug antitrust lawsuits?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/lupin-to-pay-30-million-to-resolve-us-generic-drug-antitrust-lawsuits-26823d.md
+- question: How did the Ludhiana woman lose Rs 18 lakh to an AI voice cloning scam?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/scamsters-dupe-ludhiana-woman-of-rs-18-lakh-using-her-son-s-voice-with-b70605.md
+  - raw/fraud-and-cybersecurity/2026/12/11/ai-voice-cloning-scam-how-a-mother-lost-rs-18-5-lakh-40e9d5.md
+- question: What does Uttar Pradesh's Kamal Yojana give women, and when is the first instalment?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/up-announces-cm-kamal-yojana-with-20-000-aid-for-women-check-eligibili-af98f6.md
+  - raw/financial-services-and-technology/2026/12/11/yogi-announces-rs-60-000-crore-kamal-yojana-women-to-get-rs-10-000-bef-232995.md
+- question: What did Capitec and Mama Money win an award for?
+  k: 8
+  raws:
+  - raw/global-finance/2026/12/11/capitec-and-mama-money-win-ecosystem-collaboration-of-the-year-at-the-199a79.md
+  - raw/global-finance/2026/12/11/capitec-mama-money-collab-gains-momentum-bc9d44.md
+- question: Why was Washington's $4 million case against Coinbase set aside?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/coinbase-staking-ruled-not-a-security-proposed-4m-fine-set-aside-3ba72d.md
+  - raw/policy-and-regulation/2026/12/11/federal-staking-rule-sinks-washingtons-4-million-case-against-coinbase-da4c40.md
+- question: What did the South African Reserve Bank change for cross-border transfers in the Common Monetary Area?
+  k: 8
+  raws:
+  - raw/global-finance/2026/12/11/reserve-bank-cuts-the-low-value-cross-border-eft-limit-in-the-common-m-3ec078.md
+  - raw/policy-and-regulation/2026/12/11/the-reserve-bank-other-regulators-tighten-the-screws-on-cross-border-c-c6ff42.md
+- question: What did the FDIC rule say about stablecoins and deposit insurance?
+  k: 8
+  raws:
+  - raw/policy-and-regulation/2026/12/11/fdic-approves-final-stablecoin-rules-for-supervised-banks-under-the-ge-7d14ef.md
+  - raw/policy-and-regulation/2026/12/11/stablecoins-are-not-fdic-insured-final-rule-confirms-issuer-reserves-s-b4f242.md
+- question: What is Prozo's Series C funding round and who led it?
+  k: 8
+  raws:
+  - raw/companies-and-markets/2026/12/18/prozo-secures-330-crore-series-c-investment-led-by-l-catterton-e23f9e.md
+  - raw/financial-services-and-technology/2026/12/18/l-catterton-leads-rs-330-cr-series-c-round-in-supply-chain-startup-pro-31ddf1.md
+- question: How much is BSE raising its Sensex and Bankex options charges and from when?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/18/bse-hikes-sensex-and-bankex-options-transaction-charges-by-9-2-cuts-eq-8e08ea.md
+  - raw/financial-services-and-technology/2026/12/18/bse-hikes-sensex-bankex-options-transaction-charges-by-9-2-pc-from-jan-f43b4f.md
+- question: What is Elizabeth Holmes asking the court to do and on what grounds?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/18/elizabeth-holmes-seeks-prison-release-by-alleging-the-jury-didnt-see-e-7c7541.md
+  - raw/fraud-and-cybersecurity/2026/12/18/imprisoned-former-theranos-ceo-elizabeth-holmes-moves-to-vacate-fraud-e469db.md
+- question: What did the Enforcement Directorate attach in the Yes Bank and Suraksha ARC case?
+  k: 8
+  raws:
+  - raw/2026/12/10/16/ed-attaches-1-414-crore-of-suraksha-arc-assets-says-yes-bank-funded-th-9309cc.md
+  - raw/2026/12/10/16/how-ed-uncovered-rs-1-413-crore-money-laundering-in-yes-bank-case-e0bec7.md
+- question: What will the Banking Corporate Governance Reforms Bill change about foreign investment in public sector banks?
+  k: 8
+  raws:
+  - raw/global-finance/2026/12/18/parliament-winter-session-2026-begins-december-21-check-the-six-propos-5fd317.md
+  - raw/policy-and-regulation/2026/12/18/from-tax-reforms-to-anti-doping-rules-what-s-on-parliament-s-winter-se-294c8b.md
+  - raw/policy-and-regulation/2026/12/18/india-to-propose-raising-fii-limit-in-psbs-to-49-through-bill-in-winte-69047a.md
+  - raw/policy-and-regulation/2026/12/18/winter-session-of-parliament-government-lists-six-new-bills-including-0ee39b.md
+- question: How many people died in the Asansol coal mine explosion and which company runs the mine?
+  k: 8
+  raws:
+  - raw/financial-services-and-technology/2026/12/18/pm-modi-lands-in-delhi-after-four-nation-tour-takes-stock-of-asansol-m-4433ff.md
+  - raw/financial-services-and-technology/2026/12/18/west-bengal-rescue-operations-continue-at-asansol-coal-mine-as-death-t-dfb07f.md
+- question: Why did Nvidia's CEO take a USD 1 salary?
+  k: 8
+  raws:
+  - raw/2026/12/10/16/nvidia-ceo-jensen-huang-takes-usd-1-salary-as-company-discloses-govern-500704.md
+  - raw/companies-and-markets/2026/12/11/nvidia-shares-fall-as-jensen-huang-faces-fresh-scrutiny-over-ai-chip-s-470e23.md
+- question: How does Absa plan to expand its cross-border payments with TerraPay?
+  k: 8
+  raws:
+  - raw/2026/12/10/16/absa-partners-terrapay-to-expand-cross-border-payments-to-155-corridor-dd9282.md
+  - raw/payments/2026/12/11/absa-widens-payment-routes-abroad-to-155-bd7a01.md
+# Added 2026-12-24: harder, vaguer questions that span several stories or ask by date.
+- question: Which companies made their stock market debut on 18 December?
+  k: 10
+  raws:
+  - raw/companies-and-markets/2026/12/18/atomberg-shares-list-at-31-premium-to-ipo-price-c7740d.md
+  - raw/companies-and-markets/2026/12/18/atomberg-technologies-ipo-listing-stock-makes-strong-debut-lists-aroun-7ed6e7.md
+  - raw/companies-and-markets/2026/12/18/atomberg-technologies-ipo-shares-surge-49-on-debut-market-cap-crosses-ac39f9.md
+  - raw/companies-and-markets/2026/12/18/atomberg-technologies-lights-up-dalal-street-shares-debut-at-31-premiu-0ed069.md
+  - raw/companies-and-markets/2026/12/18/oyo-ipo-listing-oravel-stays-share-price-lists-at-a-modest-premium-of-823c00.md
+  - raw/companies-and-markets/2026/12/18/oyo-shares-list-at-nearly-4-premium-market-capitalisation-hits-23-840-61226c.md
+  - raw/companies-and-markets/2026/12/18/oyo-shares-list-at-nearly-4-premium-on-nse-bse-here-s-how-much-investo-2ef475.md
+- question: What happened to the Sensex and Nifty on 18 December?
+  k: 10
+  raws:
+  - raw/companies-and-markets/2026/12/18/sensex-falls-300-points-slips-below-83-300-nifty-falls-60-points-fmcg-ca899f.md
+  - raw/financial-services-and-technology/2026/12/18/sensex-plunges-over-300-points-nifty-slips-below-25-600-amid-mixed-glo-d5f7fe.md
+  - raw/financial-services-and-technology/2026/12/18/sensex-recovers-over-400-points-from-morning-low-but-stays-flat-as-cru-bdd33e.md
+  - raw/financial-services-and-technology/2026/12/18/stock-market-today-sensex-slips-150-points-nifty-below-25-650-fmcg-aut-2f9bf1.md
+- question: Which Indian agencies searched the homes of political leaders on 18 December and what did the parties say?
+  k: 10
+  raws:
+  - raw/financial-services-and-technology/2026/12/18/bjp-and-congress-are-in-collusion-saurabh-bharadwaj-on-ed-raids-6558bd.md
+  - raw/financial-services-and-technology/2026/12/18/ed-raids-in-punjab-aap-accuses-centre-of-using-agencies-to-target-part-620a89.md
+  - raw/financial-services-and-technology/2026/12/18/ed-raids-residences-of-several-aap-leaders-in-punjab-party-claims-poli-488d48.md
+  - raw/financial-services-and-technology/2026/12/18/punjab-ed-searches-aap-leaders-residences-in-money-laundering-case-par-415ee7.md
+  - raw/financial-services-and-technology/2026/12/18/former-keralam-minister-terms-ed-search-at-home-a-wedding-gift-from-cm-7d3082.md
+  - raw/financial-services-and-technology/2026/12/18/messi-visit-row-ex-keralam-sports-minister-abdurahiman-calls-ed-search-53bfea.md
+- question: What do the new rules say about stablecoins and crypto exchanges in the US?
+  k: 10
+  raws:
+  - raw/policy-and-regulation/2026/12/11/fdic-approves-final-stablecoin-rules-for-supervised-banks-under-the-ge-7d14ef.md
+  - raw/policy-and-regulation/2026/12/11/stablecoins-are-not-fdic-insured-final-rule-confirms-issuer-reserves-s-b4f242.md
+  - raw/financial-services-and-technology/2026/12/11/coinbase-staking-ruled-not-a-security-proposed-4m-fine-set-aside-3ba72d.md
+  - raw/policy-and-regulation/2026/12/11/federal-staking-rule-sinks-washingtons-4-million-case-against-coinbase-da4c40.md
+  - raw/2026/12/10/16/under-the-clarity-act-who-counts-as-the-operator-of-a-defi-exchange-93fed9.md
+  - raw/financial-services-and-technology/2026/12/11/the-clarity-act-and-the-28-day-question-for-crypto-buyers-on-margin-47c658.md
+- question: What did Indian regulators change for co-operative banks this week?
+  k: 10
+  raws:
+  - raw/policy-and-regulation/2026/12/11/reserve-bank-of-india-rural-co-operative-banks-concentration-risk-mana-ac1430.md
+  - raw/policy-and-regulation/2026/12/11/final-directions-on-concentration-norms-of-rcbs-1d6d0a.md
+  - raw/policy-and-regulation/2026/12/11/reserve-bank-of-india-rural-co-operative-banks-credit-facilities-amend-ba8803.md
+  - raw/companies-and-markets/2026/12/11/rbi-raises-housing-loan-limit-to-rs-3-crore-for-rural-co-operative-ban-c4d0b0.md
+  - raw/policy-and-regulation/2026/12/18/directions-under-section-35a-read-with-section-56-of-the-banking-regul-12c340.md
+  - raw/policy-and-regulation/2026/12/18/directions-under-section-35a-read-with-section-56-of-the-banking-regul-f74aa3.md

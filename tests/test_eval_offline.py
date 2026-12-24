@@ -128,6 +128,77 @@ def main() -> None:
     assert set(saved) == {"model", "profile", "at", "questions"}, saved.keys()
     assert "1/2  Why?" in out.getvalue(), out.getvalue()
 
+    # ---- answer checks ----
+    assert eval_wiki._plain("\u20b91,200 crore and US$ 33.6 billion") == "rs1200 crore and $33.6 billion"
+    got, missing = eval_wiki.facts_found("Reliance pays Rs. 16,371 crore in two instalments.", [["\u20b916,371"], ["instalment"], ["2029"]])
+    assert (got, missing) == (2, ["2029"]), (got, missing)
+    assert eval_wiki._plain("Suspended on December 10, 2026 and by 31st December") == "suspended on 10 december 2026 and by 31 december"
+    assert eval_wiki.split_answer("Profile x. Dates: any. Names: none. 5 candidates.\n\nThe answer [1].")[0] == "The answer [1]."
+    assert eval_wiki.declined("Not found: the indexed articles do not appear to cover this question.")
+    assert eval_wiki.declined("anything", judge=lambda a: True) and not eval_wiki.declined("Not found", judge=lambda a: False)
+    assert eval_wiki.declined("Not found: nothing", judge=lambda a: None)          # a judge that cannot tell: the phrases
+    assert eval_wiki.declined("The sources do not mention any such ban.") and not eval_wiki.declined("The RBI raised the cap [1].")
+    head, srcs = eval_wiki.split_answer("The cap is 5 lakh [1].\n\nSources:\n[1] 2026-12-10 - A title - www.x.com - raw/2026/12/10/a-b.md\n    found by: names\n")
+    assert head.startswith("The cap") and srcs == {1: "raw/2026/12/10/a-b.md"}, (head, srcs)
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        (base / "raw").mkdir()
+        (base / "raw" / "a.md").write_text("---\ntitle: x\n---\nThe regulator fined the bank for late reporting of fraud.\n", encoding="utf-8")
+        ok, total, bad = eval_wiki.citation_support(
+            "The regulator fined the bank for late fraud reporting [1]. Shares of Tesla doubled in Brazil overnight [1]. No cite here at all.",
+            {1: "raw/a.md"}, base)
+    assert (ok, total) == (1, 2) and "Tesla" in bad[0], (ok, total, bad)
+
+    # --only notfound saves a "not_found" block and the report names what got through and what false-alarmed.
+    real_nf = eval_wiki.eval_not_found
+    eval_wiki.eval_not_found = lambda cfg, profile_name=None, model=None, path=None, controls=True, judge=True: {
+        "n": 2, "caught": 0.5, "false_alarm": 0.5, "by_kind": {"absent": {"n": 1, "stopped": 1},
+                                                              "near": {"n": 1, "stopped": 0},
+                                                              "answerable": {"n": 2, "stopped": 1}},
+        "questions": [
+            {"question": "Zerodha fees?", "kind": "absent", "stopped": True, "picked": 0, "titles": []},
+            {"question": "SpiceJet 2012 revenue?", "kind": "near", "stopped": False, "picked": 1, "titles": ["SpiceJet news"]},
+            {"question": "Why was SpiceJet suspended?", "kind": "answerable", "stopped": False, "picked": 3, "titles": []},
+            {"question": "Odd question?", "kind": "answerable", "stopped": True, "picked": 0, "titles": []}]}
+    with tempfile.TemporaryDirectory() as tmp:
+        eval_wiki.RESULTS_DIR = Path(tmp)
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                assert eval_wiki.main(["--only", "notfound"]) == 0
+            saved = json.loads(next(Path(tmp).glob("*.json")).read_text(encoding="utf-8"))
+        finally:
+            eval_wiki.eval_not_found, eval_wiki.RESULTS_DIR = real_nf, real_dir
+    text = out.getvalue()
+    assert set(saved) == {"model", "profile", "at", "not_found"}, saved.keys()
+    assert "stopped 50% of 2 unanswerable, false alarms 50% on" in " ".join(text.split()).replace("stopped 50%", "stopped 50%"), text
+    assert "got through [near] SpiceJet 2012 revenue?" in text and "false alarm [answerable] Odd question?" in text, text
+    assert "Zerodha" not in text   # a stopped absent question is not listed
+    # the data files parse and every row has what the scorer reads
+    import yaml
+    nf = yaml.safe_load((ROOT / "eval" / "not_found.yml").read_text(encoding="utf-8"))
+    assert len(nf) >= 30 and {"absent", "offscope", "near", "wrongdate", "future", "falsepremise", "mixed"} <= {r["kind"] for r in nf}
+    ty = yaml.safe_load((ROOT / "eval" / "typos.yml").read_text(encoding="utf-8"))
+    qs = {r["question"]: r for r in yaml.safe_load((ROOT / "eval" / "questions.yml").read_text(encoding="utf-8"))}
+    assert ty and all(t["original"] in qs and t["raws"] == qs[t["original"]]["raws"] and t["question"] != t["original"]
+                      for t in ty)
+
+    # ---- the results page is built from saved runs, and an empty reply is not scored ----
+    import report
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        run = {"model": "m", "profile": "p", "at": "2026-12-24T10:00:00",
+               "answers": {"n": 3, "facts_found": 0.5, "all_facts_questions": 0.5, "citations_supported": 1.0,
+                           "cited_sentences": 4, "declined": 0.5, "by_kind": {},
+                           "questions": [
+                               {"question": "q1", "kind": "facts", "facts": 2, "found": 1, "missing": ["x"], "answer": "a"},
+                               {"question": "q2", "kind": "absent", "declined": True, "answer": "Not found"},
+                               {"question": "q3", "kind": "absent", "declined": False, "answer": ""}]}}
+        Path(tmp, "2026-12-24T100000-m.json").write_text(json.dumps(run), encoding="utf-8")
+        page = report.build(report.load_runs(Path(tmp)), set(), set())
+        assert "Whole answers" in page and "of 1 unanswerable" in page and "got no reply" in page
+        assert report.build([], set(), set()).startswith("<!DOCTYPE html>")
+
     print("eval scores ok")
 
 
