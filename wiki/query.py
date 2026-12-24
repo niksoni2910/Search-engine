@@ -43,6 +43,9 @@ from crawler import config as config_mod  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
 from wiki import guardrails, newsindex, replycache  # noqa: E402
 from wiki import update as wiki_update  # noqa: E402
+from wiki.clarify import (clarification, clarification_text, clean_terms, rewrite_terms,  # noqa: E402,F401
+                          similar_stories)
+from wiki.model import request_json as _request_json  # noqa: E402
 
 MAX_CHILDREN = 3          # branches the model may open at each tree level
 MAX_TREE_CALLS = 4        # model calls spent walking the tree (years and months with
@@ -155,23 +158,6 @@ def publication_dates(question: str, today: dt.date | None = None) -> tuple[str,
 
 
 # ---------- the model ----------
-def _request_json(url: str, model: str, num_ctx: int, system: str, user: str,
-                  think: bool | str, schema: dict, num_predict: int) -> dict:
-    response = replycache.post(f"{url}/api/chat", timeout=600, body={
-        "model": model,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "format": schema,
-        "stream": False,
-        "think": think,
-        "options": {**wiki_update.MODEL_OPTIONS, "num_ctx": num_ctx, "num_predict": num_predict},
-    })
-    response.raise_for_status()
-    result = json.loads(response.json()["message"]["content"])
-    if not isinstance(result, dict):
-        raise ValueError("Ollama returned a non-object JSON response")
-    return result
-
-
 SUMMARY_CHARS = 160           # of each option's summary shown to the model that chooses
 
 
@@ -364,7 +350,7 @@ def newsindex_rank(nodes: list[dict], query: str) -> list[dict]:
 
 
 def gather(idx: newsindex.NewsIndex, tree: dict | None, question: str, dates, choose,
-           use_tree: bool = True, enough: int = 8, load=None) -> tuple[dict[str, dict], list[dict], list[dict]]:
+           use_tree: bool = True, enough: int = 8, load=None, extra_terms: list[str] = ()) -> tuple[dict[str, dict], list[dict], list[dict]]:
     """Candidate articles (id -> article with reasons), names in the
     question, and graph facts about them. The graph and the tree come first;
     full-text search is only a fallback: when they find fewer than `enough`, or when fewer than two
@@ -407,6 +393,10 @@ def gather(idx: newsindex.NewsIndex, tree: dict | None, question: str, dates, ch
     if len(cands) < enough or not _titles_match(cands.values(), question):
         for rank, a in enumerate(idx.search(question, [e["name"] for e in names], dates, limit=25)):
             add(a, "keyword search (fallback)", 0.6 / (1 + rank * 0.15))
+    if extra_terms:
+        # The rewrite's terms are searched on their own, always, and score below a name or a title match.
+        for rank, a in enumerate(idx.search(" ".join(extra_terms), [], dates, limit=15)):
+            add(a, "rewrite terms: " + ", ".join(extra_terms[:3]), 0.4 / (1 + rank * 0.15))
     return cands, names, facts
 
 
@@ -1020,6 +1010,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="print the notes taken from each long document to stderr (for checking an answer)")
     parser.add_argument("--timing", action="store_true", help="print the model calls and seconds of each stage")
     parser.add_argument("--no-cache", action="store_true", help="ask the model again instead of reusing saved replies")
+    parser.add_argument("--about", help="read only this article (id) and the ones linked to it, as chosen by the user")
+    parser.add_argument("--no-clarify", action="store_true", help="when the archive does not clearly cover the question, say so without asking what was meant")
+    parser.add_argument("--clarify-json", action="store_true", help="print the question to ask as one JSON line (for ask.py)")
+    parser.add_argument("--rewrite", action="store_true",
+                        help="first ask the model for other words the articles may use (one more model call; terms are only added)")
     args = parser.parse_args(argv)
     if args.max_articles < 1:
         parser.error("--max-articles must be at least 1")
@@ -1044,11 +1039,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.date_from or args.date_to:
         dates = (args.date_from or "0000-01-01", args.date_to or "9999-12-31")
     tree = load_tree(tree_dir)
+    extra: list[str] = []
 
     idx = newsindex.NewsIndex(db_path, EntityFinder(cfg))
     choose = make_chooser(url, model, num_ctx, think)
     replycache.use(None if args.no_cache else base / "wiki" / "reply_cache.db", url, model)
     try:
+        if args.rewrite:
+            _stage("0 rewrite")
+            extra = rewrite_terms(url, model, num_ctx, question)
+            if extra:
+                print("Also searching: " + ", ".join(extra), file=sys.stderr)
         use_tree = not (args.no_tree or args.show_candidates)
 
         def find(period):
@@ -1056,7 +1057,8 @@ def main(argv: list[str] | None = None) -> int:
             model chose to read. Full-text search runs only when fewer than
             eight articles name the question's entities, or the pick fails."""
             cands, names, facts = gather(idx, tree, question, period, choose, use_tree=use_tree,
-                                         enough=args.max_articles, load=make_loader(tree_dir, period))
+                                         enough=args.max_articles, load=make_loader(tree_dir, period),
+                                         extra_terms=extra)
             short = shortlist(cands) if LEAN else recent_first(shortlist(cands), question)
             if not short or args.show_candidates:
                 return cands, names, facts, short, short[:args.max_articles]
@@ -1084,9 +1086,21 @@ def main(argv: list[str] | None = None) -> int:
             return cands, names, facts, short, chosen
 
         _stage("1 tree walk")
-        cands, names, facts, short, chosen = find(dates)
         note = ""
-        if dates and not chosen and dates[0] > "0001":
+        if args.about:
+            art = idx.article(args.about)
+            if not art:
+                print(f"No article with id {args.about}.", file=sys.stderr)
+                return 1
+            chosen = [{**art, "reasons": ["chosen by you"]}]
+            for link in idx.links_of([art["id"]]):
+                other = idx.article(link["other_id"] if link["article_id"] == art["id"] else link["article_id"])
+                if other and len(chosen) < 3 and other["id"] not in {c["id"] for c in chosen}:
+                    chosen.append({**other, "reasons": ["linked to the article you chose"]})
+            cands, names, facts, short = {c["id"]: c for c in chosen}, idx.entities_in(question), [], chosen
+        else:
+            cands, names, facts, short, chosen = find(dates)
+        if not args.about and dates and not chosen and dates[0] > "0001":
             # Nothing relevant on the dates asked about: the most recent earlier
             # coverage instead (newest first), and the answer says so.
             asked = dates[0] if dates[0] == dates[1] else f"{dates[0]} to {dates[1]}"
@@ -1173,8 +1187,16 @@ def main(argv: list[str] | None = None) -> int:
                       + (f": {x['why']}" if x.get("why") else "")
                       for x in idx.links_of(list(numbers))
                       if x["article_id"] in numbers and x["other_id"] in numbers][:15]
-        if guardrails.weak_evidence(question, [f"{c.get('title') or ''} {t}" for c, t in zip(chosen, full_texts)]):
+        if not args.about and guardrails.weak_evidence(
+                question, [f"{c.get('title') or ''} {t}" for c, t in zip(chosen, full_texts)]):
+            clar = None if args.no_clarify else clarification(
+                url, model, num_ctx, question, names, similar_stories(question, short, names))
+            if clar and args.clarify_json:
+                print("@@clarify " + json.dumps(clar))
+                return 0
             print(guardrails.NOT_FOUND)
+            if clar:
+                print(clarification_text(clar))
             return 0
         _stage("4 answer")
         print(answer_query(url, model, num_ctx, think, question, material, rel_lines, note, check))

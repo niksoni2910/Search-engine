@@ -79,8 +79,52 @@ def main() -> None:
         raise EOFError
     assert ask.repl({}, input_fn=eof, out=io.StringIO()) == 0
 
+    # not clearly covered: the user is asked once, the answer decides what is read next
+    import json
+    choice = {"kind": "choice", "text": "Which do you mean?",
+              "choices": [{"label": "the trading suspension", "id": "a1"}, {"label": "the SEBI probe", "id": "a2"}]}
+    calls: list = []
+    def fake_clar(argv):
+        calls.append(argv)
+        if "--about" in argv or "--no-clarify" in argv:
+            print(FAKE, end="")
+        else:
+            print("@@clarify " + json.dumps(choice))
+        return 0
+    ask.wiki_query.main = fake_clar
+    seen_prompts: list = []
+    def say(n):
+        def f(prompt):
+            seen_prompts.append(prompt); return n
+        return f
+    out = io.StringIO()
+    ask.ask("SpiceJet?", {"ask_user": True, "sources": False}, out, say("2"))
+    assert "Which do you mean?" in out.getvalue() and "1. the trading suspension" in out.getvalue()
+    assert "@@clarify" not in out.getvalue() and "The answer [1]." in out.getvalue()
+    assert "--clarify-json" in calls[0] and calls[1][:3] == ["--about", "a2", "--no-clarify"], calls
+    out = io.StringIO(); calls.clear()
+    ask.ask("SpiceJet?", {"ask_user": True}, out, say(""))                       # Enter: skipped
+    assert "Not found" in out.getvalue() and len(calls) == 1
+    out = io.StringIO(); calls.clear()
+    ask.ask("SpiceJet?", {"ask_user": True}, out, say("9"))                      # not a choice
+    assert "Not found" in out.getvalue() and len(calls) == 1
+    choice = {"kind": "detail", "text": "Which company do you mean?"}
+    calls.clear(); out = io.StringIO()
+    ask.ask("what happened?", {"ask_user": True, "sources": False}, out, lambda p: "SpiceJet")
+    assert calls[1][-1] == "what happened? SpiceJet" and "--no-clarify" in calls[1], calls
+    choice = {"kind": "confirm", "text": "Do you mean this?", "choices": [{"label": "the suspension", "id": "a1"}]}
+    calls.clear(); out = io.StringIO()
+    ask.ask("SpiceJet?", {"ask_user": True, "sources": False}, out, lambda p: "y")
+    assert "--about" in calls[1] and "a1" in calls[1]
+    calls.clear(); out = io.StringIO()
+    ask.ask("SpiceJet?", {"ask_user": True}, out, lambda p: (_ for _ in ()).throw(EOFError()))   # no one to answer
+    assert "Not found" in out.getvalue()
+    assert "--clarify-json" not in ask.build_argv("q", {}) and "--no-clarify" in ask.build_argv("q", {"no_clarify": True})
+    run(log)
+
     # command line: question given -> one answer; --max-articles 0 rejected
     log.clear()
+    ask.sys.stdin = io.StringIO()                                                # not a terminal: nothing is asked
     assert ask.main(["--no-sources", "--from", "2026-12-01", "what", "changed?"]) == 0
     assert log == [["--from", "2026-12-01", "what changed?"]], log
     try:

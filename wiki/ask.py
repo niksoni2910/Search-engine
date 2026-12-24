@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import json
 import sys
 from pathlib import Path
 
@@ -54,15 +55,69 @@ def build_argv(question: str, opts: dict) -> list[str]:
         argv.append("--no-notes")
     if opts.get("cache") is False:
         argv.append("--no-cache")
+    if opts.get("about"):
+        argv += ["--about", str(opts["about"])]
+    if opts.get("no_clarify"):
+        argv.append("--no-clarify")
+    elif opts.get("ask_user"):
+        argv.append("--clarify-json")      # the question comes back as one line; this file asks it
     return argv + [question]
 
 
-def ask(question: str, opts: dict, out=sys.stdout) -> int:
-    """Answer one question. Returns wiki_query's exit code (0 = answered)."""
+MARK = "@@clarify "
+
+
+def split_clarify(text: str) -> tuple[str, dict | None]:
+    """(output without the marker line, the question to ask or None)."""
+    keep, clar = [], None
+    for line in text.splitlines():
+        if line.startswith(MARK):
+            try:
+                clar = json.loads(line[len(MARK):])
+            except ValueError:
+                pass
+        else:
+            keep.append(line)
+    return "\n".join(keep), clar
+
+
+def put_question(clar: dict, question: str, out, input_fn) -> tuple[str, str | None] | None:
+    """Ask what the engine could not decide. Returns (question to use, article id to read), or None
+    when the user skips it."""
+    print("\n" + clar["text"], file=out)
+    choices = clar.get("choices") or []
+    try:
+        if clar.get("kind") == "detail":
+            more = input_fn("> ").strip()
+            return (f"{question} {more}", None) if more else None
+        if len(choices) == 1:
+            print(f"  {choices[0]['label']}", file=out)
+            return (question, choices[0]["id"]) if input_fn("Yes or no [y/N]: ").strip().lower() in ("y", "yes") else None
+        for n, c in enumerate(choices, 1):
+            print(f"  {n}. {c['label']}", file=out)
+        pick = input_fn(f"Number 1-{len(choices)}, or Enter to skip: ").strip()
+    except (EOFError, KeyboardInterrupt):
+        return None
+    if pick.isdigit() and 1 <= int(pick) <= len(choices):
+        return question, choices[int(pick) - 1]["id"]
+    return None
+
+
+def ask(question: str, opts: dict, out=sys.stdout, input_fn=input) -> int:
+    """Answer one question. Returns wiki_query's exit code (0 = answered). When the archive does not
+    clearly cover the question and the session can ask, one question is put to the user first."""
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         code = wiki_query.main(build_argv(question, opts))
-    body, sources = split_answer(buf.getvalue())
+    text, clar = split_clarify(buf.getvalue())
+    if clar and not opts.get("no_clarify"):      # asked once only
+        again = put_question(clar, question, out, input_fn)
+        if again is None:
+            print(wiki_query.guardrails.NOT_FOUND, file=out)
+            return 0
+        question, about = again
+        return ask(question, {**opts, "about": about, "no_clarify": True}, out, input_fn)
+    body, sources = split_answer(text)
     print(body, file=out)
     if sources and opts.get("sources", True):
         print("\n" + sources, file=out)
@@ -114,6 +169,7 @@ def repl(opts: dict, input_fn=input, out=sys.stdout) -> int:
         import readline  # noqa: F401
     except ImportError:
         pass
+    opts.setdefault("ask_user", True)
     print("Ask about the saved news articles. /help for commands, /quit to leave.", file=out)
     while True:
         try:
@@ -128,7 +184,7 @@ def repl(opts: dict, input_fn=input, out=sys.stdout) -> int:
                 return 0
             continue
         try:
-            ask(line, opts, out)
+            ask(line, {**opts, "about": None}, out, input_fn)
         except KeyboardInterrupt:
             print("\n(cancelled)", file=out)
 
@@ -157,6 +213,7 @@ def main(argv: list[str] | None = None) -> int:
             "date_to": args.date_to, "max_articles": args.max_articles, "profile": args.profile,
             "model": args.model, "url": args.url, "output_dir": args.output_dir}
     if args.question:
+        opts["ask_user"] = sys.stdin.isatty() and sys.stdout.isatty()
         return ask(" ".join(args.question), opts)
     return repl(opts)
 

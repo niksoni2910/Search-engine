@@ -358,7 +358,9 @@ def main() -> None:
     for name in ("mac_16gb", "rtx_5080"):
         used, profile = wiki_update.load_profile(settings, name)
         assert used == name and {"model", "url", "num_ctx", "max_chars", "max_files"} <= set(profile)
-    assert wiki_update.load_profile(settings, None)[0] in ("mac_16gb", "rtx_5080")
+    configured = settings["wiki"].get("profile") or "auto"                     # the profile settings.yml names (or auto)
+    assert wiki_update.load_profile(settings, None)[0] in (configured, "mac_16gb", "rtx_5080")
+    wiki_update.backend.use(None)                                               # a profile may switch the backend; back to Ollama
 
     # Same article, same answer: every model call is sent with temperature 0 and a fixed seed.
     sent = []
@@ -607,6 +609,52 @@ def main() -> None:
     def boom(*a, **k): raise RuntimeError("down")
     out, cond = wiki_update.fit_article("u", "m", 8192, body, 10000, condense=boom)
     assert cond and "[Later part 1 of" in out                                      # a failed part is cut, the run goes on
+    # Unclear evidence: similar stories become one plain question, never a list of headlines
+    short = [{"id": "a1", "title": "BSE suspends SpiceJet stock trading", "summary": "Trading halted", "story_id": 1, "topic": "SpiceJet", "date": "2026-12-10"},
+             {"id": "a2", "title": "SpiceJet appeals against BSE trading suspension", "summary": "", "story_id": 1},
+             {"id": "a3", "title": "SpiceJet faces SEBI stock probe", "summary": "", "story_id": 2},
+             {"id": "a4", "title": "Gold prices rise", "summary": "", "story_id": 3}]
+    sim = wiki_query.similar_stories("SpiceJet stock suspended", short, [{"name": "SpiceJet"}])
+    assert [c["id"] for c in sim] == ["a1", "a3"], sim                          # one per story, unrelated left out
+    assert wiki_query.similar_stories("What happened to Mars?", short) == []
+    class _R2(_R):
+        pass
+    try:
+        wiki_query.replycache.post = lambda *a, **k: _R('{"question": "Which one?", "choices": ["the trading halt", "the SEBI probe"]}')
+        c = wiki_query.clarification("u", "m", 8192, "SpiceJet stock suspended", [{"name": "SpiceJet"}], sim)
+        assert c == {"kind": "choice", "text": "Which one?",
+                     "choices": [{"label": "the trading halt", "id": "a1"}, {"label": "the SEBI probe", "id": "a3"}]}, c
+        assert "1. the trading halt" in wiki_query.clarification_text(c)
+        c = wiki_query.clarification("u", "m", 8192, "SpiceJet stock suspended", [], sim[:1])
+        assert c["kind"] == "confirm" and len(c["choices"]) == 1                 # the reply had two labels, one story: model reply unusable
+        wiki_query.replycache.post = lambda *a, **k: _R("not json")
+        c = wiki_query.clarification("u", "m", 8192, "SpiceJet stock suspended", [], sim)
+        assert c["kind"] == "choice" and c["choices"][0]["label"] == "Trading halted"          # a failed call: the summary
+        wiki_query.replycache.post = lambda *a, **k: _R('{"question": "SpiceJet stock suspended", "choices": ["x", "y"]}')
+        assert wiki_query.clarification("u", "m", 8192, "SpiceJet stock suspended", [], sim)["text"] == "Which of these do you mean?"   # the question repeated
+        wiki_query.replycache.post = lambda *a, **k: _R('{"question": "Which?", "choices": ["BSE suspends SpiceJet stock trading", "SpiceJet faces SEBI stock probe"]}')
+        assert wiki_query.clarification("u", "m", 8192, "SpiceJet stock suspended", [], sim)["text"] == "Which of these do you mean?"   # headlines copied
+        assert wiki_query.clarification("u", "m", 8192, "what happened?", [], [])["kind"] == "detail"
+        assert wiki_query.clarification("u", "m", 8192, "Mars Inc?", [{"name": "Mars"}], []) is None
+    finally:
+        wiki_query.replycache.post = real_post
+    # The rewrite adds search terms only: repeats, long or odd replies and non-lists are dropped
+    ct = wiki_query.clean_terms
+    q = "Why was SpiceJet stock suspended?"
+    assert ct(["Halted", "trading halt", "stock", "suspended", "BSE!", "x " * 30, 7, "halted"], q) == ["halted", "trading halt", "bse"], ct(["Halted", "trading halt", "stock", "suspended", "BSE!"], q)
+    assert ct("halted", q) == [] and ct(None, q) == [] and ct([f"word{i}" for i in range(20)], q, limit=3) == ["word0", "word1", "word2"]
+    real_post = wiki_query.replycache.post
+    class _R:
+        def __init__(s, body): s.body = body
+        def raise_for_status(s): pass
+        def json(s): return {"message": {"content": s.body}}
+    try:
+        wiki_query.replycache.post = lambda *a, **k: _R('{"terms": ["halted", "bse", "stock"]}')
+        assert wiki_query.rewrite_terms("u", "m", 8192, q) == ["halted", "bse"]
+        wiki_query.replycache.post = lambda *a, **k: _R("not json")
+        assert wiki_query.rewrite_terms("u", "m", 8192, q) == []                  # a bad reply leaves the search as it was
+    finally:
+        wiki_query.replycache.post = real_post
     print("ALL TESTS PASSED")
 
 

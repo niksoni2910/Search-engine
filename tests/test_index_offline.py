@@ -409,7 +409,7 @@ def main() -> int:
         wiki_query.requests.post = fake_post
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            rc = wiki_query.main(["--no-cache", "--output-dir", tmp, "--max-articles", "2",
+            rc = wiki_query.main(["--profile", "rtx_5080", "--no-cache", "--output-dir", tmp, "--max-articles", "2",
                                   "Why did RBI fine Paytm Payments Bank?"])
         text = out.getvalue()
         check("query: answered", rc, 0)
@@ -489,11 +489,11 @@ def main() -> int:
               "- RBI penalised Paytm Payments Bank (fined) [1]" in fake_post.prompt,
               True)
         with contextlib.redirect_stdout(io.StringIO()):
-            rc = wiki_query.main(["--no-cache", "--output-dir", tmp, "Navi news in March 2001"])
+            rc = wiki_query.main(["--profile", "rtx_5080", "--no-cache", "--output-dir", tmp, "Navi news in March 2001"])
         check("query: nothing in that period or before it", rc, 1)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            rc = wiki_query.main(["--no-cache", "--output-dir", tmp, "--from", "2026-12-09", "--to", "2026-12-09",
+            rc = wiki_query.main(["--profile", "rtx_5080", "--no-cache", "--output-dir", tmp, "--from", "2026-12-09", "--to", "2026-12-09",
                                   "Why did RBI fine Paytm Payments Bank?"])
         text = out.getvalue()
         check("query: nothing on the date asked -> most recent earlier articles, and the answer says so",

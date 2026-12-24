@@ -11,3 +11,4 @@ searxng/data/
 # eval: copies of crawled articles and per-run results stay local
 eval/articles/
 eval/results/
+.DS_Store

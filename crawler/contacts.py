@@ -57,9 +57,6 @@ PLACEHOLDER = re.compile(
 PLACEHOLDER_DOMAIN = re.compile(r"^(?:example\.(?:com|org|net|in)|domain\.com|email\.com|yourdomain\.\w+|company\.com)$", re.I)
 MAX_URL_PATH = 30  # longer paths are links to articles (citations), not scam sites
 
-FREE_MAIL = {"gmail.com", "yahoo.com", "yahoo.co.in", "outlook.com", "hotmail.com", "live.com",
-             "rediffmail.com", "rediff.com", "ymail.com", "icloud.com", "protonmail.com", "proton.me",
-             "aol.com", "zoho.com", "mail.com", "gmx.com"}
 OFFICIAL_DOMAIN = re.compile(r"(?:\.gov\.in|\.nic\.in|\.gov|npci\.org\.in|rbi\.org\.in|sebi\.gov\.in|"
                              r"bharat-connect\.com|bhimupi\.org\.in)$", re.I)
 

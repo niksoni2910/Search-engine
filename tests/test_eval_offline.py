@@ -112,7 +112,7 @@ def main() -> None:
     import tempfile
     real_q, real_dir = eval_wiki.eval_questions, eval_wiki.RESULTS_DIR
     seen = {}
-    eval_wiki.eval_questions = lambda cfg, profile_name=None, model=None: seen.update(model=model) or {
+    eval_wiki.eval_questions = lambda cfg, profile_name=None, model=None, path=None, rewrite=False: seen.update(model=model) or {
         "n": 1, "recall_at_k": 0.5, "any_hit": 1.0,
         "questions": [{"question": "Why?", "k": 8, "gold": 2, "hit": 1, "recall": 0.5}]}
     with tempfile.TemporaryDirectory() as tmp:

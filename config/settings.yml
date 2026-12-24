@@ -257,7 +257,8 @@ contacts:
 
 # ---------------------------------------------------------------------
 # Local model for wiki_update.py (Ollama)
-# profile: auto picks mac_16gb on a Mac and rtx_5080 otherwise.
+# profile: auto picks mac_16gb on a Mac and rtx_5080 otherwise. Now set to rtx_5080_tensorfold:
+# start the server first with start_tensorfold.bat (it runs in WSL).
 # Override for one run:  python wiki_update.py --profile rtx_5080
 #   model      Ollama model name (download once: ollama pull <name>)
 #   url        where Ollama is running
@@ -267,7 +268,7 @@ contacts:
 #   think      reasoning before answering; false (default) turns it off
 # ---------------------------------------------------------------------
 wiki:
-  profile: auto
+  profile: rtx_5080_tensorfold
   profiles:
     mac_16gb:   # MacBook Air M4, 16 GB unified memory
       model: "MichelRosselli/bonsai-27b"   # 1-bit, 4.4 GB; earlier: "qwen3.5:9b" (faster, less accurate)
@@ -282,6 +283,23 @@ wiki:
       num_ctx: 65536
       max_chars: 60000
       max_files: 0              # 0 = all new articles in one run
+    # Other model servers on this PC, for comparing engines (see docs/ARCHITECTURE.md, Model server).
+    #   Strata:     strata launch --family qwen36 --model ud-q4_k_xl --context 64k --port 8081 --no-api-key --yes --no-tui
+    #   TensorFold: in WSL, tensorfold-native serve <Qwen3.5-9B-MLX-4bit path> --name qwen35-9b --context 16384 --port 8090
+    rtx_5080_strata:
+      backend: openai
+      model: "qwen3.6-35b-a3b-ud-q4_k_xl"
+      url: "http://127.0.0.1:8081"
+      num_ctx: 65536
+      max_chars: 60000
+      max_files: 0
+    rtx_5080_tensorfold:
+      backend: openai
+      model: "qwen35-9b"
+      url: "http://127.0.0.1:8090"
+      num_ctx: 16384
+      max_chars: 12000
+      max_files: 0
     # Example: the same Mac with TensorFold (or any OpenAI-style server) instead of Ollama.
     # Start it first:  tensorfold run mlx-community/Qwen3.5-9B-MLX-4bit --serve --port 8090 --context 16384
     # Use it with:     python wiki/update.py --profile mac_16gb_tensorfold   (key in TENSORFOLD_API_KEY)

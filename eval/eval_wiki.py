@@ -543,7 +543,7 @@ def eval_links(cfg) -> dict | None:
 
 
 def eval_questions(cfg, profile_name: str | None = None, model: str | None = None,
-                   path: Path | None = None) -> dict | None:
+                   path: Path | None = None, rewrite: bool = False) -> dict | None:
     """Recall@k after the model picks titles. Full-text search is only the fallback."""
     src = path or QUESTIONS_FILE
     if not src.exists():
@@ -562,10 +562,12 @@ def eval_questions(cfg, profile_name: str | None = None, model: str | None = Non
         for n, row in enumerate(rows, 1):
             print(f"  question {n}/{len(rows)}", flush=True)
             question = row["question"]
+            extra = wiki_query.rewrite_terms(url, model, num_ctx, question) if rewrite else []
             k = int(row.get("k") or 8)
             gold = set(row.get("raws") or [])
             cands, names, _ = wiki_query.gather(
-                idx, None, question, wiki_query.publication_dates(question), None, use_tree=False, enough=k)
+                idx, None, question, wiki_query.publication_dates(question), None, use_tree=False, enough=k,
+                extra_terms=extra)
             short = wiki_query.shortlist(cands)
             picked = wiki_query.pick_articles(url, model, num_ctx, think, question, short, k)
             if picked is None:
@@ -582,7 +584,7 @@ def eval_questions(cfg, profile_name: str | None = None, model: str | None = Non
                 top = {by_id[i]["raw"] for i in picked if i in by_id}
             hit = len(gold & top)
             missed = sorted(Path(raw).name for raw in gold - top)
-            scored.append({"question": question, "k": k, "gold": len(gold), "hit": hit,
+            scored.append({"question": question, "extra_terms": extra, "k": k, "gold": len(gold), "hit": hit,
                            "recall": ratio(hit, len(gold)), "any_hit": hit > 0, "missed": missed})
     finally:
         idx.close()
@@ -816,6 +818,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--skip-merge", action="store_true",
                     help="score article topics from the first pass only")
     ap.add_argument("-n", type=int, default=100, help="articles to pick with `seed`")
+    ap.add_argument("--rewrite", action="store_true", help="questions: ask the model for extra search terms first")
+    ap.add_argument("--file", type=Path, help="questions: another question file (eval/paraphrases.yml)")
     args = ap.parse_args(argv)
     cfg = config_mod.load(ROOT)
     if args.command == "seed":
@@ -831,12 +835,12 @@ def main(argv: list[str] | None = None) -> int:
     own = HERE / f"followups_{name}.yml"
     followups_file = own if own.exists() else FOLLOWUPS_FILE
     if args.only == "questions":
-        block = eval_questions(cfg, args.profile, model)
+        block = eval_questions(cfg, args.profile, model, args.file, args.rewrite)
         if block is None:
-            raise SystemExit(f"no {QUESTIONS_FILE.relative_to(ROOT)}")
+            raise SystemExit(f"no {(args.file or QUESTIONS_FILE).relative_to(ROOT) if not args.file else args.file}")
         res["questions"] = block
     if args.only == "followups":
-        block = eval_questions(cfg, args.profile, model, followups_file)
+        block = eval_questions(cfg, args.profile, model, args.file or followups_file, args.rewrite)
         if block is None:
             raise SystemExit(f"no {followups_file.relative_to(ROOT)}")
         res["followups"] = block

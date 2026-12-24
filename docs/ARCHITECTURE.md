@@ -130,6 +130,8 @@ An article longer than about 4,800 characters is divided into sections by the mo
 
 `wiki/query.py` answers from the index and the PageIndex. `wiki/ask.py` (`scripts\ask.bat` on Windows) is the command-line front end: one question or an interactive session, with `/sources`, `/timing`, `/from`, `/to`, `/articles`, `/help`. It keeps no memory between questions.
 
+When the archive does not clearly cover a question (`guardrails.weak_evidence`), `ask.py` does not just say so: `wiki/clarify.py` asks the user which subject they mean. With similar stories it offers up to three short descriptions (one story each, never headlines or lists of names) to pick from, or a yes/no for one; with nothing similar and no name in the question it asks for the company or product. The pick re-runs the question on that article (`query.py --about ID`). `--no-clarify` turns it off, and a run that cannot ask prints the choices as plain lines. `query.py --rewrite` additionally asks the model for extra search terms; it is off by default because the terms lowered recall in the eval.
+
 Model replies to a question are saved for 30 days in `<output_dir>/wiki/reply_cache.db`, keyed on the whole request and the model's digest, so asking the same question over unchanged articles does not run the model again. `--no-cache` skips this. Every request also asks Ollama to keep the model loaded for 30 minutes (`wiki/replycache.py`).
 
 ```mermaid
@@ -214,6 +216,8 @@ The system is the same on both machines; the profile under `wiki:` in `config/se
 The settings file calls the RTX machine a "32 GB GPU", but an RTX 5080 has 16 GB. The 23 GB model would then run partly from system memory and slowly. Check with `nvidia-smi` and `ollama ps` before relying on that profile.
 
 ## Model server
+
+The default profile is `rtx_5080_tensorfold`: TensorFold's native Windows build serving `Qwen3.5-9B-MLX-4bit` as `qwen35-9b` on port 8090. `start_tensorfold.bat` starts it (unload any Ollama model first; the 9B needs about 6 GB of VRAM). The build is from source under `C:\Users\AI\tf-win` (Zig 0.17.0, CUDA 13.2 compiler, Visual Studio C++; `zig build native install -Dsm=120`), plus `tfgrammar.dll` (`zig build grammar -Dxgrammar=DIR`, xgrammar v0.2.8), which structured output needs: without it every request that carries a JSON schema gets HTTP 400. On the RTX 5080 the 20-article benchmark averaged 4.1 s per article (WSL build: 4.6 s) and the eval scored 93% on questions and 88% on follow-ups. `wiki/model.py` holds the one function that makes these calls.
 
 By default every model call goes to Ollama. `wiki/backend.py` can send the same requests to any server with an OpenAI-style chat API instead: set `backend: openai` and the server's `url` in a profile of `config/settings.yml` (a commented example is there). Callers still build Ollama-style requests; `backend.post()` converts them to `/v1/chat/completions` and turns the reply back, so the rest of the code is unchanged. The key is read from `TENSORFOLD_API_KEY` or `OPENAI_API_KEY`.
 
