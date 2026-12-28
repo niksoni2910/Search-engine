@@ -50,6 +50,25 @@ class _Reply:
                 "done_reason": "length" if choice.get("finish_reason") == "length" else "stop"}
 
 
+class _Unusable:
+    """Stands in for a reply the server could not produce in the asked shape (empty text, so the caller sees a bad
+    reply and retries or falls back, as it does for any other malformed reply)."""
+    status_code = 200
+    text = ""
+
+    def raise_for_status(self) -> None:
+        pass
+
+    def json(self) -> dict:
+        return {"message": {"role": "assistant", "content": ""}, "done_reason": "stop"}
+
+
+def _structured_failed(res: requests.Response) -> bool:
+    """Some servers (Strata) check a reply against the JSON schema and answer 502 `structured_output_failed`
+    when the model's text does not fit. That is a bad model reply, not a broken server."""
+    return res.status_code == 502 and "structured_output_failed" in (res.text or "")
+
+
 def _openai_body(body: dict) -> dict:
     opts = body.get("options") or {}
     out = {"model": body["model"], "messages": body["messages"], "stream": False}
@@ -81,6 +100,8 @@ def post(url: str, body: dict, timeout: int):
         payload.pop("chat_template_kwargs")
         payload.pop("reasoning_effort", None)
         res = requests.post(f"{base}/v1/chat/completions", timeout=timeout, json=payload, headers=_headers())
+    if _structured_failed(res):
+        return _Unusable()
     return _Reply(res)
 
 
@@ -141,7 +162,9 @@ def model_digest(url: str, model: str) -> str:
             res.raise_for_status()
             for m in res.json()["data"]:
                 if m["id"] == model:
-                    return "openai:" + json.dumps(m, sort_keys=True)
+                    # `created` is the time of the request on some servers (TensorFold): left in, every call
+                    # would give a new identity and the reply cache could never be reused
+                    return "openai:" + json.dumps({k: v for k, v in m.items() if k != "created"}, sort_keys=True)
     except (requests.RequestException, KeyError, TypeError, ValueError):
         pass
     return ""

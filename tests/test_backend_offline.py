@@ -63,11 +63,25 @@ def main() -> int:
     backend.requests.get = lambda url, timeout, headers=None: _Res({"data": [{"id": "m", "created": 1}]})
     check("digest known", backend.model_digest("http://h:1", "m").startswith("openai:"), True)
     check("digest unknown model", backend.model_digest("http://h:1", "other"), "")
+    first = backend.model_digest("http://h:1", "m")
+    backend.requests.get = lambda url, timeout, headers=None: _Res({"data": [{"id": "m", "created": 2}]})
+    check("digest ignores the request time (`created`)", backend.model_digest("http://h:1", "m"), first)
+    backend.requests.get = lambda url, timeout, headers=None: _Res({"data": [{"id": "m", "created": 2, "context_length": 4096}]})
+    check("digest changes when the model's settings do", backend.model_digest("http://h:1", "m") != first, True)
     try:
         backend.use("nope")
         check("bad backend refused", False, True)
     except SystemExit:
         check("bad backend refused", True, True)
+    # a server that rejects a reply for not fitting the schema (502 structured_output_failed) gives a bad reply, not an error
+    backend.use("openai")
+    backend.requests.post = lambda url, timeout, json, headers=None: _Res(
+        {"error": {"code": "structured_output_failed"}}, 502)
+    bad = backend.post("http://h:1/api/chat", body, 30)
+    check("schema failure is an empty reply", (bad.status_code, bad.json()["message"]["content"]), (200, ""))
+    backend.requests.post = lambda url, timeout, json, headers=None: _Res({"error": {"code": "overloaded"}}, 502)
+    check("other 502 stays an error", backend.post("http://h:1/api/chat", body, 30).status_code, 502)
+    backend.use("ollama")
     # streaming: the text arrives in pieces, then the reason it stopped (an OpenAI server, then Ollama)
     class _Stream:
         status_code, encoding = 200, None

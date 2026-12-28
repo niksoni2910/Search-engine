@@ -46,6 +46,7 @@ from wiki import update as wiki_update  # noqa: E402
 from wiki.clarify import (brief, clarification, clarification_text, clean_terms, covers,  # noqa: E402,F401
                           rewrite_terms, similar_stories)
 from wiki.model import TIMEOUT, request_json as _request_json  # noqa: E402
+from wiki.typewriter import Typewriter  # noqa: E402
 
 MAX_CHILDREN = 3          # branches the model may open at each tree level
 MAX_TREE_CALLS = 4        # model calls spent walking the tree (years and months with
@@ -958,32 +959,64 @@ def scrub_citations(answer: str, materials: list[str]) -> str:
     return text or NO_FIGURES
 
 
-def answer_stream(url: str, model: str, num_ctx: int, think, question: str,
-                  material: list[str], facts: list[str], note: str = "", check: list[str] | None = None):
-    """`answer_query` as it is written: yields the checked answer a sentence at a time. A sentence is shown
-    only after it is complete and has passed the same check as in `scrub_citations`, so the text printed
-    is the text `answer_query` would return (a sentence is held back until its last full stop arrives)."""
-    sources = check or material
-    buf, gap, shown, wrote = "", "", 0, False
+def _header_start(text: str, partial: bool = False) -> int:
+    """Where a "Sources:" line the model wrote begins, or -1. The last line counts only with `partial`
+    (it may still be growing: "Sources" could become "Sources of funds")."""
+    pos, lines = 0, text.split("\n")
+    for n, line in enumerate(lines):
+        if (partial or n < len(lines) - 1) and re.match(r"\s*sources\s*:?\s*$", line, re.I):
+            return pos
+        pos += len(line) + 1
+    return -1
 
-    def one(sent: str, before: str) -> str | None:
+
+_HEADER_PREFIX = re.compile(r"\s*s(o(u(r(c(e(s)?)?)?)?)?)?\s*:?\s*$", re.I)
+
+
+def answer_events(url: str, model: str, num_ctx: int, think, question: str,
+                  material: list[str], facts: list[str], note: str = "", check: list[str] | None = None):
+    """The answer as it is written, for a terminal that can correct what it showed. Yields
+      ("raw", text)         text to show now, as it arrives (not checked yet);
+      ("fix", raw, final)   a sentence is complete: `raw` is the text shown for it (with the whitespace before
+                            it), `final` what it should read after the check ("" when it is dropped).
+    Every sentence goes through the same check as `scrub_citations`, so what is left on screen is exactly the
+    text `answer_query` returns. Whitespace at the end and a "Sources:" line the model starts are never shown."""
+    sources = check or material
+    full, buf, gap, shown, echoed = "", "", "", 0, 0
+    started = stopped = False
+
+    def one(sent: str, before: str) -> str:
         nonlocal shown
         sent = _check_sentence(sent, sources) if sent.strip() else None
         if sent is None:
-            return None
-        sent = guardrails.strip_output(sent)
-        out = ((before if "\n" in before else " ") if shown else "") + sent
+            return ""
+        out = ((before if "\n" in before else " ") if shown else "") + guardrails.strip_output(sent)
         shown += 1
         return out
 
-    def header(text: str) -> bool:                    # a "Sources:" line the model started: stop there
-        return any(re.match(r"\s*sources\s*:?\s*$", ln, re.I) for ln in text.splitlines())
+    def echo(end: bool = False):
+        nonlocal echoed
+        if stopped:
+            return
+        cut = _header_start(full, partial=end)
+        limit = len(full) if cut < 0 else cut
+        if cut < 0 and not end and _HEADER_PREFIX.match(full[full.rfind("\n") + 1:]):
+            limit = full.rfind("\n") + 1                # might be the start of a "Sources:" line: wait
+        limit = len(full[:limit].rstrip())              # whitespace waits for the text after it
+        if limit > echoed:
+            yield ("raw", full[echoed:limit])
+            echoed = limit
 
-    stopped = False
     for delta in replycache.stream(f"{url}/api/chat", timeout=TIMEOUT,
                                    body=_answer_body(model, num_ctx, think, question, material, facts, note)):
+        if not started:
+            delta = delta.lstrip()
+            started = bool(delta)
+        if not delta:
+            continue
+        full += delta
         buf += delta
-        wrote = wrote or bool(buf.strip())
+        yield from echo()
         parts = re.split(r"(?<=[.!?])(\s+)", buf)
         # the whitespace after a sentence is final only once text follows it (a blank line may still be arriving)
         keep = 1 if parts[-1] else 3
@@ -992,22 +1025,38 @@ def answer_stream(url: str, model: str, num_ctx: int, think, question: str,
         buf, parts = "".join(parts[-keep:]), parts[:-keep] + [""]
         for i in range(0, len(parts) - 1, 2):
             sent, after = parts[i], parts[i + 1]
-            if header(sent):
+            raw = gap + sent
+            cut = _header_start(sent, partial=True)
+            if cut >= 0:                                 # the model started a source list: stop there
+                raw = (gap + sent[:cut]).rstrip() if sent[:cut].strip() else ""
                 sent, stopped = _cut_source_list(sent), True
-            piece = one(sent, gap) if sent.strip() else None
+            final = one(sent, gap) if sent.strip() else ""
             gap = after
-            if piece:
-                yield piece
+            if raw or final:
+                yield ("fix", raw, final)
             if stopped:
                 return
-    if not wrote:
+    if not started:
         raise ValueError("Ollama returned an empty answer")
-    last = _cut_source_list(buf) if header(buf) else buf
-    piece = one(last, gap) if last.strip() else None
-    if piece:
-        yield piece
+    yield from echo(end=True)
+    cut = _header_start(buf, partial=True)
+    last, raw = buf, gap + buf.rstrip()
+    if cut >= 0:
+        last, raw = _cut_source_list(buf), ((gap + buf[:cut]).rstrip() if buf[:cut].strip() else "")
+    final = one(last, gap) if last.strip() else ""
+    if raw or final:
+        yield ("fix", raw, final)
     if not shown:
-        yield NO_FIGURES
+        yield ("fix", "", NO_FIGURES)
+
+
+def answer_stream(url: str, model: str, num_ctx: int, think, question: str,
+                  material: list[str], facts: list[str], note: str = "", check: list[str] | None = None):
+    """`answer_query` a sentence at a time, for output that cannot be corrected (a pipe, a file): yields each
+    checked sentence once it is complete, with the whitespace before it, and nothing that failed the check."""
+    for event in answer_events(url, model, num_ctx, think, question, material, facts, note, check):
+        if event[0] == "fix" and event[2]:
+            yield event[2]
 
 
 def load_tree(tree_dir: Path) -> dict | None:
@@ -1304,15 +1353,27 @@ def main(argv: list[str] | None = None) -> int:
         _stage("4 answer")
         shown = False
         if sys.stdout.isatty() if args.stream is None else args.stream:
+            writer = Typewriter(sys.stdout) if sys.stdout.isatty() else None   # letter by letter where it can be corrected
             try:
-                for piece in answer_stream(url, model, num_ctx, think, question, material, rel_lines, note, check):
-                    print(piece, end="", flush=True)
-                    shown = True
+                if writer:
+                    for event in answer_events(url, model, num_ctx, think, question, material, rel_lines, note, check):
+                        shown = True
+                        writer.echo(event[1]) if event[0] == "raw" else writer.fix(event[1], event[2])
+                else:
+                    for piece in answer_stream(url, model, num_ctx, think, question, material, rel_lines, note, check):
+                        print(piece, end="", flush=True)
+                        shown = True
                 print()
             except (requests.RequestException, ValueError, OSError):
+                if writer:
+                    writer.drop_unchecked()     # never leave a sentence on screen that was not checked
                 if shown:                       # part of the answer is on screen: say so, do not start again
                     print("\n[the answer stopped early: the model server did not finish]", file=sys.stderr)
                     return 1
+            except BaseException:
+                if writer:
+                    writer.drop_unchecked()
+                raise
         if not shown:
             print(answer_query(url, model, num_ctx, think, question, material, rel_lines, note, check))
         if replycache.hits:

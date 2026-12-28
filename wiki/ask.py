@@ -149,6 +149,9 @@ class Live:
             self.out.flush()
         return len(text)
 
+    def isatty(self) -> bool:                       # the real output decides whether the answer can be typed out
+        return bool(getattr(self.out, "isatty", lambda: False)())
+
     def flush(self) -> None:
         pass
 
