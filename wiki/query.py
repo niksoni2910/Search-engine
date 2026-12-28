@@ -1175,6 +1175,7 @@ def main(argv: list[str] | None = None) -> int:
     profile_name, profile = wiki_update.load_profile(cfg.settings, args.profile)
     model, url = args.model or profile["model"], args.url or profile["url"]
     think, num_ctx = profile.get("think", False), args.num_ctx or profile["num_ctx"]
+    answer_think = profile.get("answer_think", think)   # the answer may reason when picking articles need not
     base = args.output_dir or cfg.path("output_dir")
     db_path, tree_dir = base / "news_index.db", base / "wiki" / "pageindex"
     if not db_path.exists():
@@ -1356,11 +1357,11 @@ def main(argv: list[str] | None = None) -> int:
             writer = Typewriter(sys.stdout) if sys.stdout.isatty() else None   # letter by letter where it can be corrected
             try:
                 if writer:
-                    for event in answer_events(url, model, num_ctx, think, question, material, rel_lines, note, check):
+                    for event in answer_events(url, model, num_ctx, answer_think, question, material, rel_lines, note, check):
                         shown = True
                         writer.echo(event[1]) if event[0] == "raw" else writer.fix(event[1], event[2])
                 else:
-                    for piece in answer_stream(url, model, num_ctx, think, question, material, rel_lines, note, check):
+                    for piece in answer_stream(url, model, num_ctx, answer_think, question, material, rel_lines, note, check):
                         print(piece, end="", flush=True)
                         shown = True
                 print()
@@ -1375,7 +1376,7 @@ def main(argv: list[str] | None = None) -> int:
                     writer.drop_unchecked()
                 raise
         if not shown:
-            print(answer_query(url, model, num_ctx, think, question, material, rel_lines, note, check))
+            print(answer_query(url, model, num_ctx, answer_think, question, material, rel_lines, note, check))
         if replycache.hits:
             print(f"({replycache.hits} model replies reused from the cache; --no-cache asks again)", file=sys.stderr)
         if args.timing:

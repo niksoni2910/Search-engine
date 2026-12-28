@@ -80,8 +80,9 @@ COVER_SYSTEM = (
     "(a future decision, result or event) and the articles only report what already happened. "
     "Answer true when the subject matches, even if "
     "you are not sure that every detail is there. Use only the articles, not what you know.")
-COVER_SCHEMA = {"type": "object", "required": ["covered"],
-                "properties": {"covered": {"type": "boolean"}, "reason": {"type": "string"}}}
+# the reason comes first so the verdict follows from it (written the other way round, the model decides and then justifies)
+COVER_SCHEMA = {"type": "object", "required": ["reason", "covered"],
+                "properties": {"reason": {"type": "string"}, "covered": {"type": "boolean"}}}
 
 
 def covers(url: str, model: str, num_ctx: int, question: str, briefs: list[str]) -> bool:

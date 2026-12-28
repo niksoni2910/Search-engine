@@ -198,6 +198,14 @@ def main() -> None:
         page = report.build(report.load_runs(Path(tmp)), set(), set())
         assert "Whole answers" in page and "of 1 unanswerable" in page and "got no reply" in page
         assert report.build([], set(), set()).startswith("<!DOCTYPE html>")
+        # two engines are compared side by side, and a profile's own runs head the page
+        other = json.loads(json.dumps(run).replace('"profile": "p"', '"profile": "q"'))
+        for r in (run, other):
+            r["questions"] = {"n": 39, "recall_at_k": 0.9, "any_hit": 1.0, "questions": [{"question": "a", "hit": 1, "gold": 1, "recall": 1.0}]}
+        runs = [{"at": "2026-12-24T10:00:00", "model": "m", "profile": "p", "key": "questions", "block": run["questions"], "file": "a"},
+                {"at": "2026-12-25T10:00:00", "model": "n", "profile": "q", "key": "questions", "block": other["questions"], "file": "b"}]
+        page = report.build(runs, set(), set(), "p")
+        assert "Engines side by side" in page and "rtx" not in page and "for m on p" in page
 
     print("eval scores ok")
 

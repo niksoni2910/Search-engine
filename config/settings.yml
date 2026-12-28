@@ -302,6 +302,19 @@ wiki:
       num_ctx: 65536
       max_chars: 60000
       max_files: 0
+    # Neutrino-2 (Fermion Research, FermionResearch/Neutrino-2 on Hugging Face): 4.8 GB, a reasoning model run by the
+    # `fermion` command (its own virtual environment, see start_neutrino.bat). One GPU model at a time: stop Strata
+    # first (strata launch --stop). Use it with:  python wiki/query.py --profile rtx_5080_neutrino "question"
+    # Not tested yet: check the model id with  curl http://127.0.0.1:8000/v1/models  and that structured output works.
+    rtx_5080_neutrino:
+      backend: openai
+      model: "neutrino-2"
+      url: "http://127.0.0.1:8000"
+      think: false              # picking articles and the coverage check: no thinking (a call takes 0.4 s)
+      answer_think: low         # the answer thinks a little: with none it ignores the instruction to cite sources
+      num_ctx: 32768            # fermion serve --ctx 32k
+      max_chars: 12000
+      max_files: 0
     rtx_5080_tensorfold:
       backend: openai
       model: "qwen35-9b"

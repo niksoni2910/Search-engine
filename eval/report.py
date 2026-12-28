@@ -169,6 +169,39 @@ def answers_section(run: dict | None) -> str:
             f'{card("declined", pct(declined), f"of {len(unanswerable)} unanswerable", declined or 0, mid=0.95)}</div>{note}{table}</section>')
 
 
+def compare_section(runs: list[dict], typos: set[str], typed_ok: set[str]) -> str:
+    """The engines side by side on the current question sets: the latest run of each test for each profile."""
+    profiles = sorted({r["profile"] for r in runs if classify(r, typos, typed_ok) == "questions" and r["block"]["n"] >= 30})
+    if len(profiles) < 2:
+        return ""
+    cols = ["questions", "followups", "typos", "typed", "not found stopped", "false alarms", "facts", "every fact", "citations", "declined"]
+    rows = ""
+    for prof in profiles:
+        mine = [r for r in runs if r["profile"] == prof]
+        pick = lambda kind: latest(mine, kind, typos, typed_ok)  # noqa: E731
+        cells = []
+        for kind in ("questions", "followups", "typos", "typed"):
+            r = pick(kind)
+            cells.append(pct(r["block"]["recall_at_k"]) if r else "-")
+        nf, an = pick("not_found"), pick("answers")
+        cells += [pct(nf["block"]["caught"]) if nf else "-", pct(nf["block"]["false_alarm"]) if nf else "-"]
+        if an:
+            b = an["block"]
+            ok = [q for q in b["questions"] if q.get("answer")]
+            nfq = [q for q in ok if q.get("kind") != "facts"]
+            cells += [pct(b["facts_found"]), pct(b["all_facts_questions"]), f'{pct(b["citations_supported"])} of {b["cited_sentences"]}',
+                      pct(sum(bool(q.get("declined")) for q in nfq) / len(nfq)) if nfq else "-"]
+        else:
+            cells += ["-"] * 4
+        model = next((r["model"] for r in mine if r["profile"] == prof), "")
+        rows += (f'<tr><td>{esc(model)}<br><small>{esc(prof)}</small></td>'
+                 + "".join(f'<td class="n">{c}</td>' for c in cells) + "</tr>")
+    head = "".join(f'<th class="n">{c}</th>' for c in cols)
+    return ('<section><h2>Engines side by side</h2><p class="sub">Latest run of each test on the current question sets '
+            '(recall@k for the retrieval columns).</p><div class="card"><table><tr><th>model</th>'
+            f'{head}</tr>{rows}</table></div></section>')
+
+
 def engines_section(runs: list[dict], typos: set[str], typed_ok: set[str]) -> str:
     """Latest run of each model on the original sets (12 questions, 16 follow-ups), so engines can be compared."""
     best: dict[tuple[str, str], dict] = {}
@@ -194,11 +227,15 @@ def engines_section(runs: list[dict], typos: set[str], typed_ok: set[str]) -> st
             f'<th class="n">follow-ups recall</th><th class="n">any</th></tr>{rows}</table></div></section>')
 
 
-def build(runs: list[dict], typos: set[str], typed_ok: set[str]) -> str:
+def build(runs: list[dict], typos: set[str], typed_ok: set[str], profile: str | None = None) -> str:
+    """The page for `profile` (None: every run, newest first), with all engines compared."""
+    every = runs
+    runs = [r for r in runs if r["profile"] == profile] if profile else runs
     pick = lambda kind, **w: latest(runs, kind, typos, typed_ok, **w)  # noqa: E731
     newest = max(runs, key=lambda r: r["at"]) if runs else None
     who = f'{esc(newest["model"])} on {esc(newest["profile"])}' if newest else "no runs saved"
     body = "".join([
+        compare_section(every, typos, typed_ok),
         retrieval_section("Finding the right articles", "Does the model pick the articles a person marked as answering the question?",
                           pick("questions")),
         retrieval_section("Follow-up questions", "Questions about one detail of a story, with the facts checked against the article text.",
@@ -206,11 +243,11 @@ def build(runs: list[dict], typos: set[str], typed_ok: set[str]) -> str:
         typos_section(pick("typos"), pick("typed")),
         not_found_section(pick("not_found")),
         answers_section(pick("answers")),
-        engines_section(runs, typos, typed_ok),
+        engines_section(every, typos, typed_ok),
     ])
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>Wiki evaluation results</title><style>{STYLE}</style></head><body><main><header><h1>Wiki evaluation results</h1>'
-            f'<p class="meta">Latest runs from eval/results/, newest: {who}. Built by eval/report.py; run it again after a new eval.</p></header>'
+            f'<p class="meta">Latest runs from eval/results/ for {who}. Built by eval/report.py; run it again after a new eval.</p></header>'
             f'{body}</main></body></html>')
 
 
@@ -218,12 +255,21 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", default=str(HERE / "results.html"))
     ap.add_argument("--results", default=str(RESULTS), help="folder with the saved run files")
+    ap.add_argument("--profile", help="show the runs of this profile in detail (default: the wiki profile in settings.yml; "
+                                      "`all`: the newest runs whatever the profile)")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     runs = load_runs(Path(args.results))
     typos, typed_ok = typo_texts()
-    Path(args.out).write_text(build(runs, typos, typed_ok), encoding="utf-8")
+    profile = args.profile
+    if profile is None:
+        try:
+            profile = yaml.safe_load((HERE.parent / "config" / "settings.yml").read_text(encoding="utf-8"))["wiki"]["profile"]
+        except (OSError, KeyError, TypeError, yaml.YAMLError):
+            profile = None
+    profile = None if profile in (None, "all", "auto") else profile
+    Path(args.out).write_text(build(runs, typos, typed_ok, profile), encoding="utf-8")
     print(f"wrote {args.out} from {len(runs)} saved runs")
     return 0
 
