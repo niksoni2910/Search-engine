@@ -52,13 +52,16 @@ hindi:
 
 # ---------------------------------------------------------------------
 # Discovery source 1: Google News RSS search feeds.
-# Keyword search uses SearXNG. The groups below go to Google News only
+# Keyword search uses SearXNG. The groups below go to Google News when a search gets no answer there, or
 # when SearXNG is down. Links from each finished search are saved
 # immediately, so a stopped run can fetch them next time.
 # ---------------------------------------------------------------------
 google_news:
   enabled: true
-  run_with_searxng: false   # false = SearXNG does the searching; Google News only if SearXNG is down
+  # false = SearXNG does the searching; Google News runs when SearXNG is down, and for each search
+  # that no engine behind SearXNG answered (blocked, rate-limited, broken).
+  run_with_searxng: false
+  fallback_max_queries: 200 # most such searches per run, hot terms first (0 = no limit); each takes about 3-4 s
   delay_sec: 2.5            # pause between feed requests
   max_queries_per_run: 0    # cap keyword searches per run (0 = no limit)
   # NPCI CORE, NPCI products/features/partners, and Indian finance.
@@ -119,7 +122,7 @@ google_news:
 # Start it with start_searxng.bat, test with
 #   run_crawler.bat --check-searxng
 # If SearXNG is down during a run, the crawler logs a warning and
-# sends the full keyword list to Google News instead.
+# sends the google_news.groups searches to Google News instead.
 # ---------------------------------------------------------------------
 searxng:
   enabled: true
@@ -257,8 +260,8 @@ contacts:
 
 # ---------------------------------------------------------------------
 # Local model for wiki_update.py (Ollama)
-# profile: auto picks mac_16gb on a Mac and rtx_5080 otherwise. Now set to rtx_5080_strata:
-# start the server first with start_tensorfold.bat (native Windows build).
+# profile: auto picks mac_16gb on a Mac and rtx_5080 otherwise. Now set to rtx_5080_neutrino:
+# start the server first with start_neutrino.bat.
 # Override for one run:  python wiki_update.py --profile rtx_5080
 #   model      Ollama model name (download once: ollama pull <name>)
 #   url        where Ollama is running
@@ -268,7 +271,7 @@ contacts:
 #   think      reasoning before answering; false (default) turns it off
 # ---------------------------------------------------------------------
 wiki:
-  profile: rtx_5080_strata
+  profile: rtx_5080_neutrino
   profiles:
     mac_16gb:   # MacBook Air M4, 16 GB unified memory, served by TensorFold (not Ollama)
       # Start it first:  tensorfold run mlx-community/Qwen3.5-9B-MLX-4bit --serve --port 8090 --context 16384
@@ -292,7 +295,8 @@ wiki:
       num_ctx: 65536
       max_chars: 60000
       max_files: 0              # 0 = all new articles in one run
-    # The model server used here is Strata (start_strata.bat). The other two are for comparing engines.
+    # The model server used here is Neutrino-2 (start_neutrino.bat). The other two are for comparing engines.
+    #   Neutrino-2: start_neutrino.bat   (= fermion serve neutrino-2 --ctx 65k, port 8000)
     #   Strata:     start_strata.bat   (= strata launch --family qwen36 --model ud-q4_k_xl --context 64k --port 8081 --no-api-key --yes --no-tui)
     #   TensorFold: start_tensorfold.bat   (native Windows build, Qwen3.5-9B, port 8090)
     rtx_5080_strata:
@@ -304,16 +308,15 @@ wiki:
       max_files: 0
     # Neutrino-2 (Fermion Research, FermionResearch/Neutrino-2 on Hugging Face): 4.8 GB, a reasoning model run by the
     # `fermion` command (its own virtual environment, see start_neutrino.bat). One GPU model at a time: stop Strata
-    # first (strata launch --stop). Use it with:  python wiki/query.py --profile rtx_5080_neutrino "question"
-    # Not tested yet: check the model id with  curl http://127.0.0.1:8000/v1/models  and that structured output works.
+    # first (strata launch --stop).
     rtx_5080_neutrino:
       backend: openai
       model: "neutrino-2"
       url: "http://127.0.0.1:8000"
       think: false              # picking articles and the coverage check: no thinking (a call takes 0.4 s)
       answer_think: low         # the answer thinks a little: with none it ignores the instruction to cite sources
-      num_ctx: 32768            # fermion serve --ctx 32k
-      max_chars: 12000
+      num_ctx: 65536            # fermion serve --ctx 65k (the model goes up to 131k)
+      max_chars: 60000
       max_files: 0
     rtx_5080_tensorfold:
       backend: openai

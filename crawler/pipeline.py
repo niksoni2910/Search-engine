@@ -98,6 +98,9 @@ def run_since(cfg: Config, store: Store) -> dt.datetime:
     return max(since, now - age_limit(f))
 
 
+GOOGLE_MAX_FAILURES = 5      # in a row: Google is refusing, more requests only prolong it
+
+
 def _google_allows(cfg: Config, query: str) -> bool:
     """True when this search may go to Google News.
 
@@ -177,7 +180,8 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
         log.info("search routing: SearXNG handles all %d queries with %d workers; Google News is fallback",
                  len(sx_queries), sx_workers)
 
-    def search_google() -> tuple[list[discover.Candidate], list[str]]:
+    def search_google(google_queries) -> tuple[list[discover.Candidate], list[str]]:
+        failures = 0
         found: list[discover.Candidate] = []
         searched: list[str] = []
         started = time.time()
@@ -191,11 +195,17 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
                 for g in got:
                     g.extra["since"] = since
                 searched.append(f"{lang}|{q}")
+                failures = 0
                 found += got
                 _keep_found(store, got, f"{lang}|{q}", dry_run)
                 log.debug("google news %-40s -> %d", q, len(got))
             except Exception as e:
                 log.warning("google news query failed [%s]: %s", q, e)
+                failures += 1
+                if failures >= GOOGLE_MAX_FAILURES:
+                    log.warning("google news: %d failures in a row, stopping after %d of %d searches",
+                                failures, i, len(google_queries))
+                    break
             time.sleep(gn.get("delay_sec", 2))
         log.info("google news found %d links", len(found))
         return found, searched
@@ -203,11 +213,13 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
     sx_completed = 0
     sx_started = time.time()
     sx_progress_lock = threading.Lock()
+    unanswered: list = []        # searches no engine behind SearXNG answered
 
     def search_searxng(batch) -> list[discover.Candidate]:
         nonlocal sx_completed
         found: list[discover.Candidate] = []
-        for q, tier, lang, _, since in batch:
+        for query in batch:
+            q, tier, lang, _, since = query
             try:
                 got = discover.from_searxng(q, sx, ua, tier, lang)
                 for g in got:
@@ -216,7 +228,12 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
                 _keep_found(store, got, f"{lang}|{q}", dry_run)
                 log.debug("searxng %-40s -> %d", q, len(got))
             except Exception as e:
-                log.warning("searxng query failed [%s]: %s", q, e)
+                with sx_progress_lock:
+                    unanswered.append(query)
+                if isinstance(e, discover.NoEngineAnswered):
+                    log.debug("searxng: no engine answered [%s]: %s", q, e)
+                else:
+                    log.warning("searxng query failed [%s]: %s", q, e)
             with sx_progress_lock:
                 sx_completed += 1
                 if sx_completed % 25 == 0 or sx_completed == len(sx_queries):
@@ -229,7 +246,7 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
     cands: list[discover.Candidate] = []
     max_workers = max(1, sx_workers + int(bool(google_queries)))
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        google_future = pool.submit(search_google) if google_queries else None
+        google_future = pool.submit(search_google, google_queries) if google_queries else None
         searxng_futures = [pool.submit(search_searxng, batch) for batch in sx_batches]
         google_candidates: list[discover.Candidate] = []
         searxng_candidates: list[discover.Candidate] = []
@@ -239,6 +256,23 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
                 store.searched(key)
         for future in searxng_futures:
             searxng_candidates.extend(future.result())
+
+    # Searches that failed in SearXNG go to Google News, in their usual order (hot terms first).
+    if unanswered and google_enabled:
+        already = {q[:3] for q in google_queries}
+        lost = [q for q in sx_queries if q in unanswered and q[:3] not in already]
+        retry = [q for q in lost if _google_allows(cfg, q[0])]
+        most = int(gn.get("fallback_max_queries") or 0)
+        retry = retry[:most] if most > 0 else retry
+        log.info("searxng: no engine answered %d of %d searches; asking Google News for %d of them",
+                 len(unanswered), len(sx_queries), len(retry))
+        if retry:
+            extra, searched = search_google(retry)
+            google_candidates.extend(extra)
+            for key in searched:
+                store.searched(key)
+    elif unanswered:
+        log.warning("searxng: no engine answered %d of %d searches", len(unanswered), len(sx_queries))
     cands.extend(searxng_candidates)
     cands.extend(google_candidates)
     if sx_queries and sx_enabled:

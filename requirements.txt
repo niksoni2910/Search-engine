@@ -3,4 +3,5 @@ trafilatura>=1.12
 requests>=2.31
 PyYAML>=6.0
 googlenewsdecoder>=0.1.7
+pypdf>=5.0         # documents that a page shows as an embedded PDF (SEBI circulars and orders)
 openpyxl>=3.1      # eval/labels.py only

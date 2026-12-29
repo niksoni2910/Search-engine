@@ -668,7 +668,7 @@ def eval_not_found(cfg, profile_name: str | None = None, model: str | None = Non
             by_words = gate
             if not gate and judge:      # the words match: does the model agree it is the same subject?
                 gate = not wiki_query.covers(url, model, num_ctx, question,
-                                             [wiki_query.brief(c, t[:600]) for c, t in zip(chosen, texts)])
+                                             [wiki_query.brief(c, t) for c, t in zip(chosen, texts)])
             clar = None
             if gate and kind != "answerable":      # what the user would be asked instead of a bare "Not found"
                 clar = wiki_query.clarification(url, model, num_ctx, question, names,

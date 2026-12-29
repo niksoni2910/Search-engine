@@ -507,6 +507,14 @@ def _shortening(word: str, tokens: set[str]) -> bool:
 
 
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# The whitespace between two statements that are checked on their own: after . ! or ?, and at every line break (a list
+# item often has no full stop, and one bad item must not take the whole list with it). Not after a title or "Rs.", not
+# after "Ltd." and the like unless a capital follows, and not before a citation mark, which belongs to what it follows.
+STATEMENT_GAP = (r"(?:(?<=[.!?])(?<!\bRs\.)(?<!\bNo\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bDr\.)(?<!\bMrs\.)(?<!\bvs\.)"
+                 r"(?:(?<!\bLtd\.)(?<!\bPvt\.)(?<!\bInc\.)(?<!\bCorp\.)(?<!\bCo\.)|(?=\s+[A-Z]))\s+(?![\s\[])"
+                 # "It rose. [1][2] Then": the marks close the sentence (up to four one-digit marks)
+                 r"|(?:" + "|".join(r"(?<=[.!?]\s" + r"\[\d\]" * n + ")" for n in (1, 2, 3, 4)) + r")\s+(?![\s\[])"
+                 r"|\s*\n\s*)")
 _ACRONYM = re.compile(r"\b[A-Z]{2,}\b")
 
 
@@ -514,7 +522,7 @@ def _claim_bits(text: str) -> list[tuple[str, str]]:
     """Figures and proper names in a model sentence. Citation marks are not figures."""
     bare = re.sub(r"\[\d+\]", " ", str(text))
     bits = [("num", re.sub(r"\D", "", m)) for m in _NUMBER.findall(bare)]
-    bits += [("word", m) for m in _ACRONYM.findall(bare)]
+    bits += [("word", m) for m in _ACRONYM.findall(bare) if m != "FY"]    # a label for a year, whose digits are checked
     for sent in re.split(r"(?<=[.!?])\s+|\n+", bare):
         words = [re.sub(r"['’]s$", "", w) for w in re.findall(r"[A-Za-z][A-Za-z0-9&'’-]*", sent)]
         for word in words[1:]:
@@ -560,7 +568,7 @@ def _name_in(name: str, source: str) -> bool:
 
 
 def _keep_grounded(text: str, source: str) -> str:
-    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", str(text).strip()) if p.strip()]
+    parts = [p.strip() for p in re.split(STATEMENT_GAP, str(text).strip()) if p.strip()]
     return " ".join(p for p in parts if not _ungrounded(p, source))
 
 

@@ -1,17 +1,57 @@
 """Download article pages politely and extract the main text with trafilatura."""
 from __future__ import annotations
 
+import html
+import io
 import json
 import logging
+import re
 import threading
 import time
 from urllib import robotparser
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urljoin, urlsplit
 
 import requests
 import trafilatura
 
 log = logging.getLogger(__name__)
+
+PAGE_TEXT_WORDS = 150        # a page with fewer words that shows a PDF: the PDF is the article
+PDF_MAX_BYTES = 15_000_000
+PDF_MAX_PAGES = 60
+
+
+def embedded_pdf(page: str, base: str) -> str | None:
+    """Address of the PDF a page shows in a frame, directly or through a viewer (viewer.html?file=....pdf)."""
+    for tag in re.findall(r"<(?:iframe|embed|object)\b[^>]*>", page, re.I):
+        m = re.search(r"""\b(?:src|data)\s*=\s*(["'])(.*?)\1""", tag, re.I | re.S)
+        if not m:
+            continue
+        link = urljoin(base, html.unescape(m.group(2)).strip())
+        inner = [v for _k, v in parse_qsl(urlsplit(link).query) if urlsplit(v).path.lower().endswith(".pdf")]
+        found = urljoin(base, inner[0]) if inner else link
+        parts = urlsplit(found)
+        if parts.scheme in ("http", "https") and parts.path.lower().endswith(".pdf"):
+            return found
+    return None
+
+
+def pdf_text(data: bytes) -> str:
+    """The text of a PDF ("" for a scan, a locked or a broken file)."""
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        log.warning("cannot read PDF documents: run  pip install -r requirements.txt")
+        return ""
+    try:
+        text = "\n\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(data)).pages[:PDF_MAX_PAGES])
+    except Exception as e:       # pypdf raises many kinds of errors on damaged files
+        log.info("unreadable PDF: %s", e.__class__.__name__)
+        return ""
+    text = re.sub(r" ?\n ?", "\n", re.sub(r"[ \t\xa0]+", " ", text))
+    # lines are cut at the page width: join them, and start a new paragraph where a sentence ended
+    text = re.sub(r"(?<![.:;!?\n])\n(?!\n)", " ", text)
+    return re.sub(r"\s*\n\s*", "\n\n", text).strip()
 
 
 class Fetcher:
@@ -113,6 +153,25 @@ class Fetcher:
         return None
 
     # ---------- fetch + extract ----------
+    def _pdf(self, url: str) -> str:
+        """Text of a PDF shown inside a page, with the same manners as a page: robots.txt, pause, size limit."""
+        if not self.allowed(url):
+            return ""
+        self._wait_for(urlsplit(url).netloc)
+        try:
+            with self.session.get(url, timeout=self.timeout, stream=True) as r:
+                if r.status_code != 200:
+                    return ""
+                data = b""
+                for chunk in r.iter_content(65536):
+                    data += chunk
+                    if len(data) > PDF_MAX_BYTES:
+                        log.info("PDF too large, skipped: %s", url)
+                        return ""
+        except requests.RequestException:
+            return ""
+        return pdf_text(data) if data[:1024].lstrip().startswith(b"%PDF") else ""
+
     def fetch(self, url: str) -> dict:
         """Return {'ok', 'status', 'final_url', 'title', 'text', 'date', 'author', 'sitename', 'error'}."""
         host = urlsplit(url).netloc
@@ -137,6 +196,15 @@ class Fetcher:
             favor_precision=True,
         )
         data = json.loads(raw) if raw else {}
+        if not raw:         # no article text, but the page may still say what it is and when it appeared
+            found = trafilatura.extract_metadata(r.text, default_url=r.url)
+            if found:
+                data = {"title": found.title, "date": found.date, "author": found.author, "sitename": found.sitename}
+        if len((data.get("text") or "").split()) < PAGE_TEXT_WORDS:
+            link = embedded_pdf(r.text, r.url)
+            text = self._pdf(link) if link else ""
+            if text:
+                data["text"] = "\n\n".join(t for t in (data.get("text"), text) if t)
         return {
             "ok": True,
             "status": r.status_code,

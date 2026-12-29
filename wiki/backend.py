@@ -88,6 +88,28 @@ def _openai_body(body: dict) -> dict:
     return out
 
 
+def _broken_json(body: dict, reply: "_Reply") -> str | None:
+    """The reply's text when JSON was asked for and a complete reply does not parse or lacks a required field (the
+    model may wrap its answer in a copy of the schema), else None."""
+    if not body.get("format") or reply.status_code != 200:
+        return None
+    try:
+        data = reply.json()
+        text = data["message"]["content"]
+        if not text.strip() or data["done_reason"] == "length":
+            return None         # nothing to repair; a longer prompt would not help a reply that was cut off
+        got = json.loads(text)
+    except ValueError:
+        return text
+    need = _required(body)
+    return text if need and not (isinstance(got, dict) and all(k in got for k in need)) else None
+
+
+def _required(body: dict) -> list[str]:
+    schema = body.get("format")
+    return list(schema.get("required") or []) if isinstance(schema, dict) else []
+
+
 def post(url: str, body: dict, timeout: int):
     """Send an Ollama-style chat request (`url` ends in /api/chat) to whichever server is in use."""
     if kind == "ollama":
@@ -102,7 +124,23 @@ def post(url: str, body: dict, timeout: int):
         res = requests.post(f"{base}/v1/chat/completions", timeout=timeout, json=payload, headers=_headers())
     if _structured_failed(res):
         return _Unusable()
-    return _Reply(res)
+    reply = _Reply(res)
+    broken = _broken_json(body, reply)
+    if broken:
+        # Some servers (Neutrino-2's) do not hold the model to the schema, and now and then a stray character gets
+        # in. The same request gives the same mistake, so the model is shown its reply and asked once more.
+        form = ", ".join(f'"{k}": ...' for k in _required(body))      # shown, not described: naming the fields was not enough
+        payload["messages"] = body["messages"] + [
+            {"role": "assistant", "content": broken},
+            {"role": "user", "content": "That reply is not valid JSON in the asked form. Send the same answer again as one "
+             "valid JSON object" + (f" of this form: {{{form}}}" if form else "") + ", and nothing else."}]
+        try:
+            again = requests.post(f"{base}/v1/chat/completions", timeout=timeout, json=payload, headers=_headers())
+        except requests.RequestException:
+            return reply
+        if again.status_code == 200 and not _broken_json(body, _Reply(again)):
+            return _Reply(again)
+    return reply
 
 
 def stream(url: str, body: dict, timeout: int):

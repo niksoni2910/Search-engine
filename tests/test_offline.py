@@ -262,6 +262,54 @@ def main() -> int:
         ok &= check("Google handles all pools when SearXNG is unavailable",
                     fallback_queries, [("primary", "hot"), ("other", "all")])
 
+        # SearXNG is up, but no engine behind it answered some searches: only those go to Google News.
+        mixed = [("dead", "hot", "en-IN", "3h", NOW), ("fine", "hot", "en-IN", "3h", NOW),
+                 ("empty", "all", "en-IN", "3h", NOW), ("broken", "all", "en-IN", "3h", NOW)]
+
+        def engines(q, cfg_, ua, tier, lang):
+            if q == "dead":
+                raise pipeline.discover.NoEngineAnswered("bing news (blocked)")
+            if q == "broken":
+                raise RuntimeError("HTTP 500")
+            return [cand("https://ex.com/" + q, "UPI story " + q, tier=tier)] if q == "fine" else []
+
+        def rescue(cap=0, google=None, sources=None, queries=mixed):
+            route_cfg.settings["google_news"]["fallback_max_queries"] = cap
+            store_, asked = Store(tmp / f"rescue{cap}{bool(google)}{bool(sources)}{len(queries)}.db"), []
+
+            def ask(q, ua, when, edition, tier):
+                asked.append(q)
+                if google:
+                    raise google
+                return [cand("https://ex.com/g-" + q, "NPCI story " + q, tier=tier)]
+            pipeline.discover.from_google_news = ask
+            pipeline.discover.searxng_check = lambda *a: (True, "OK", 1)
+            pipeline.discover.from_searxng = engines
+            try:
+                links = REAL_DISCOVER_ALL(route_cfg, store_, queries, "test", sources=sources)
+            finally:
+                pipeline.discover.from_google_news = original_google
+                pipeline.discover.searxng_check = original_searxng_check
+                pipeline.discover.from_searxng = original_searxng
+            store_.commit_searched(NOW)
+            return asked, sorted(c.url[15:] for c in links), [q[0] for q in queries if store_.last_searched("en-IN|" + q[0])]
+
+        ok &= check("unanswered searches go to Google News, others do not", rescue(),
+                    (["dead", "broken"], ["fine", "g-broken", "g-dead"], ["dead", "fine", "empty", "broken"]))
+        ok &= check("the cap keeps the hot terms", rescue(cap=1)[0], ["dead"])
+        ok &= check("a search nobody answered is not marked as done", rescue(google=RuntimeError("429"))[2], ["fine", "empty"])
+        ok &= check("Google is left alone when only SearXNG was asked for", rescue(sources={"searxng"})[0], [])
+        many = [("dead", "hot", f"en-{n}", "3h", NOW) for n in range(12)]
+        ok &= check("a refusing Google is not asked on and on", len(rescue(google=RuntimeError("429"), queries=many)[0]),
+                    pipeline.GOOGLE_MAX_FAILURES)
+        failed = pipeline.discover._all_failed
+        dead = [["bing news", "parsing error"], ["brave.news", "too many requests"]]
+        ok &= check("all engines failed / one said nothing found / results came anyway",
+                    (failed({"results": [], "unresponsive_engines": dead}, "bing news,brave.news"),
+                     failed({"results": [], "unresponsive_engines": dead[1:]}, "bing news,brave.news"),
+                     failed({"results": [{}], "unresponsive_engines": dead}, "bing news,brave.news"),
+                     failed({"results": [], "unresponsive_engines": []}, "bing news")), (True, False, False, False))
+
         # When run_with_searxng is true, both Google News and SearXNG run in parallel (capped separately).
         parallel_cfg = config.load(ROOT)
         parallel_cfg.settings["google_news"]["delay_sec"] = 0

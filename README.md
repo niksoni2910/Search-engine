@@ -8,7 +8,7 @@ Markdown file ready for llmwiki.
 DISCOVER  SearXNG keyword searches (Google News RSS fallback) + fixed RSS feeds
 DEDUPE    skip links already seen; skip near-identical headlines
 FETCH     download the page (polite: robots.txt, per-site delay)
-EXTRACT   pull out the article text with trafilatura
+EXTRACT   pull out the article text with trafilatura (or from a PDF shown in the page)
 FILTER    keyword match, context rules, junk words, age
 CONTACTS  phone numbers, emails, UPI IDs, scam websites (full values retained)
 SAVE      wiki_inbox/raw/<domain>/YYYY/MM/DD/<slug>.md (IST) with front matter
@@ -416,7 +416,8 @@ limiter off, and reachable only from this PC (127.0.0.1:8888).
    result count.
 5. In `config\settings.yml`, keep `searxng.enabled: true`.
 6. Run `run_crawler.bat --dry-run`. The log shows
-   `searxng found N links`. Google News keyword searches run only if
+   `searxng found N links`. Google News keyword searches run for the
+   searches no SearXNG engine answered (`fallback_max_queries`), or for all if
    SearXNG is unavailable.
 
 Every run sends both keyword pools to SearXNG, using two concurrent

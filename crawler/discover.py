@@ -4,6 +4,7 @@ from __future__ import annotations
 import calendar
 import datetime as dt
 import logging
+import re
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
@@ -41,6 +42,25 @@ def _to_dt(struct) -> dt.datetime | None:
     if not struct:
         return None
     return dt.datetime.fromtimestamp(calendar.timegm(struct), tz=dt.timezone.utc)
+
+
+_MONTHS = {m: n for n, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
+
+
+def _day_only(text: str | None) -> dt.datetime | None:
+    """A feed date feedparser cannot read, a day with no time such as "24 Dec, 2026 +0530" (SEBI): the end of
+    that day in its own time zone (India when none is given), so today's items are never dropped as old."""
+    m = re.match(r"\s*(?:[A-Za-z]{3,9},?\s+)?(\d{1,2})[ -]([A-Za-z]{3})[a-z]*\.?,?[ -](\d{4})\s*(?:([+-])(\d{2}):?(\d{2}))?\s*$",
+                 text or "")
+    if not m or m.group(2).lower() not in _MONTHS:
+        return None
+    offset = dt.timedelta(hours=5, minutes=30)
+    if m.group(4):
+        offset = dt.timedelta(hours=int(m.group(5)), minutes=int(m.group(6))) * (1 if m.group(4) == "+" else -1)
+    try:
+        return dt.datetime(int(m.group(3)), _MONTHS[m.group(2).lower()], int(m.group(1)), 23, 59, tzinfo=dt.timezone(offset))
+    except ValueError:
+        return None
 
 
 # Google News editions: (hl, gl, ceid)
@@ -154,7 +174,7 @@ def from_feed(name: str, url: str, user_agent: str, store, keep_all: bool, tier:
                 url=link,
                 title=title,
                 summary=summary,
-                published=_to_dt(e.get("published_parsed") or e.get("updated_parsed")),
+                published=_to_dt(e.get("published_parsed") or e.get("updated_parsed")) or _day_only(e.get("published")),
                 source_name=src_name,
                 source_host=src_host,
                 found_via="rss",
@@ -205,6 +225,18 @@ def searxng_check(cfg: dict, user_agent: str, query: str = "NPCI") -> tuple[bool
     return n > 0, msg, n
 
 
+class NoEngineAnswered(Exception):
+    """SearXNG replied, but every search engine behind it failed: the search has not really been done."""
+
+
+def _all_failed(data: dict, engines: str | None) -> bool:
+    """No results, and no engine that could have said "nothing found": each one asked is on the failed list."""
+    dead = {str(i[0] if isinstance(i, (list, tuple)) and i else i).strip().lower()
+            for i in data.get("unresponsive_engines") or []}
+    asked = {e.strip().lower() for e in str(engines or "").split(",") if e.strip()}
+    return not data.get("results") and bool(dead) and asked <= dead
+
+
 def _unresponsive(data: dict) -> str:
     """SearXNG lists engines that failed (CAPTCHA, timeout, blocked) as [name, reason] pairs."""
     items = data.get("unresponsive_engines") or []
@@ -233,6 +265,8 @@ def from_searxng(term: str, cfg: dict, user_agent: str, tier: str, lang: str = "
         if isinstance(item, (list, tuple)) and len(item) > 1:
             with SEARXNG_COUNTERS_LOCK:
                 SEARXNG_PROBLEMS[f"{item[0]} ({item[1]})"] += 1
+    if _all_failed(data, cfg.get("engines")):
+        raise NoEngineAnswered(_unresponsive(data))
     out = []
     for item in data.get("results", []):
         for eng in item.get("engines") or [item.get("engine") or "unknown"]:

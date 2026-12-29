@@ -93,14 +93,15 @@ def covers(url: str, model: str, num_ctx: int, question: str, briefs: list[str])
     try:
         listing = "\n\n".join(f"[{n}] {b}" for n, b in enumerate(briefs, 1))
         reply = _request_json(url, model, num_ctx, COVER_SYSTEM,
-                              f"Question: {question}\n\nArticles:\n{listing}", False, COVER_SCHEMA, 120)
+                              f"Question: {question}\n\nArticles:\n{listing}", False, COVER_SCHEMA, 400)     # room for a long reason: cut off, there is no verdict
         return reply.get("covered") is not False
     except (requests.RequestException, ValueError, KeyError, OSError):
         return True
 
 
-def brief(article: dict, text: str = "", chars: int = 500) -> str:
-    """One article as the model sees it when judging coverage."""
+def brief(article: dict, text: str = "", chars: int = 2000) -> str:
+    """One article as the model sees it when judging coverage. With only a few lines of text (500 characters) the
+    model takes a detail it cannot see for one the article does not have, and stops questions it could answer."""
     summary = str(article.get("summary") or "")[:300]
     return f"{article.get('title') or ''} ({article.get('date') or ''}). {summary}\n{' '.join(text.split())[:chars]}".strip()
 

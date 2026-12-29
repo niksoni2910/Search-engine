@@ -73,6 +73,35 @@ def main() -> int:
         check("bad backend refused", False, True)
     except SystemExit:
         check("bad backend refused", True, True)
+    # JSON was asked for and the reply does not parse: the model is shown it and asked once more, never for a cut-off reply
+    def replies(*texts, reason="stop"):
+        left, calls = list(texts), []
+
+        def fake(url, timeout, json, headers=None):
+            calls.append(json["messages"])
+            return _Res({"choices": [{"message": {"content": left.pop(0)}, "finish_reason": reason}]})
+        backend.requests.post = fake
+        return calls
+
+    backend.use("openai")
+    text = lambda b=body: backend.post("http://h:1/api/chat", b, 5).json()["message"]["content"]  # noqa: E731
+    calls = replies('{"a":":[1]}', '{"a": [1]}')
+    check("broken JSON is repaired", (text(), len(calls), calls[1][-2]["content"]), ('{"a": [1]}', 2, '{"a":":[1]}'))
+    check("the caller's messages are not changed", len(body["messages"]), 1)
+    calls = replies('{"a":":[1]}', '{"a":":[2]}')
+    check("asked once only, first reply kept", (text(), len(calls)), ('{"a":":[1]}', 2))
+    calls = replies('{"a": [1, 2', reason="length")
+    check("a cut-off reply is not asked again", (text(), len(calls)), ('{"a": [1, 2', 1))
+    asks = {**body, "format": {"type": "object", "required": ["ok", "why"]}}
+    calls = replies('{"type": "object", "properties": {"ok": false, "why": "x"}}', '{"ok": false, "why": "x"}')
+    check("an answer wrapped in the schema is repaired", (text(asks), len(calls)), ('{"ok": false, "why": "x"}', 2))
+    check("the missing fields are named", '{"ok": ..., "why": ...}' in calls[1][-1]["content"], True)
+    calls = replies('{"ok": true}', '{"ok": true}')
+    check("still incomplete: first reply kept", (text(asks), len(calls)), ('{"ok": true}', 2))
+    calls = replies('{"ok": true, "why": "y"}')
+    check("a complete reply is not asked again", (text(asks), len(calls)), ('{"ok": true, "why": "y"}', 1))
+    calls = replies("plain words")
+    check("plain text is left alone", (text({**body, "format": None}), len(calls)), ("plain words", 1))
     # a server that rejects a reply for not fitting the schema (502 structured_output_failed) gives a bad reply, not an error
     backend.use("openai")
     backend.requests.post = lambda url, timeout, json, headers=None: _Res(

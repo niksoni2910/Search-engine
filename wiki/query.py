@@ -945,7 +945,7 @@ def scrub_citations(answer: str, materials: list[str]) -> str:
     """Drop a sentence whose cited source does not contain its names and figures.
     An uncited sentence is kept only when those bits appear in some source."""
     kept: list[tuple[str, str]] = []                  # (whitespace before it, sentence)
-    parts = re.split(r"(?<=[.!?])(\s+)", answer.strip())
+    parts = re.split(f"({wiki_update.STATEMENT_GAP})", answer.strip())
     for i in range(0, len(parts), 2):
         sent = parts[i]
         gap = parts[i - 1] if i else ""
@@ -1017,7 +1017,7 @@ def answer_events(url: str, model: str, num_ctx: int, think, question: str,
         full += delta
         buf += delta
         yield from echo()
-        parts = re.split(r"(?<=[.!?])(\s+)", buf)
+        parts = re.split(f"({wiki_update.STATEMENT_GAP})", buf)
         # the whitespace after a sentence is final only once text follows it (a blank line may still be arriving)
         keep = 1 if parts[-1] else 3
         if len(parts) <= keep:

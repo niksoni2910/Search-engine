@@ -526,6 +526,18 @@ def main() -> None:
             "[3] Draft: the cap is 25 per cent of Tier-I capital."]
     assert wiki_query.scrub_citations("The final cap is 5 per cent [1].", mats) == "The final cap is 5 per cent [2]."
     assert wiki_query.scrub_citations("The final cap is 5 per cent [9][1].", mats) == "The final cap is 5 per cent [2]."
+    # a list is checked item by item: no full stops needed, "Ltd." and "Rs." end nothing, one bad item goes alone
+    fines = ["Acme Bank Ltd. was fined Rs. 10 lakh.", "Beta Finance Limited paid 2.05 lakh.", "Gamma Bank Ltd., Pune: 6.00 lakh."]
+    listed = "Penalties:\n- Acme Bank Ltd. \u2014 10 lakh [1]\n- Beta Finance \u2014 {} lakh [2]\n- Gamma Bank Ltd. \u2014 6.00 lakh [3]"
+    assert wiki_query.scrub_citations(listed.format("2.05"), fines) == listed.format("2.05")
+    assert wiki_query.scrub_citations(listed.format("99"), fines) == "\n".join(
+        x for x in listed.split("\n") if "Beta" not in x)
+    # marks after the full stop belong to their own sentence, which is dropped or kept with them
+    assert wiki_query.scrub_citations("Acme Bank was fined Rs. 10 lakh. [1] Zeta was fined 7 lakh. [2] Beta paid 2.05 lakh. [2]",
+                                      fines) == "Acme Bank was fined Rs. 10 lakh. [1] Beta paid 2.05 lakh. [2]"
+    # "FY" is a label: the year's digits decide
+    assert wiki_update._keep_grounded("It filed FY 2025-26 accounts. It paid FY 2031-32 dues.", "accounts for 2025-26"
+                                      ) == "It filed FY 2025-26 accounts."
     none = wiki_query.scrub_citations("The cap is 77 per cent [1].", mats)
     assert "77" not in none, none                                   # in no source: still dropped
     split = wiki_query.scrub_citations("It moved from 25 per cent to 5 per cent [1].", mats)
