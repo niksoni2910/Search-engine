@@ -226,15 +226,13 @@ def searxng_check(cfg: dict, user_agent: str, query: str = "NPCI") -> tuple[bool
 
 
 class NoEngineAnswered(Exception):
-    """SearXNG replied, but every search engine behind it failed: the search has not really been done."""
+    """SearXNG replied with no results and a failed engine: the search has not really been done."""
 
 
-def _all_failed(data: dict, engines: str | None) -> bool:
-    """No results, and no engine that could have said "nothing found": each one asked is on the failed list."""
-    dead = {str(i[0] if isinstance(i, (list, tuple)) and i else i).strip().lower()
-            for i in data.get("unresponsive_engines") or []}
-    asked = {e.strip().lower() for e in str(engines or "").split(",") if e.strip()}
-    return not data.get("results") and bool(dead) and asked <= dead
+def _not_answered(data: dict) -> bool:
+    """No results, and an engine reported a failure. One failure is enough: an engine that is blocked
+    without saying so also returns an empty list, so the others' silence does not mean "nothing found"."""
+    return not data.get("results") and bool(data.get("unresponsive_engines"))
 
 
 def _unresponsive(data: dict) -> str:
@@ -246,13 +244,14 @@ def _unresponsive(data: dict) -> str:
 def from_searxng(term: str, cfg: dict, user_agent: str, tier: str, lang: str = "en") -> list[Candidate]:
     params = {
         "q": term,
-        "categories": cfg.get("categories", "news"),
         "time_range": cfg.get("time_range", "day"),
         "language": lang.split("-")[0],   # SearXNG wants "en" / "hi"
         "format": "json",
     }
     if cfg.get("engines"):
         params["engines"] = cfg["engines"]
+    else:                                 # sent together, the category would add its other engines to these
+        params["categories"] = cfg.get("categories", "news")
     r = requests.get(
         cfg["base_url"].rstrip("/") + "/search",
         params=params,
@@ -265,7 +264,7 @@ def from_searxng(term: str, cfg: dict, user_agent: str, tier: str, lang: str = "
         if isinstance(item, (list, tuple)) and len(item) > 1:
             with SEARXNG_COUNTERS_LOCK:
                 SEARXNG_PROBLEMS[f"{item[0]} ({item[1]})"] += 1
-    if _all_failed(data, cfg.get("engines")):
+    if _not_answered(data):
         raise NoEngineAnswered(_unresponsive(data))
     out = []
     for item in data.get("results", []):

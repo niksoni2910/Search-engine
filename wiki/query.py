@@ -43,7 +43,7 @@ from crawler import config as config_mod  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
 from wiki import guardrails, newsindex, replycache  # noqa: E402
 from wiki import update as wiki_update  # noqa: E402
-from wiki.clarify import (brief, clarification, clarification_text, clean_terms, covers,  # noqa: E402,F401
+from wiki.clarify import (brief, clarification, clarification_text, clean_terms, complete_question, covers,  # noqa: E402,F401
                           rewrite_terms, similar_stories)
 from wiki.model import TIMEOUT, request_json as _request_json  # noqa: E402
 from wiki.typewriter import Typewriter  # noqa: E402
@@ -1132,7 +1132,17 @@ def _stage(name: str) -> None:
     _STAGE = name
 
 
-def main(argv: list[str] | None = None) -> int:
+READ_AS = "Read as: "
+LAST: dict = {}     # the latest question as it was understood, and its checked answer: what a conversation remembers
+
+
+def clean_history(data) -> list[dict]:
+    """Earlier exchanges ({"question", "answer", "sources"}), with personal numbers in the questions masked."""
+    return [{**t, "question": guardrails.mask_question(str(t["question"]))[0]}
+            for t in (data if isinstance(data, list) else []) if isinstance(t, dict) and t.get("question")]
+
+
+def main(argv: list[str] | None = None, history: list[dict] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("query", nargs="+", help="question to answer from the local news archive")
     parser.add_argument("--profile", help="hardware profile from config/settings.yml")
@@ -1163,7 +1173,15 @@ def main(argv: list[str] | None = None) -> int:
                              "(default: on when printing to a terminal)")
     parser.add_argument("--rewrite", action="store_true",
                         help="first ask the model for other words the articles may use (one more model call; terms are only added)")
+    parser.add_argument("--history-stdin", action="store_true",
+                        help="read the earlier exchanges as JSON from stdin, so that a follow-up question is understood")
     args = parser.parse_args(argv)
+    LAST.clear()
+    if args.history_stdin:
+        try:
+            history = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        except ValueError:
+            print("Warning: the earlier questions could not be read.", file=sys.stderr)
     if args.max_articles < 1:
         parser.error("--max-articles must be at least 1")
 
@@ -1184,6 +1202,15 @@ def main(argv: list[str] | None = None) -> int:
     question, private = guardrails.mask_question(" ".join(args.query))
     if private:
         print(f"Warning: removed from the question before use: {', '.join(private)}.", file=sys.stderr)
+    history = clean_history(history)
+    if history and not args.about:
+        replycache.use(None if args.no_cache else base / "wiki" / "reply_cache.db", url, model)
+        _stage("0 follow-up")
+        meant = complete_question(url, model, num_ctx, question, history)
+        if meant != question:
+            question = meant
+            print(f"{READ_AS}{question}", flush=True)
+    LAST["question"] = question
     dates = publication_dates(question)
     if args.date_from or args.date_to:
         dates = (args.date_from or "0000-01-01", args.date_to or "9999-12-31")
@@ -1359,10 +1386,15 @@ def main(argv: list[str] | None = None) -> int:
                 if writer:
                     for event in answer_events(url, model, num_ctx, answer_think, question, material, rel_lines, note, check):
                         shown = True
-                        writer.echo(event[1]) if event[0] == "raw" else writer.fix(event[1], event[2])
+                        if event[0] == "raw":
+                            writer.echo(event[1])
+                        else:
+                            writer.fix(event[1], event[2])
+                            LAST["answer"] = LAST.get("answer", "") + event[2]
                 else:
                     for piece in answer_stream(url, model, num_ctx, answer_think, question, material, rel_lines, note, check):
                         print(piece, end="", flush=True)
+                        LAST["answer"] = LAST.get("answer", "") + piece
                         shown = True
                 print()
             except (requests.RequestException, ValueError, OSError):
@@ -1376,7 +1408,9 @@ def main(argv: list[str] | None = None) -> int:
                     writer.drop_unchecked()
                 raise
         if not shown:
-            print(answer_query(url, model, num_ctx, answer_think, question, material, rel_lines, note, check))
+            LAST["answer"] = answer_query(url, model, num_ctx, answer_think, question, material, rel_lines, note, check)
+            print(LAST["answer"])
+        LAST["sources"] = [f"{c['title']} ({c['date']})" for c in chosen]
         if replycache.hits:
             print(f"({replycache.hits} model replies reused from the cache; --no-cache asks again)", file=sys.stderr)
         if args.timing:

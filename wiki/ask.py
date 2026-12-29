@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from wiki import query as wiki_query  # noqa: E402
 
-HELP = """Type a question and press Enter. Commands:
+HELP = """Type a question and press Enter. A question may follow on from the ones before it ("and HDFC?"). Commands:
   /sources on|off     show or hide the source list under each answer
   /from YYYY-MM-DD    only articles from this date (/from alone clears it)
   /to YYYY-MM-DD      only articles up to this date (/to alone clears it)
@@ -29,6 +29,7 @@ HELP = """Type a question and press Enter. Commands:
   /notes on|off       read each long document for the question first (slower, more accurate; on)
   /timing on|off      print the model calls and seconds of each stage after an answer
   /show               list the settings in use
+  /new                forget the conversation so far and start another
   /help               this text
   /quit               leave (Ctrl-D works too)"""
 
@@ -161,6 +162,23 @@ class Live:
         self.line = ""
 
 
+def run_query(question: str, opts: dict) -> int:
+    past = opts.get("history")
+    return wiki_query.main(build_argv(question, opts), **({"history": past} if past else {}))
+
+
+def understood(question: str) -> str:
+    """The question as the engine read it: a follow-up with its subject filled in."""
+    return wiki_query.LAST.get("question") or question
+
+
+def remember(history: list[dict]) -> None:
+    """Keep the exchange just finished for the next question. The model is sent as many of the newest as fit."""
+    last = dict(wiki_query.LAST)
+    if last.get("question"):
+        history.append(last)
+
+
 def ask(question: str, opts: dict, out=sys.stdout, input_fn=input) -> int:
     """Answer one question. Returns wiki_query's exit code (0 = answered). When the archive does not
     clearly cover the question and the session can ask, one question is put to the user first.
@@ -172,10 +190,10 @@ def ask(question: str, opts: dict, out=sys.stdout, input_fn=input) -> int:
         opts = {**opts, "stream": True}
         shown = Live(out, opts.get("sources", True))
         with contextlib.redirect_stdout(shown):
-            code = wiki_query.main(build_argv(question, opts))
+            code = run_query(question, opts)
         shown.finish()
         if shown.clar and not opts.get("no_clarify"):
-            again = put_question(shown.clar, question, out, input_fn)
+            again = put_question(shown.clar, understood(question), out, input_fn)
             if again is None:
                 print(wiki_query.guardrails.NOT_FOUND, file=out)
                 return 0
@@ -184,10 +202,10 @@ def ask(question: str, opts: dict, out=sys.stdout, input_fn=input) -> int:
         return code
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        code = wiki_query.main(build_argv(question, opts))
+        code = run_query(question, opts)
     text, clar = split_clarify(buf.getvalue())
     if clar and not opts.get("no_clarify"):      # asked once only
-        again = put_question(clar, question, out, input_fn)
+        again = put_question(clar, understood(question), out, input_fn)
         if again is None:
             print(wiki_query.guardrails.NOT_FOUND, file=out)
             return 0
@@ -210,7 +228,7 @@ def command(line: str, opts: dict, out=sys.stdout) -> bool:
     if word == "/help":
         print(HELP, file=out)
     elif word == "/show":
-        shown = {k: v for k, v in opts.items() if v not in (None, "", False) or k == "sources"}
+        shown = {k: v for k, v in opts.items() if k != "history" and (v not in (None, "", False) or k == "sources")}
         print(", ".join(f"{k}={v}" for k, v in sorted(shown.items())) or "default settings", file=out)
     elif word in ("/sources", "/fast", "/timing", "/notes"):
         if arg.lower() not in ("on", "off"):
@@ -246,6 +264,7 @@ def repl(opts: dict, input_fn=input, out=sys.stdout) -> int:
     except ImportError:
         pass
     opts.setdefault("ask_user", True)
+    history = opts.setdefault("history", [])
     print("Ask about the saved news articles. /help for commands, /quit to leave.", file=out)
     while True:
         try:
@@ -255,12 +274,18 @@ def repl(opts: dict, input_fn=input, out=sys.stdout) -> int:
             return 0
         if not line:
             continue
+        if line.lower() == "/new":
+            history.clear()
+            print("new conversation", file=out)
+            continue
         if line.startswith("/"):
             if not command(line, opts, out):
                 return 0
             continue
         try:
+            wiki_query.LAST.clear()
             ask(line, {**opts, "about": None}, out, input_fn)
+            remember(history)
         except KeyboardInterrupt:
             print("\n(cancelled)", file=out)
 

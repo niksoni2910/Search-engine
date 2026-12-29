@@ -302,13 +302,31 @@ def main() -> int:
         many = [("dead", "hot", f"en-{n}", "3h", NOW) for n in range(12)]
         ok &= check("a refusing Google is not asked on and on", len(rescue(google=RuntimeError("429"), queries=many)[0]),
                     pipeline.GOOGLE_MAX_FAILURES)
-        failed = pipeline.discover._all_failed
+        # The backup runs while SearXNG is still searching: the last SearXNG search waits for Google to be asked.
+        asked_google, seen_in_time = threading.Event(), []
+
+        def slow(q, cfg_, ua, tier, lang):
+            if q == "dead":
+                raise pipeline.discover.NoEngineAnswered("blocked")
+            seen_in_time.append(asked_google.wait(5))
+            return []
+        pipeline.discover.from_google_news = lambda *a: asked_google.set() or []
+        pipeline.discover.searxng_check = lambda *a: (True, "OK", 1)
+        pipeline.discover.from_searxng = slow
+        try:
+            REAL_DISCOVER_ALL(route_cfg, Store(tmp / "alongside.db"), mixed[:2], "test")
+        finally:
+            pipeline.discover.from_google_news = original_google
+            pipeline.discover.searxng_check = original_searxng_check
+            pipeline.discover.from_searxng = original_searxng
+        ok &= check("the Google backup runs alongside SearXNG", seen_in_time, [True])
+        failed = pipeline.discover._not_answered
         dead = [["bing news", "parsing error"], ["brave.news", "too many requests"]]
-        ok &= check("all engines failed / one said nothing found / results came anyway",
-                    (failed({"results": [], "unresponsive_engines": dead}, "bing news,brave.news"),
-                     failed({"results": [], "unresponsive_engines": dead[1:]}, "bing news,brave.news"),
-                     failed({"results": [{}], "unresponsive_engines": dead}, "bing news,brave.news"),
-                     failed({"results": [], "unresponsive_engines": []}, "bing news")), (True, False, False, False))
+        ok &= check("all engines failed / one failed, one silent / results came anyway / none failed",
+                    (failed({"results": [], "unresponsive_engines": dead}),
+                     failed({"results": [], "unresponsive_engines": dead[1:]}),
+                     failed({"results": [{}], "unresponsive_engines": dead}),
+                     failed({"results": [], "unresponsive_engines": []})), (True, True, False, False))
 
         # When run_with_searxng is true, both Google News and SearXNG run in parallel (capped separately).
         parallel_cfg = config.load(ROOT)

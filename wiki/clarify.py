@@ -1,5 +1,5 @@
-"""Two small helpers around a question: extra search terms from the model (--rewrite), and the
-"did you mean" prompt shown when the archive does not clearly cover the question."""
+"""Helpers around a question: a follow-up made complete from the conversation, extra search terms from
+the model (--rewrite), and the "did you mean" prompt shown when the archive does not clearly cover the question."""
 from __future__ import annotations
 
 import re
@@ -7,7 +7,61 @@ import re
 import requests
 
 from wiki import newsindex
+from wiki import update as wiki_update
 from wiki.model import request_json as _request_json
+
+
+FOLLOW_SYSTEM = (
+    "A user is asking an archive of news articles a series of questions. You get the conversation so far, "
+    "oldest first, and the user's new message. The archive sees only one question at a time, so write the "
+    "new message as one question that can be understood without the conversation. Put in what it leaves out "
+    "or points to with words such as it, they, that, the second one: the company, person, product, event, "
+    "place or period meant, named as in the conversation. A position (\"the second one\", \"the last bank\") counts the items of the latest answer from the top: put in that item's name, never the position. When the message only swaps one thing (\"and X?\"), "
+    "ask the previous question again about the new thing. Usually the latest exchange is the one meant. "
+    "A request about the last answer itself (shorter, simpler, in another language, more detail) becomes "
+    "that same request about the subject of the answer. Write in English, whatever language the reply should be in. "
+    "Keep what the user asks for, and add no facts, answers or guesses. If the message already names what it "
+    "is about, or starts another subject, set refers_back to false and return it word for word.\n"
+    'Example: after "Why did Acme raise its card fees?", the message "and Beta?" becomes '
+    '{"refers_back": true, "question": "Why did Beta raise its card fees?"}, and the message "Who runs Gamma '
+    'Bank?" stays {"refers_back": false, "question": "Who runs Gamma Bank?"}.')
+FOLLOW_SCHEMA = {"type": "object", "required": ["refers_back", "question"],
+                 "properties": {"refers_back": {"type": "boolean"}, "question": {"type": "string"}}}
+
+
+def conversation(history: list[dict], room: int) -> str:
+    """The exchanges as text for the model, oldest first: as many of the newest as fit in `room` characters.
+    Source numbers are dropped, so that they are not taken for positions; the titles behind them are listed."""
+    out: list[str] = []
+    for turn in reversed(history):
+        answer = re.sub(r"[ \t]*\[\d+\]", "", str(turn.get("answer") or "")).strip()     # line breaks stay: "the second one" counts them
+        text = f"User: {turn['question']}\nAnswer: {answer or '(the archive had no answer)'}"
+        titles = [str(t) for t in turn.get("sources") or []][:8]
+        if titles:
+            text += "\nArticles used: " + "; ".join(titles)
+        room -= len(text) + 2
+        if room < 0:
+            break
+        out.append(text)
+    return "\n\n".join(reversed(out))
+
+
+def complete_question(url: str, model: str, num_ctx: int, question: str, history: list[dict]) -> str:
+    """The question with what it leaves to the conversation filled in ("and HDFC?"). The question as typed
+    when it stands alone, when the call fails, or when the model puts in a name or figure nobody mentioned."""
+    # One character per token of the window: about a third of it. Reading articles is a call of its own.
+    said = conversation(history, num_ctx)
+    if not said:
+        return question
+    try:
+        reply = _request_json(url, model, num_ctx, FOLLOW_SYSTEM,
+                              f"Conversation:\n{said}\n\nNew message: {question}", False, FOLLOW_SCHEMA, 300)
+    except (requests.RequestException, ValueError, KeyError, OSError):
+        return question
+    full = " ".join(str(reply.get("question") or "").split())
+    if reply.get("refers_back") is not True or not full or len(full) > 600:
+        return question
+    return question if wiki_update._ungrounded(full, f"{said}\n{question}") else full
 
 
 REWRITE_SYSTEM = (

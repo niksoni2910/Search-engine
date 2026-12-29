@@ -330,6 +330,9 @@ run_wiki_query.bat --show-candidates "PhonePe IPO"     shortlist only, no model
 run_wiki_query.bat --from 2026-12-01 --to 2026-12-07 "FASTag"
 ```
 
+**In the browser:** run `start_neutrino.bat`, then `start_web.bat`. It opens http://127.0.0.1:8765, where you can
+ask questions and browse the saved articles. Only this PC can reach it. See "Web page" in docs/ARCHITECTURE.md.
+
 For many questions in a row use the interactive command-line tool (`ask.bat`, or `python ask.py`):
 
 ```
@@ -417,7 +420,7 @@ limiter off, and reachable only from this PC (127.0.0.1:8888).
 5. In `config\settings.yml`, keep `searxng.enabled: true`.
 6. Run `run_crawler.bat --dry-run`. The log shows
    `searxng found N links`. Google News keyword searches run for the
-   searches no SearXNG engine answered (`fallback_max_queries`), or for all if
+   searches that found nothing in SearXNG while an engine was failing (`fallback_max_queries`), or for all if
    SearXNG is unavailable.
 
 Every run sends both keyword pools to SearXNG, using two concurrent
@@ -445,7 +448,7 @@ Engines: `searxng\core-config\settings.yml` switches off the engines
 that were blocked or broken on this network (Google News, DuckDuckGo
 News, Reuters) and switches on Brave News and Qwant News. The crawler
 asks only the engines listed in `searxng.engines` in
-`config\settings.yml` (now `bing news,brave.news`; Qwant answers
+`config\settings.yml` (now `bing news`; Brave returned nothing for a whole crawl; Qwant answers
 "Suspended: access denied", so it is left out).
 
 After changing SearXNG's settings, or when an engine shows parsing

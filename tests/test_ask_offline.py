@@ -22,7 +22,60 @@ def run(argv_log, code=0):
     ask.wiki_query.main = fake_main
 
 
+def follow_ups() -> None:
+    """A question that leans on the conversation is completed; anything doubtful is left as typed."""
+    from wiki import clarify
+    past = [{"question": "Why was Acme fined?", "answer": "Late filing. [1]", "sources": ["Acme fined (2026-12-10)"]}]
+    said: list = []
+
+    def model(reply):
+        def call(url, model, num_ctx, system, user, *rest):
+            said.append(user)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        clarify._request_json = call
+    real = clarify._request_json
+    try:
+        ask_it = lambda q, h=past, ctx=8000: clarify.complete_question("u", "m", ctx, q, h)  # noqa: E731
+        model({"refers_back": True, "question": "Why was Beta fined?"})
+        assert ask_it("and Beta?") == "Why was Beta fined?"
+        assert "Late filing." in said[-1] and "[1]" not in said[-1] and "Articles used: Acme fined" in said[-1]
+        assert ask_it("and that one?") == "and that one?"                    # Beta was never mentioned: not trusted
+        assert ask_it("and Beta?", []) == "and Beta?"
+        model({"refers_back": False, "question": "Something else"})
+        assert ask_it("Who runs Gamma?") == "Who runs Gamma?"
+        for bad in ({}, {"refers_back": True, "question": ""}, ValueError("x")):
+            model(bad)
+            assert ask_it("and Beta?") == "and Beta?"
+        many = [{"question": f"q{n}", "answer": "word " * 100} for n in range(50)]
+        text = clarify.conversation(many, 2000)
+        assert len(text) <= 2000 and "q49" in text and "q0\n" not in text and text.index("q48") < text.index("q49")
+    finally:
+        clarify._request_json = real
+    masked = ask.wiki_query.clean_history([{"question": "call 9876543210", "answer": "a"}, {"x": 1}, "y"])
+    assert len(masked) == 1 and "9876543210" not in masked[0]["question"]
+
+    # the interactive session passes the earlier exchanges on, until /new
+    seen: list = []
+    real_main = ask.wiki_query.main
+
+    def engine(argv, history=None):
+        seen.append([t["question"] for t in history or []])
+        ask.wiki_query.LAST.update(question=argv[-1].upper(), answer="A")
+        print("Profile p. Dates: any.\n\nA")
+        return 0
+    ask.wiki_query.main = engine
+    lines = iter(["one", "two", "/new", "three", "/quit"])
+    try:
+        ask.repl({"stream": False}, input_fn=lambda *_: next(lines), out=io.StringIO())
+    finally:
+        ask.wiki_query.main = real_main
+    assert seen == [[], ["ONE"], []], seen
+
+
 def main() -> None:
+    follow_ups()
     log: list = []
     run(log)
 

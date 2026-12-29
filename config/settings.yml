@@ -59,9 +59,11 @@ hindi:
 google_news:
   enabled: true
   # false = SearXNG does the searching; Google News runs when SearXNG is down, and for each search
-  # that no engine behind SearXNG answered (blocked, rate-limited, broken).
+  # with no results and a failed engine behind SearXNG (blocked, rate-limited, broken), while SearXNG carries on.
   run_with_searxng: false
-  fallback_max_queries: 200 # most such searches per run, hot terms first (0 = no limit); each takes about 3-4 s
+  # Most such searches per run, hot terms first (0 = no limit); each takes about 3-4 s. Google blocked
+  # this network after about 1,300 searches in 70 minutes (11 Dec 2026), so stay well below that.
+  fallback_max_queries: 800
   delay_sec: 2.5            # pause between feed requests
   max_queries_per_run: 0    # cap keyword searches per run (0 = no limit)
   # NPCI CORE, NPCI products/features/partners, and Indian finance.
@@ -133,8 +135,9 @@ searxng:
   #   run_crawler.bat --dry-run --tiers hot --sources searxng
   # (log line "searxng engines that returned results"); drop any that
   # only ever show up under "engines not answering".
-  # qwant news removed: it answers "Suspended: access denied" to SearXNG.
-  engines: "bing news,brave.news"
+  # qwant news removed: it answers "Suspended: access denied" to SearXNG. brave.news removed 29 Dec 2026:
+  # it returned nothing for a whole crawl of 2,315 searches, mostly without reporting an error.
+  engines: "bing news"
   # All keyword pools run through SearXNG. Requests are paced per worker.
   tiers: [hot, all]
   max_queries_per_run: 0    # cap keyword searches per run (0 = no limit)
@@ -296,7 +299,7 @@ wiki:
       max_chars: 60000
       max_files: 0              # 0 = all new articles in one run
     # The model server used here is Neutrino-2 (start_neutrino.bat). The other two are for comparing engines.
-    #   Neutrino-2: start_neutrino.bat   (= fermion serve neutrino-2 --ctx 65k, port 8000)
+    #   Neutrino-2: start_neutrino.bat   (= fermion serve neutrino-2 --ctx 131k, port 8000)
     #   Strata:     start_strata.bat   (= strata launch --family qwen36 --model ud-q4_k_xl --context 64k --port 8081 --no-api-key --yes --no-tui)
     #   TensorFold: start_tensorfold.bat   (native Windows build, Qwen3.5-9B, port 8090)
     rtx_5080_strata:
@@ -315,8 +318,8 @@ wiki:
       url: "http://127.0.0.1:8000"
       think: false              # picking articles and the coverage check: no thinking (a call takes 0.4 s)
       answer_think: low         # the answer thinks a little: with none it ignores the instruction to cite sources
-      num_ctx: 65536            # fermion serve --ctx 65k (the model goes up to 131k)
-      max_chars: 60000
+      num_ctx: 131072           # fermion serve --ctx 131k, the most the model takes
+      max_chars: 120000         # about 36,000 tokens: longer than any article so far, so none is condensed
       max_files: 0
     rtx_5080_tensorfold:
       backend: openai
