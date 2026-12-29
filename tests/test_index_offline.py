@@ -329,6 +329,12 @@ def main() -> int:
             return base_load(node)
 
         top = json.loads((tdir / "index.json").read_text(encoding="utf-8"))["node"]
+        leaf = {"kind": "article", "id": "a1", "date": "2026-12-01"}
+        month = {"kind": "month", "id": "m", "children": [
+            {"kind": "domain", "id": f"d{i}", "children": [leaf] if i == 0 else []} for i in range(4)]}
+        asked = []
+        got = wiki_query.navigate_tree(month, "x", lambda q, p, kids, n: asked.append(n) or ["d0"], max_calls=1)
+        check("calls used up: a chosen branch is still opened", ([a["id"] for a in got], len(asked)), (["a1"], 1))
         got = wiki_query.navigate_tree(top, "SMS alerts", lambda q, p, kids, n: [k["id"] for k in kids[:n]],
                                        max_articles=1, load=spy)
         check("no dates: newest month first, older months left closed",

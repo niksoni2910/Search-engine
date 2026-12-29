@@ -310,7 +310,9 @@ def navigate_tree(root: dict, query: str, choose, max_articles: int = 6, max_cal
     first, one month at a time, and an older month is opened only while
     fewer than `max_articles` have been found and model calls are left.
     News is often updated, so the latest coverage is always seen first.
-    Inside a month the model chooses domains, subjects and stories.
+    Inside a month the model chooses domains, subjects and stories. Once its
+    calls are used up, the branches already chosen are still opened; where
+    one has too many children, the ones sharing most words are taken.
     `load(node)` gives the children of a node kept in other files."""
     found: list[dict] = []
     calls = 0
@@ -324,7 +326,7 @@ def navigate_tree(root: dict, query: str, choose, max_articles: int = 6, max_cal
     def walk_month(start: dict) -> None:
         nonlocal calls
         queue = [start]
-        while queue and calls < max_calls and len(found) < max_articles:
+        while queue and len(found) < max_articles:
             parent = queue.pop(0)
             children = children_of(parent)
             if not children:
@@ -333,6 +335,8 @@ def navigate_tree(root: dict, query: str, choose, max_articles: int = 6, max_cal
             limit = max_articles - len(found) if leaf_level else MAX_CHILDREN
             if len(children) <= limit:
                 picked = [c["id"] for c in _newest_first(children)]
+            elif calls >= max_calls:
+                picked = [c["id"] for c in newsindex_rank(children, query)[:limit]]
             else:
                 ranked = newsindex_rank(children, query)[:60]
                 picked = choose(query, parent, ranked, limit)
