@@ -272,6 +272,7 @@ contacts:
 #   max_chars  most article text sent to the model
 #   max_files  most articles per run; 0 = every new article (nothing waits for the next run)
 #   think      reasoning before answering; false (default) turns it off
+#   check_meaning  one more short model call per cited sentence of an answer; leave out on a slow machine
 # ---------------------------------------------------------------------
 wiki:
   profile: rtx_5080_neutrino
@@ -317,6 +318,7 @@ wiki:
       model: "neutrino-2"
       url: "http://127.0.0.1:8000"
       think: false              # picking articles and the coverage check: no thinking (a call takes 0.4 s)
+      check_meaning: true       # the model compares each cited sentence with its source and drops one the source contradicts
       answer_think: low         # the answer thinks a little: with none it ignores the instruction to cite sources
       num_ctx: 131072           # fermion serve --ctx 131k, the most the model takes
       max_chars: 120000         # about 36,000 tokens: longer than any article so far, so none is condensed

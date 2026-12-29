@@ -33,6 +33,7 @@ import math
 import re
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 import requests
@@ -41,7 +42,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from crawler import config as config_mod  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
-from wiki import guardrails, newsindex, replycache  # noqa: E402
+from wiki import guardrails, meaning, newsindex, replycache  # noqa: E402
 from wiki import update as wiki_update  # noqa: E402
 from wiki.clarify import (brief, clarification, clarification_text, clean_terms, complete_question, covers,  # noqa: E402,F401
                           rewrite_terms, similar_stories)
@@ -861,7 +862,8 @@ def _answer_body(model: str, num_ctx: int, think, question: str,
 
 
 def answer_query(url: str, model: str, num_ctx: int, think, question: str,
-                 material: list[str], facts: list[str], note: str = "", check: list[str] | None = None) -> str:
+                 material: list[str], facts: list[str], note: str = "", check: list[str] | None = None,
+                 judge: meaning.Judge | None = None) -> str:
     response = replycache.post(f"{url}/api/chat", timeout=TIMEOUT,
                                body=_answer_body(model, num_ctx, think, question, material, facts, note))
     response.raise_for_status()
@@ -870,7 +872,7 @@ def answer_query(url: str, model: str, num_ctx: int, think, question: str,
         raise ValueError("Ollama returned an empty answer")
     # A sentence is kept when its names and figures are in the cited source. `check` is the whole evidence
     # read from each source; `material` (what the model saw) can be a shorter version of it.
-    return guardrails.strip_output(scrub_citations(_cut_source_list(text.strip()), check or material))
+    return guardrails.strip_output(scrub_citations(_cut_source_list(text.strip()), check or material, judge))
 
 
 def _cut_source_list(answer: str) -> str:
@@ -941,10 +943,11 @@ def _check_sentence(sent: str, materials: list[str]) -> str | None:
 NO_FIGURES = "The articles do not support a specific figure or name for this."
 
 
-def scrub_citations(answer: str, materials: list[str]) -> str:
+def scrub_citations(answer: str, materials: list[str], judge: meaning.Judge | None = None) -> str:
     """Drop a sentence whose cited source does not contain its names and figures.
-    An uncited sentence is kept only when those bits appear in some source."""
-    kept: list[tuple[str, str]] = []                  # (whitespace before it, sentence)
+    An uncited sentence is kept only when those bits appear in some source. With a `judge`, a sentence
+    whose cited source says otherwise is dropped too."""
+    checked = []                                      # (whitespace before it, sentence, verdict to come)
     parts = re.split(f"({wiki_update.STATEMENT_GAP})", answer.strip())
     for i in range(0, len(parts), 2):
         sent = parts[i]
@@ -953,7 +956,8 @@ def scrub_citations(answer: str, materials: list[str]) -> str:
             continue
         sent = _check_sentence(sent, materials)
         if sent is not None:
-            kept.append((gap, sent))
+            checked.append((gap, sent, judge.start(sent, materials, parts[i - 2] if i else "") if judge else None))
+    kept = [(gap, sent) for gap, sent, verdict in checked if not (judge and judge.stops(verdict))]
     # Keep the model's own line breaks (list items, paragraphs); other gaps become a space.
     text = "".join((gap if "\n" in gap else " ") * bool(n) + sent for n, (gap, sent) in enumerate(kept))
     return text or NO_FIGURES
@@ -974,7 +978,8 @@ _HEADER_PREFIX = re.compile(r"\s*s(o(u(r(c(e(s)?)?)?)?)?)?\s*:?\s*$", re.I)
 
 
 def answer_events(url: str, model: str, num_ctx: int, think, question: str,
-                  material: list[str], facts: list[str], note: str = "", check: list[str] | None = None):
+                  material: list[str], facts: list[str], note: str = "", check: list[str] | None = None,
+                  judge: meaning.Judge | None = None):
     """The answer as it is written, for a terminal that can correct what it showed. Yields
       ("raw", text)         text to show now, as it arrives (not checked yet);
       ("fix", raw, final)   a sentence is complete: `raw` is the text shown for it (with the whitespace before
@@ -984,15 +989,25 @@ def answer_events(url: str, model: str, num_ctx: int, think, question: str,
     sources = check or material
     full, buf, gap, shown, echoed = "", "", "", 0, 0
     started = stopped = False
+    waiting: deque = deque()        # complete sentences whose verdict may still be coming, in order
+    previous = ""
 
-    def one(sent: str, before: str) -> str:
+    def take(raw: str, sent: str, before: str) -> None:
+        nonlocal previous
+        good = _check_sentence(sent, sources) if sent.strip() else None
+        waiting.append((raw, good, before, judge.start(good, sources, previous) if judge and good is not None else None))
+        previous = sent if sent.strip() else previous
+
+    def settle(everything: bool = False):
         nonlocal shown
-        sent = _check_sentence(sent, sources) if sent.strip() else None
-        if sent is None:
-            return ""
-        out = ((before if "\n" in before else " ") if shown else "") + guardrails.strip_output(sent)
-        shown += 1
-        return out
+        while waiting and (everything or waiting[0][3] is None or waiting[0][3].done()):
+            raw, sent, before, verdict = waiting.popleft()
+            final = ""
+            if sent is not None and not (judge and judge.stops(verdict)):
+                final = ((before if "\n" in before else " ") if shown else "") + guardrails.strip_output(sent)
+                shown += 1
+            if raw or final:
+                yield ("fix", raw, final)
 
     def echo(end: bool = False):
         nonlocal echoed
@@ -1017,6 +1032,7 @@ def answer_events(url: str, model: str, num_ctx: int, think, question: str,
         full += delta
         buf += delta
         yield from echo()
+        yield from settle()
         parts = re.split(f"({wiki_update.STATEMENT_GAP})", buf)
         # the whitespace after a sentence is final only once text follows it (a blank line may still be arriving)
         keep = 1 if parts[-1] else 3
@@ -1030,31 +1046,33 @@ def answer_events(url: str, model: str, num_ctx: int, think, question: str,
             if cut >= 0:                                 # the model started a source list: stop there
                 raw = (gap + sent[:cut]).rstrip() if sent[:cut].strip() else ""
                 sent, stopped = _cut_source_list(sent), True
-            final = one(sent, gap) if sent.strip() else ""
+            take(raw, sent, gap)
             gap = after
-            if raw or final:
-                yield ("fix", raw, final)
             if stopped:
-                return
+                break
+        yield from settle(everything=stopped)
+        if stopped:
+            break
     if not started:
         raise ValueError("Ollama returned an empty answer")
-    yield from echo(end=True)
-    cut = _header_start(buf, partial=True)
-    last, raw = buf, gap + buf.rstrip()
-    if cut >= 0:
-        last, raw = _cut_source_list(buf), ((gap + buf[:cut]).rstrip() if buf[:cut].strip() else "")
-    final = one(last, gap) if last.strip() else ""
-    if raw or final:
-        yield ("fix", raw, final)
+    if not stopped:
+        yield from echo(end=True)
+        cut = _header_start(buf, partial=True)
+        last, raw = buf, gap + buf.rstrip()
+        if cut >= 0:
+            last, raw = _cut_source_list(buf), ((gap + buf[:cut]).rstrip() if buf[:cut].strip() else "")
+        take(raw, last, gap)
+        yield from settle(everything=True)
     if not shown:
         yield ("fix", "", NO_FIGURES)
 
 
 def answer_stream(url: str, model: str, num_ctx: int, think, question: str,
-                  material: list[str], facts: list[str], note: str = "", check: list[str] | None = None):
+                  material: list[str], facts: list[str], note: str = "", check: list[str] | None = None,
+                  judge: meaning.Judge | None = None):
     """`answer_query` a sentence at a time, for output that cannot be corrected (a pipe, a file): yields each
     checked sentence once it is complete, with the whitespace before it, and nothing that failed the check."""
-    for event in answer_events(url, model, num_ctx, think, question, material, facts, note, check):
+    for event in answer_events(url, model, num_ctx, think, question, material, facts, note, check, judge):
         if event[0] == "fix" and event[2]:
             yield event[2]
 
@@ -1166,6 +1184,8 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
     parser.add_argument("--about", help="read only this article (id) and the ones linked to it, as chosen by the user")
     parser.add_argument("--no-judge", action="store_true",
                         help="skip the model's check that the articles are about what the question asks")
+    parser.add_argument("--no-meaning", action="store_true",
+                        help="skip the check that each cited source says what the sentence says")
     parser.add_argument("--no-clarify", action="store_true", help="when the archive does not clearly cover the question, say so without asking what was meant")
     parser.add_argument("--clarify-json", action="store_true", help="print the question to ask as one JSON line (for ask.py)")
     parser.add_argument("--stream", action=argparse.BooleanOptionalAction, default=None,
@@ -1217,6 +1237,7 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
     tree = load_tree(tree_dir)
     extra: list[str] = []
 
+    judge = None
     idx = newsindex.NewsIndex(db_path, EntityFinder(cfg))
     choose = make_chooser(url, model, num_ctx, think)
     replycache.use(None if args.no_cache else base / "wiki" / "reply_cache.db", url, model)
@@ -1379,12 +1400,14 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
                 print(clarification_text(clar))
             return 0
         _stage("4 answer")
+        if profile.get("check_meaning") and not args.no_meaning:
+            judge = meaning.Judge(lambda sent, cited, before: meaning.contradicted(url, model, num_ctx, sent, cited, before))
         shown = False
         if sys.stdout.isatty() if args.stream is None else args.stream:
             writer = Typewriter(sys.stdout) if sys.stdout.isatty() else None   # letter by letter where it can be corrected
             try:
                 if writer:
-                    for event in answer_events(url, model, num_ctx, answer_think, question, material, rel_lines, note, check):
+                    for event in answer_events(url, model, num_ctx, answer_think, question, material, rel_lines, note, check, judge):
                         shown = True
                         if event[0] == "raw":
                             writer.echo(event[1])
@@ -1392,7 +1415,7 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
                             writer.fix(event[1], event[2])
                             LAST["answer"] = LAST.get("answer", "") + event[2]
                 else:
-                    for piece in answer_stream(url, model, num_ctx, answer_think, question, material, rel_lines, note, check):
+                    for piece in answer_stream(url, model, num_ctx, answer_think, question, material, rel_lines, note, check, judge):
                         print(piece, end="", flush=True)
                         LAST["answer"] = LAST.get("answer", "") + piece
                         shown = True
@@ -1408,9 +1431,11 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
                     writer.drop_unchecked()
                 raise
         if not shown:
-            LAST["answer"] = answer_query(url, model, num_ctx, answer_think, question, material, rel_lines, note, check)
+            LAST["answer"] = answer_query(url, model, num_ctx, answer_think, question, material, rel_lines, note, check, judge)
             print(LAST["answer"])
         LAST["sources"] = [f"{c['title']} ({c['date']})" for c in chosen]
+        if judge and judge.stopped:
+            print(f"({judge.stopped} left out: the cited source says otherwise)", file=sys.stderr)
         if replycache.hits:
             print(f"({replycache.hits} model replies reused from the cache; --no-cache asks again)", file=sys.stderr)
         if args.timing:
@@ -1433,6 +1458,8 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
         print(f"Could not answer query: {ex}", file=sys.stderr)
         return 1
     finally:
+        if judge:
+            judge.close()
         replycache.use(None)
         idx.close()
 

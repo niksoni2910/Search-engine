@@ -3,12 +3,14 @@ Typewriter on a small terminal emulator. No model needed."""
 from __future__ import annotations
 
 import re
+import random
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from wiki import query as wiki_query  # noqa: E402
+from wiki import meaning, query as wiki_query  # noqa: E402
 from wiki.typewriter import Typewriter, advance  # noqa: E402
 
 
@@ -99,6 +101,37 @@ def main() -> None:
                         tw.echo(rest[0]) if kind == "raw" else tw.fix(*rest)
                     assert tw.pending == "", (name, size, width, tw.pending)
                     assert term.text() == want, (name, size, width, term.text(), want)
+        # With the meaning check, whose verdicts come late and out of order: the same text on screen as without
+        # streaming, and a sentence its source contradicts is gone.
+        def ask(sentence, sources, before):
+            assert sources and all(src in MATS for src in sources)
+            time.sleep(random.random() / 200)
+            return "Zomato" in sentence
+        for name, text in REPLIES.items():
+            for size in (3, 400):
+                judge = meaning.Judge(ask)
+                want = wiki_query.guardrails.strip_output(
+                    wiki_query.scrub_citations(wiki_query._cut_source_list(text.strip()), MATS, judge))
+                assert "Zomato" not in want
+                wiki_query.replycache.stream = lambda url, body, timeout, text=text, size=size: iter(
+                    [text[i:i + size] for i in range(0, len(text), size)])
+                term = Term(37)
+                tw = Typewriter(term, 37)
+                for kind, *rest in wiki_query.answer_events("u", "m", 8192, False, "q", MATS, [], judge=judge):
+                    tw.echo(rest[0]) if kind == "raw" else tw.fix(*rest)
+                judge.close()
+                assert tw.pending == "" and term.text() == want, (name, size, term.text(), want)
+        judge = meaning.Judge(ask)
+        assert judge.start("2027 hearing [1].", MATS, "") is None and judge.start("No source here.", MATS, "") is None
+        judge.close()
+        long = "Intro line.\n" + "Filler text about nothing at all. " * 400 + "\nThe board rejected the Acme merger on Friday.\n" + "More filler here. " * 400
+        part = meaning.passages("The board approved the Acme merger [1].", long)
+        assert "rejected the Acme merger" in part and "Intro line." in part and len(part) < len(long) / 2
+        meaning._request_json, real_call = (lambda *a: {"verdict": "contradicted"}), meaning._request_json
+        assert meaning.contradicted("u", "m", 1, "A [1].", ["x"])
+        meaning._request_json = lambda *a: {"text_says": "x"}
+        assert not meaning.contradicted("u", "m", 1, "A [1].", ["x"])        # no verdict is no objection
+        meaning._request_json = real_call
         # letters arrive one at a time, long before the reply ends
         text = REPLIES["plain"]
         wiki_query.replycache.stream = lambda url, body, timeout: iter(list(text))
