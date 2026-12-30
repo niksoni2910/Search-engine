@@ -110,6 +110,11 @@ class Store:
         status, attempts = row
         return status != "failed" or attempts >= max_attempts
 
+    def done_hashes(self, max_attempts: int) -> set[str]:
+        """url_hash of every link is_done() would answer True for, for threads that only need to look."""
+        rows = self.db.execute("SELECT url_hash FROM links WHERE status != 'failed' OR attempts >= ?", (max_attempts,))
+        return {r[0] for r in rows}
+
     def record(self, url: str, status: str, title: str = "", reason: str = "", saved_path: str = "") -> None:
         h, ts = url_hash(url), now_iso()
         cleaned, nt = clean_url(url), norm_title(title)

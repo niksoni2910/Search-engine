@@ -672,12 +672,22 @@ def eval_not_found(cfg, profile_name: str | None = None, model: str | None = Non
                 _, _, chosen = _retrieve(idx, wiki_query, url, model, num_ctx, think, question, 8, recent=True,
                                          dates=before)
                 fallback = bool(chosen)
-            texts = [f"{c.get('title') or ''} {newsindex.read_article(base / c['raw'])[1]}" for c in chosen]
-            gate = not chosen or guardrails.weak_evidence(question, texts)
-            by_words = gate
-            if not gate and judge:      # the words match: does the model agree it is the same subject?
-                gate = not wiki_query.covers(url, model, num_ctx, question,
-                                             [wiki_query.brief(c, t) for c, t in zip(chosen, texts)])
+
+            def look(picked):
+                texts = [f"{c.get('title') or ''} {newsindex.read_article(base / c['raw'])[1]}" for c in picked]
+                weak = not picked or guardrails.weak_evidence(question, texts)
+                if weak or not judge:
+                    return weak, weak
+                # the words match: does the model agree it is the same subject?
+                return not wiki_query.covers(url, model, num_ctx, question,
+                                             [wiki_query.brief(c, t) for c, t in zip(picked, texts)]), False
+
+            gate, by_words = look(chosen)
+            if gate:                    # as query.py does: search the whole text and pick again
+                wider = wiki_query.wider_pick(idx, url, model, num_ctx, think, question, names, dates, 8,
+                                              {c["id"] for c in chosen})
+                if wider and not look(wider)[0]:
+                    gate, by_words, chosen = False, False, wider
             clar = None
             if gate and kind != "answerable":      # what the user would be asked instead of a bare "Not found"
                 clar = wiki_query.clarification(url, model, num_ctx, question, names,
@@ -821,7 +831,8 @@ def eval_answers(cfg, profile_name: str | None = None, model: str | None = None,
     base = cfg.path("output_dir")
     _name, profile = wiki_update.load_profile(cfg.settings, profile_name)
     model_name, url, num_ctx = model or profile["model"], profile["url"], profile["num_ctx"]
-    follow = [r for r in yaml.safe_load(FOLLOWUPS_FILE.read_text(encoding="utf-8")) or [] if r.get("facts")]
+    follow = [r for r in (yaml.safe_load(FOLLOWUPS_FILE.read_text(encoding="utf-8")) or [] if FOLLOWUPS_FILE.exists() else [])
+              if r.get("facts")]
     nf = yaml.safe_load(NOT_FOUND_FILE.read_text(encoding="utf-8")) if NOT_FOUND_FILE.exists() else []
     if limit:
         follow, nf = follow[:limit], nf[:limit]

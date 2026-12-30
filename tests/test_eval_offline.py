@@ -176,12 +176,15 @@ def main() -> None:
     assert "Zerodha" not in text   # a stopped absent question is not listed
     # the data files parse and every row has what the scorer reads
     import yaml
-    nf = yaml.safe_load((ROOT / "eval" / "not_found.yml").read_text(encoding="utf-8"))
-    assert len(nf) >= 30 and {"absent", "offscope", "near", "wrongdate", "future", "falsepremise", "mixed"} <= {r["kind"] for r in nf}
-    ty = yaml.safe_load((ROOT / "eval" / "typos.yml").read_text(encoding="utf-8"))
-    qs = {r["question"]: r for r in yaml.safe_load((ROOT / "eval" / "questions.yml").read_text(encoding="utf-8"))}
-    assert ty and all(t["original"] in qs and t["raws"] == qs[t["original"]]["raws"] and t["question"] != t["original"]
-                      for t in ty)
+    # The question files are each person's own and not in git: checked only where they exist.
+    mine = all((ROOT / "eval" / f).exists() for f in ("not_found.yml", "typos.yml", "questions.yml"))
+    if mine:
+        nf = yaml.safe_load((ROOT / "eval" / "not_found.yml").read_text(encoding="utf-8"))
+        assert len(nf) >= 30 and {"absent", "offscope", "near", "wrongdate", "future", "falsepremise", "mixed"} <= {r["kind"] for r in nf}
+        ty = yaml.safe_load((ROOT / "eval" / "typos.yml").read_text(encoding="utf-8"))
+        qs = {r["question"]: r for r in yaml.safe_load((ROOT / "eval" / "questions.yml").read_text(encoding="utf-8"))}
+        assert ty and all(t["original"] in qs and t["raws"] == qs[t["original"]]["raws"] and t["question"] != t["original"]
+                          for t in ty)
 
     # ---- the results page is built from saved runs, and an empty reply is not scored ----
     import report

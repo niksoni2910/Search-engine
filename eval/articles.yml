@@ -120,8 +120,8 @@
   group: FOMC Interest Rate Decision
   npci_relevant: false
   is_scam: false
-  is_law: true
-  law_status: in force
+  is_law: false
+  law_status: not applicable
   impact_type: neutral-watch
   size: low
   horizon: months
@@ -132,8 +132,8 @@
   group: 'Capital Gains Tax 2027: What is LTCG and STCG? Tax rates, exemptions and Budget expectations'
   npci_relevant: false
   is_scam: false
-  is_law: true
-  law_status: proposed
+  is_law: false
+  law_status: not applicable
   impact_type: neutral-watch
   size: low
   horizon: months
@@ -156,8 +156,8 @@
   group: CIoD, NAICOM harp on corporate governance
   npci_relevant: false
   is_scam: false
-  is_law: true
-  law_status: in force
+  is_law: false
+  law_status: not applicable
   impact_type: neutral-watch
   size: low
   horizon: long term
@@ -205,7 +205,7 @@
   npci_relevant: false
   is_scam: false
   is_law: true
-  law_status: passed
+  law_status: in force
   impact_type: neutral-watch
   size: low
   horizon: now
@@ -216,8 +216,8 @@
   group: Crypto scammer could lose his Ferrari, Rolex, and Portugal villa
   npci_relevant: false
   is_scam: true
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: neutral-watch
   size: low
   horizon: now
@@ -240,8 +240,8 @@
   group: FOMC Interest Rate Decision
   npci_relevant: false
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: neutral-watch
   size: low
   horizon: months
@@ -264,8 +264,8 @@
   group: Digital Euro Could Reprice Nexi Stock And European Payments Shares
   npci_relevant: false
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: passed
   impact_type: neutral-watch
   size: low
   horizon: long term
@@ -276,8 +276,8 @@
   group: ED arrests Noida-based ex-film producer in Mahadev betting app money-laundering case
   npci_relevant: false
   is_scam: true
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: neutral-watch
   size: low
   horizon: now
@@ -312,8 +312,8 @@
   group: ED Attaches Six Flats in Guwahati, Land in Kaziranga in Alleged Rs 4.32-cr fraud case
   npci_relevant: false
   is_scam: true
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: neutral-watch
   size: low
   horizon: now
@@ -324,8 +324,8 @@
   group: ED attaches ₹1,414 crore assets of Suraksha ARC, alleges YES Bank funds were routed back to bank
   npci_relevant: false
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: neutral-watch
   size: low
   horizon: now
@@ -385,7 +385,7 @@
   npci_relevant: false
   is_scam: false
   is_law: true
-  law_status: proposed
+  law_status: passed
   impact_type: neutral-watch
   size: low
   horizon: long term
@@ -420,8 +420,8 @@
   group: Digital Euro Could Reprice Nexi Stock And European Payments Shares
   npci_relevant: false
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: passed
   impact_type: neutral-watch
   size: low
   horizon: long term
@@ -456,8 +456,8 @@
   group: Exact code to spot as £100 energy payment from Andy Burnham hits bank accounts
   npci_relevant: false
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: passed
   impact_type: neutral-watch
   size: low
   horizon: now
@@ -588,8 +588,8 @@
   group: India arrests 49 in crackdown on cyber fraud network using fake Android apps across 8 states
   npci_relevant: true
   is_scam: true
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: risk
   size: medium
   horizon: now
@@ -697,7 +697,7 @@
   npci_relevant: false
   is_scam: false
   is_law: true
-  law_status: in force
+  law_status: passed
   impact_type: neutral-watch
   size: low
   horizon: months
@@ -792,8 +792,8 @@
   group: 'Rs 63-crore investment fraud: ED traces money from Assam depositors to properties and luxury assets'
   npci_relevant: false
   is_scam: true
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: neutral-watch
   size: low
   horizon: now
@@ -900,8 +900,8 @@
   group: BSE suspends SpiceJet stock trading as crisis-hit airline extends flight cancellations
   npci_relevant: false
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: neutral-watch
   size: low
   horizon: now
@@ -936,8 +936,8 @@
   group: SpiceJet Share Suspension
   npci_relevant: false
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: neutral-watch
   size: low
   horizon: now
@@ -984,8 +984,8 @@
   group: Swiss central bank holds key rate with inflationary pressures in check
   npci_relevant: false
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: neutral-watch
   size: low
   horizon: months
@@ -996,8 +996,8 @@
   group: Swiss central bank holds key rate with inflationary pressures in check
   npci_relevant: false
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: neutral-watch
   size: low
   horizon: now
@@ -1008,8 +1008,8 @@
   group: Swiss central bank holds key rate with inflationary pressures in check
   npci_relevant: false
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: neutral-watch
   size: low
   horizon: now
@@ -1200,8 +1200,8 @@
   group: Wig-Wearing Crypto Fraudster Pleads Guilty to $62M Scheme
   npci_relevant: false
   is_scam: true
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: neutral-watch
   size: low
   horizon: now
@@ -1240,8 +1240,8 @@
   group: 'BTC at $50,000 Level Despite Rate Hike: How to Interpret the FOMC Decision'
   npci_relevant: true
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: risk
   size: medium
   horizon: months
@@ -1326,8 +1326,8 @@
   group: Police ask jewellers, pawn brokers to install AI-enabled surveillance systems at shops
   npci_relevant: true
   is_scam: true
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: risk
   size: low
   horizon: now
@@ -1427,8 +1427,8 @@
   group: 'UPI failure: Keralam Bank told to pay Rs 75,000 compensation'
   npci_relevant: true
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: risk
   size: low
   horizon: now
@@ -1613,8 +1613,8 @@
   group: India Moves Towards Introducing Polymer Banknotes from 2027–28; RBI Targets April 2027
   npci_relevant: false
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: proposed
   impact_type: neutral-watch
   size: medium
   horizon: months
@@ -1627,8 +1627,8 @@
   group: 'Karix, ValueFirst dial Truecaller, violate PNB bid conditions, data privacy: Whistleblower'
   npci_relevant: false
   is_scam: false
-  is_law: true
-  law_status: in force
+  is_law: false
+  law_status: not applicable
   impact_type: neutral-watch
   size: medium
   horizon: now
@@ -1868,7 +1868,7 @@
   npci_relevant: true
   is_scam: false
   is_law: true
-  law_status: in force
+  law_status: passed
   impact_type: neutral-watch
   size: medium
   horizon: now
@@ -1881,8 +1881,8 @@
   group: RBI panel proposes 21-point SETU framework to make financial sector quantum-safe
   npci_relevant: true
   is_scam: false
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: proposed
   impact_type: risk
   size: high
   horizon: months
@@ -1911,8 +1911,8 @@
   group: Hyderabad Cybercrime Police arrest 61 in Operation Octopus 4.0
   npci_relevant: true
   is_scam: true
-  is_law: false
-  law_status: not applicable
+  is_law: true
+  law_status: in force
   impact_type: risk
   size: medium
   horizon: now

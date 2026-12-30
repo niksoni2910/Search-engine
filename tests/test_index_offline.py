@@ -335,6 +335,20 @@ def main() -> int:
         asked = []
         got = wiki_query.navigate_tree(month, "x", lambda q, p, kids, n: asked.append(n) or ["d0"], max_calls=1)
         check("calls used up: a chosen branch is still opened", ([a["id"] for a in got], len(asked)), (["a1"], 1))
+        wide = {"kind": "month", "id": "m", "children": [
+            {"kind": "domain", "id": f"d{d}", "children": [
+                {"kind": "topic", "id": f"t{d}-{i}", "title": "Silver prices" if (d, i) == (1, 3) else f"Subject {d} {i}", "domain": f"d{d}",
+                 "children": [dict(leaf, id=f"a{d}-{i}")]} for i in range(wiki_query.MAX_SUBJECTS)]} for d in (0, 1)]}
+        shown = []
+        got = wiki_query.navigate_tree(wide, "silver", lambda q, p, kids, n: shown.append(kids) or ["t1-3"])
+        check("a month is chosen by subject, across all areas",
+              ({k["kind"] for k in shown[0]}, len(shown[0]), shown[0][0]["id"], [a["id"] for a in got]),
+              ({"topic"}, 2 * wiki_query.MAX_SUBJECTS, "t1-3", ["a1-3"]))
+        both = wiki_query._subjects([
+            {"children": [{"title": "T", "domain": "A", "days": ["2026-12-01"], "files": ["a.json"]}]},
+            {"children": [{"title": "T", "domain": "B", "days": ["2026-12-02"], "files": ["b.json"]}]}])
+        check("one subject in two areas is offered once", (len(both), both[0]["domains"], both[0]["files"]),
+              (1, ["A", "B"], ["a.json", "b.json"]))
         got = wiki_query.navigate_tree(top, "SMS alerts", lambda q, p, kids, n: [k["id"] for k in kids[:n]],
                                        max_articles=1, load=spy)
         check("no dates: newest month first, older months left closed",
@@ -559,6 +573,16 @@ def main() -> int:
     asked = []
     newsindex.article_content_sections("short text", "raw/z.md", splitter=lambda t: asked.append(1))
     check("a short article is not sent to the model", asked, [])
+    named = {f"n{i}": {"id": f"n{i}", "date": "2026-12-20", "score": 2.0, "reasons": ["names: X"]}
+             for i in range(wiki_query.MAX_SHORTLIST + 2)}
+    walked = {f"t{i}": {"id": f"t{i}", "date": "2026-12-01", "score": 1.0, "reasons": ["PageIndex tree"]}
+              for i in range(wiki_query.TREE_PLACES + 2)}
+    ids = [c["id"] for c in wiki_query.shortlist({**named, **walked})]
+    check("shortlist: name matches cannot push out all the tree walk found",
+          (len(ids), sum(i.startswith("t") for i in ids), ids[0][0]),
+          (wiki_query.MAX_SHORTLIST, wiki_query.TREE_PLACES, "n"))
+    check("shortlist: without tree finds the order is by score",
+          [c["id"][0] for c in wiki_query.shortlist(named, 3)], ["n", "n", "n"])
     print("ALL TESTS PASSED" if OK else "SOME TESTS FAILED")
     return 0 if OK else 1
 

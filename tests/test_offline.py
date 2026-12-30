@@ -115,6 +115,27 @@ def main() -> int:
         ok &= check("already-saved title duplicate skipped before download",
                     (repost, fetched_urls), ({"duplicate": 1}, []))
 
+        # Downloading while searching: same outcome, each page fetched once.
+        def arriving(*a, on_found=None, **k):
+            for c in CANDS:
+                if on_found:
+                    on_found(c)
+            return list(CANDS)
+
+        outcomes = {}
+        for head_start in (False, True):
+            c = config.load(ROOT)
+            c.settings["output_dir"] = str(tmp / f"early{head_start}" / "out")
+            c.settings["data_dir"] = str(tmp / f"early{head_start}" / "data")
+            c.settings["fetch"]["download_while_searching"] = head_start
+            fetched_urls.clear()
+            pipeline.discover_all = arriving
+            Fetcher.fetch = tracked_fetch
+            outcomes[head_start] = (dict(pipeline.run(c, force_tiers=["all"], sources={"google"})),
+                                    sorted(fetched_urls))
+        ok &= check("downloading while searching: same result, nothing fetched twice",
+                    outcomes[True], outcomes[False])
+
         saved = [p for p in (tmp / "out").rglob("*.md") if "npci-issues" in p.name]
         meta = yaml.safe_load(saved[0].read_text(encoding="utf-8").split("---")[1]) if saved else {}
         got = {(c["category"], c["value"]) for c in meta.get("contacts") or []}

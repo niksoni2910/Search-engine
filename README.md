@@ -500,6 +500,70 @@ Not uploaded (see `.gitignore`): `.venv`, `data` (link database), `logs`,
 creates that file from `settings.example.yml` with a fresh key. The push
 script refuses to run if the secret file is ever about to be uploaded.
 
+## 11. Testing the answers (evals)
+
+**On a new machine, do not run the evals first.** The question files are not in
+git: each person writes their own, about the articles in their own archive. Do
+this in order:
+
+1. Crawl and update the wiki, so there is an archive to ask about (sections 2
+   and 6).
+2. Create the question files in `eval\`, writing your own questions.
+3. Then run the evals.
+
+`raws` lists the article files that answer a question, written as in the news
+index (paths starting `raw/`). Only list articles that really answer it.
+
+| File | What goes in it |
+|---|---|
+| `questions.yml` | Questions the archive can answer |
+| `followups.yml` | Questions that need several reports, with the facts the answer must contain |
+| `not_found.yml` | Questions the archive cannot answer. Check that it really has nothing on them |
+| `paraphrases.yml` | Questions from `questions.yml` in other words (optional) |
+| `typos.yml` | Questions from `questions.yml` with typing mistakes (optional) |
+
+```yaml
+# questions.yml (paraphrases.yml looks the same)
+- question: Why was SpiceJet stock suspended?
+  k: 8                      # how many articles may be picked
+  raws:
+  - raw/2026/12/10/16/bse-suspends-spicejet-stock-trading-....md
+
+# followups.yml
+- question: Which auditor resigned from SpiceJet, and when?
+  k: 8
+  note: The expected answer, in your own words.
+  facts: [["auditor name", "other wording"], ["5 december"]]   # one list per fact
+  raws:
+  - raw/financial-services-and-technology/2026/12/11/....md
+
+# not_found.yml
+- question: What did Zerodha announce about brokerage charges?
+  kind: absent    # absent, offscope, near, wrongdate, future, falsepremise or mixed
+
+# typos.yml: `original` and `raws` must match the entry in questions.yml
+- question: Why was SpicJeet stock suspened?
+  original: Why was SpiceJet stock suspended?
+  k: 8
+  raws:
+  - raw/2026/12/10/16/bse-suspends-spicejet-stock-trading-....md
+```
+
+Then:
+
+```
+.venv\Scripts\python.exe eval\eval_wiki.py run --only questions    finds the right articles?
+.venv\Scripts\python.exe eval\eval_wiki.py run --only followups
+.venv\Scripts\python.exe eval\eval_wiki.py run --only notfound     says "Not found" when it should?
+.venv\Scripts\python.exe eval\eval_wiki.py run --only answers      whole answers (slow)
+.venv\Scripts\python.exe eval\eval_wiki.py run --only questions --file eval\typos.yml
+```
+
+**The article labelling test does not work on a new machine yet.** It needs
+copies of the labelled articles in `eval\articles\`, which are not in git, so
+a plain `eval_wiki.py run` (everything at once) stops with a missing file. Use
+`--only` as above. `--only merges` needs no local files.
+
 ## Guardrails
 
 `guardrails.py` applies these. They are pattern-based: they lower risk and do not remove it.

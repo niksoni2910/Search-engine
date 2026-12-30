@@ -53,6 +53,9 @@ MAX_CHILDREN = 3          # branches the model may open at each tree level
 MAX_TREE_CALLS = 4        # model calls spent walking the tree (years and months with
                           # three or fewer children open without a call)
 MAX_SHORTLIST = 25        # candidates shown to the model for the final pick
+MAX_SUBJECTS = 8          # subjects the model may open in a month, chosen across all areas at once
+SUBJECTS_SHOWN = 100      # subjects it chooses them from
+TREE_PLACES = 5           # of those, kept for what the tree walk found, however name matches score
 TITLE_POINTS_CAP = 2.0    # most points shared title words can add, so they don't drown the other signals
 OPENING_CHARS = 4800              # always read the start of a long document (scope, status, start date)
 SECTION_CHARS_PER_ARTICLE = 40000  # most text of one long document sent to the model, whatever size its sections are
@@ -301,6 +304,32 @@ def _newest_first(nodes: list[dict]) -> list[dict]:
                   reverse=True)
 
 
+def _subjects(areas: list[dict]) -> list[dict]:
+    """A month's subjects from all its areas, one node per subject. An area is too broad to choose by: it
+    holds hundreds of subjects and only its biggest few fit in its summary."""
+    merged: dict[str, dict] = {}
+    for area in areas:
+        for t in area.get("children") or []:
+            have = merged.get(t.get("title"))
+            if have is None:
+                merged[t.get("title")] = dict(t, domains=[t.get("domain")])
+                continue
+            days = dict(zip(have.get("days") or [], have.get("files") or []))
+            days.update(zip(t.get("days") or [], t.get("files") or []))
+            have["days"], have["files"] = sorted(days), [days[d] for d in sorted(days)]
+            have["domains"] = have["domains"] + [t.get("domain")]
+    return list(merged.values())
+
+
+def _rank_subjects(nodes: list[dict], query: str) -> list[dict]:
+    """Subjects whose name or headlines hold more of the question's telling words first, then newer."""
+    texts = [f"{n.get('title') or ''} {n.get('summary') or ''}" for n in nodes]
+    weights = word_weights(texts)
+    scored = [(title_overlap(query, t, weights), str((n.get("date_range") or {}).get("to") or ""), i)
+              for i, (n, t) in enumerate(zip(nodes, texts))]
+    return [nodes[i] for _, _, i in sorted(scored, reverse=True)]
+
+
 def navigate_tree(root: dict, query: str, choose, max_articles: int = 6, max_calls: int = MAX_TREE_CALLS,
                   load=None) -> list[dict]:
     """Walk down the tree, letting the model choose branches; returns article
@@ -310,7 +339,7 @@ def navigate_tree(root: dict, query: str, choose, max_articles: int = 6, max_cal
     first, one month at a time, and an older month is opened only while
     fewer than `max_articles` have been found and model calls are left.
     News is often updated, so the latest coverage is always seen first.
-    Inside a month the model chooses domains, subjects and stories. Once its
+    Inside a month the model chooses subjects, from all areas at once, then stories. Once its
     calls are used up, the branches already chosen are still opened; where
     one has too many children, the ones sharing most words are taken.
     `load(node)` gives the children of a node kept in other files."""
@@ -331,14 +360,21 @@ def navigate_tree(root: dict, query: str, choose, max_articles: int = 6, max_cal
             children = children_of(parent)
             if not children:
                 continue
+            by_subject = parent.get("kind") == "month" and all(
+                c.get("kind") == "domain" and all(t.get("kind") == "topic" for t in c.get("children") or [])
+                and c.get("children") for c in children)
+            if by_subject:
+                children = _subjects(children)
+            rank = _rank_subjects if by_subject else newsindex_rank
+            most, shown = (MAX_SUBJECTS, SUBJECTS_SHOWN) if by_subject else (MAX_CHILDREN, 60)
             leaf_level = all(c.get("kind") == "article" for c in children)
-            limit = max_articles - len(found) if leaf_level else MAX_CHILDREN
+            limit = max_articles - len(found) if leaf_level else most
             if len(children) <= limit:
                 picked = [c["id"] for c in _newest_first(children)]
             elif calls >= max_calls:
-                picked = [c["id"] for c in newsindex_rank(children, query)[:limit]]
+                picked = [c["id"] for c in rank(children, query)[:limit]]
             else:
-                ranked = newsindex_rank(children, query)[:60]
+                ranked = rank(children, query)[:shown]
                 picked = choose(query, parent, ranked, limit)
                 calls += 1
             by_id = {c["id"]: c for c in children}
@@ -437,6 +473,20 @@ def _titles_match(candidates, question: str, need: int = 3, count: int = 2) -> b
     reports the question compares, and keyword search is used."""
     words = newsindex._stems(question)
     return sum(len(words & newsindex._stems(c.get("title") or "")) >= need for c in candidates) >= count
+
+
+def wider_pick(idx, url: str, model: str, num_ctx: int, think, question: str, names: list[dict], dates,
+               limit: int, seen: set[str]) -> list[dict]:
+    """A second look before "Not found": search the whole text and let the model pick again. The names in a
+    question are often common ones, so newer articles naming them can crowd the right ones off the first list.
+    `seen`: ids already read and found not to cover the question."""
+    hits = idx.search(question, [e["name"] for e in names], dates, limit=MAX_SHORTLIST + len(seen))
+    pool = [{**a, "reasons": ["wider search"], "score": 0.0} for a in hits if a["id"] not in seen][:MAX_SHORTLIST]
+    if not pool:
+        return []
+    picked = pick_articles(url, model, num_ctx, think, question, pool, limit, link_hints(idx, pool))
+    by_id = {c["id"]: c for c in pool}
+    return [by_id[i] for i in picked or [] if i in by_id]
 
 
 def link_hints(idx, pool: list[dict]) -> dict[str, list[str]]:
@@ -541,7 +591,8 @@ def rank_named(articles: list[dict], question: str, limit: int = MAX_SHORTLIST,
 def shortlist(cands: dict[str, dict], limit: int = MAX_SHORTLIST) -> list[dict]:
     """Best candidates first: several independent reasons, full text, and
     recent. News gets updated, so newer articles get a bonus over older ones
-    and win ties."""
+    and win ties. Up to TREE_PLACES of the tree walk's finds keep a place: the model chose them by reading,
+    and they must not all be pushed out by articles that merely name the same thing."""
     newest = max((str(c.get("date") or "")[:10] for c in cands.values()), default="")
 
     def recency(c) -> float:
@@ -553,7 +604,13 @@ def shortlist(cands: dict[str, dict], limit: int = MAX_SHORTLIST) -> list[dict]:
 
     out = sorted(cands.values(), key=lambda c: str(c.get("date") or ""), reverse=True)   # ties: newest first
     out.sort(key=lambda c: -(c["score"] + 0.3 * (len(c["reasons"]) - 1) + recency(c)))
-    return out[:limit]
+    top, rest = out[:limit], out[limit:]
+    walked = lambda c: "PageIndex tree" in c["reasons"]
+    kept = [c for c in rest if walked(c)][:max(0, min(TREE_PLACES, limit) - sum(map(walked, top)))]
+    if kept:                                  # they take the places of the lowest others
+        dropped = {c["id"] for c in [c for c in top if not walked(c)][-len(kept):]}
+        top = [c for c in top if c["id"] not in dropped] + kept
+    return top
 
 
 _RECENT = re.compile(r"\b(most recent|latest|newest|recent)\b", re.I)
@@ -1113,7 +1170,7 @@ def make_loader(tree_dir: Path, dates):
                 if dates and day and day != "undated" and not (dates[0] <= day <= dates[1]):
                     continue
                 for d in (read(rel) or {}).get("children") or []:
-                    if d.get("title") != node.get("domain"):
+                    if d.get("title") not in (node.get("domains") or [node.get("domain")]):
                         continue
                     for line in d.get("children") or []:          # the day's topics: business lines
                         for st in line.get("children") or []:
@@ -1319,34 +1376,59 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
                 print(f"- {c['date']} {c['title'][:90]}\n"
                       f"    {'; '.join(c['reasons'])}")
             return 0
-        if not chosen:
+        name_list = [e["name"] for e in names]
+
+        def read(picked):
+            """The picked articles, newest first ([1] is the latest word on the matter), and their evidence."""
+            picked = sorted(picked, key=lambda c: str(c.get("date") or ""), reverse=True)   # same day: rank order
+            # Evidence may fill about 60% of the context window (num_ctx tokens, about 3.3 characters
+            # each) shared between the articles; the rest is for the question, relations and answer.
+            _stage("3 sections")
+            # An article whose text tries to instruct the model is left out of the evidence.
+            safe = []
+            for c in picked:
+                hits = guardrails.injection_hits(newsindex.read_article(base / c["raw"])[1])
+                if hits:
+                    print(f"Warning: left out {c['raw']}: it contains text aimed at a model: {hits[0]!r}",
+                          file=sys.stderr)
+                else:
+                    safe.append(c)
+            budgets = split_budget(num_ctx * 2, [c.get("body_chars") for c in safe])
+            numbers, heads, texts = {}, [], []
+            picks = pick_sections_together(idx, base, safe, budgets, url, model, num_ctx, think, question)
+            for n, c in enumerate(safe, 1):
+                numbers[c["id"]] = n
+                texts.append(read_evidence(idx, base, c, question, name_list, budgets[n - 1], url, model, num_ctx,
+                                           think, picks))
+                official = " | OFFICIAL" if guardrails.official_url(c.get("url")) else ""
+                heads.append(f"[{n}] {c['title']} | {c['date']} | {c['source']}{official} | URL: {c['url']}")
+            return safe, numbers, heads, texts
+
+        def off_topic(picked, texts) -> bool:
+            if args.about:
+                return False
+            if not picked or guardrails.weak_evidence(
+                    question, [f"{c.get('title') or ''} {t}" for c, t in zip(picked, texts)]):
+                return True
+            if args.no_judge:
+                return False
+            _stage("3 coverage")    # the words match: does the model agree it is the same subject?
+            return not covers(url, model, num_ctx, question, [brief(c, t) for c, t in zip(picked, texts)])
+
+        evidence = read(chosen) if chosen else None
+        weak = not evidence or off_topic(evidence[0], evidence[3])
+        if weak and not args.about:
+            wider = wider_pick(idx, url, model, num_ctx, think, question, names, dates, args.max_articles,
+                               {c["id"] for c in chosen})
+            if wider:
+                again = read(wider)
+                if not off_topic(again[0], again[3]):
+                    evidence, weak = again, False
+        if not evidence:
             print("The news archive has nothing that matches this question"
                   + (" in that period or before it." if dates else "."))
             return 1
-        # Newest first, so [1] is the latest word on the matter.
-        chosen = sorted(chosen, key=lambda c: str(c.get("date") or ""), reverse=True)   # same day: rank order
-
-        name_list = [e["name"] for e in names]
-        # Evidence may fill about 60% of the context window (num_ctx tokens, about 3.3 characters
-        # each) shared between the articles; the rest is for the question, relations and answer.
-        _stage("3 sections")
-        # An article whose text tries to instruct the model is left out of the evidence.
-        safe = []
-        for c in chosen:
-            hits = guardrails.injection_hits(newsindex.read_article(base / c["raw"])[1])
-            if hits:
-                print(f"Warning: left out {c['raw']}: it contains text aimed at a model: {hits[0]!r}", file=sys.stderr)
-            else:
-                safe.append(c)
-        chosen = safe
-        budgets = split_budget(num_ctx * 2, [c.get("body_chars") for c in chosen])
-        numbers, heads, texts = {}, [], []
-        picks = pick_sections_together(idx, base, chosen, budgets, url, model, num_ctx, think, question)
-        for n, c in enumerate(chosen, 1):
-            numbers[c["id"]] = n
-            texts.append(read_evidence(idx, base, c, question, name_list, budgets[n - 1], url, model, num_ctx, think, picks))
-            official = " | OFFICIAL" if guardrails.official_url(c.get("url")) else ""
-            heads.append(f"[{n}] {c['title']} | {c['date']} | {c['source']}{official} | URL: {c['url']}")
+        chosen, numbers, heads, texts = evidence
         full_texts = list(texts)
         long_docs = [i for i, t in enumerate(texts) if len(t) > NOTES_MIN_CHARS]
         if args.notes and SENTENCE_HELPERS and len(long_docs) >= 2:
@@ -1388,11 +1470,6 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
                       + (f": {x['why']}" if x.get("why") else "")
                       for x in idx.links_of(list(numbers))
                       if x["article_id"] in numbers and x["other_id"] in numbers][:15]
-        weak = not args.about and guardrails.weak_evidence(
-            question, [f"{c.get('title') or ''} {t}" for c, t in zip(chosen, full_texts)])
-        if not weak and not args.about and not args.no_judge:     # the words match: does the model agree it is the same subject?
-            _stage("3 coverage")
-            weak = not covers(url, model, num_ctx, question, [brief(c, t) for c, t in zip(chosen, full_texts)])
         if weak:
             clar = None if args.no_clarify else clarification(
                 url, model, num_ctx, question, names, similar_stories(url, model, num_ctx, question, short))

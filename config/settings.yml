@@ -216,6 +216,7 @@ fetch:
   per_domain_delay_sec: 3   # pause between two requests to the same site
   respect_robots_txt: true
   workers: 6                # pages downloaded at the same time (different sites)
+  download_while_searching: true  # start on links as the searches return them
   google_decode_workers: 1  # Google News links decoded one at a time (2 got "429 Too Many Requests")
   google_retry_waits_sec: [20, 60]  # after a 429, wait and try the same link again
   max_attempts: 2           # retry a failed page once on a later run
