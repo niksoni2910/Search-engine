@@ -439,6 +439,15 @@ def eval_merges(url: str, model: str, profile: dict, finder=None) -> dict:
         asked += chunk
         said |= {(m.get("topic"), m.get("into")) for m in reply.get("merges") or [] if isinstance(m, dict)}
         kept |= {(t, into) for t, into, _ in wiki_update.accepted_merges(reply, batch, titles)}
+    confirmed = set()
+    for t, into in sorted(kept):
+        try:
+            if wiki_update.confirm_merge(url, model, profile["num_ctx"], t, titles[t], into, titles[into],
+                                         profile.get("think", False)):
+                confirmed.add((t, into))
+        except Exception as ex:  # noqa: BLE001
+            print(f"  merge confirmation failed: {ex}", file=sys.stderr)
+            errors += 1
     scored = [p for p in asked if p.get("same") is not None]
     real = {(p["topic"], p["into"]) for p in scored if p["same"]}
     wrong = {(p["topic"], p["into"]) for p in scored if not p["same"]}
@@ -451,10 +460,10 @@ def eval_merges(url: str, model: str, profile: dict, finder=None) -> dict:
                 "precision": prec, "recall": rec, "f0_5": f_beta(prec, rec, 0.5)}
 
     return {"pairs": len(scored), "duplicates": len(real), "failed_batches": errors,
-            "model": score(said), "after_check": score(kept),
+            "model": score(said), "after_check": score(kept), "after_confirm": score(confirmed),
             "candidate_shortlist": candidate_shortlist_recall(pairs, finder),
-            "wrong_merges": sorted(f"{a} -> {b}" for a, b in kept & wrong),
-            "missed": sorted(f"{a} -> {b}" for a, b in real - kept),
+            "wrong_merges": sorted(f"{a} -> {b}" for a, b in confirmed & wrong),
+            "missed": sorted(f"{a} -> {b}" for a, b in real - confirmed),
             "stopped_by_check": sorted(f"{a} -> {b}" for a, b in (said - kept) & (real | wrong))}
 
 
@@ -958,7 +967,7 @@ def report(res: dict) -> None:
     if m:
         print(f"merges: {m['pairs']} labelled pairs, {m['duplicates']} real duplicates"
               + (f", {m['failed_batches']} batches failed" if m["failed_batches"] else ""))
-        s = m["after_check"]
+        s = m.get("after_confirm") or m["after_check"]     # older results have no second look
         print(f"  {s['merges']:3} merges kept  precision {pct(s['precision'])}  "
               f"recall {pct(s['recall'])}  F0.5 {pct(s.get('f0_5'))}")
         c = m.get("candidate_shortlist")
@@ -1083,7 +1092,7 @@ def rescore_saved(cfg) -> int:
         merges = res.get("merges")
         if not merges:
             continue
-        for key in ("model", "after_check"):
+        for key in ("model", "after_check", *(["after_confirm"] if "after_confirm" in merges else [])):
             block = merges.get(key) or {}
             block["f0_5"] = f_beta(block.get("precision"), block.get("recall"), 0.5)
             merges[key] = block

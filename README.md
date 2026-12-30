@@ -229,7 +229,8 @@ stop re-checking.
      organisations, topics sharing words with the headline, and the newest
      ones), not just the newest 80. After each run, new topics are compared
      with existing ones that share names or words, and the model merges real
-     duplicates ("UPI scam cases" into "UPI fraud"); merged names are
+     duplicates ("UPI scam cases" into "UPI fraud"). Each proposed merge is
+     then asked about again on its own before anything moves; merged names are
      remembered so later articles land on the merged topic. Each topic is
      checked once; `--skip-topic-check` leaves it for a later run.
    - **A topic names the subject, not the headline:** a topic of more than

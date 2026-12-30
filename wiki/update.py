@@ -45,6 +45,7 @@ from wiki.newsindex import article_content_sections, article_node_id, read_artic
 PROMPT_FILE = ROOT / "prompts" / "local_article.md"
 LINK_PROMPT_FILE = ROOT / "prompts" / "article_links.md"
 MERGE_PROMPT_FILE = ROOT / "prompts" / "topic_merge.md"
+CONFIRM_PROMPT_FILE = ROOT / "prompts" / "topic_confirm.md"
 PAGEINDEX_FORMAT = "finance-news-pageindex-v4"     # v4: year -> month -> day files
 MARKER = "<!-- built by wiki_update.py: edits will be overwritten -->"
 SIZE_ORDER = {"high": 0, "medium": 1, "low": 2}
@@ -604,6 +605,22 @@ def _shares_subject(a: dict, b: dict) -> bool:
     return bool(side(a) & side(b))
 
 
+CONFIRM_SCHEMA = {"type": "object", "properties": {
+    "first_about": {"type": "string"}, "second_about": {"type": "string"}, "same": {"type": "boolean"}},
+    "required": ["first_about", "second_about", "same"]}
+
+
+def confirm_merge(url: str, model: str, num_ctx: int, topic: str, headlines: list[str],
+                  into: str, into_headlines: list[str], think: bool | str = False) -> bool:
+    """A second look at one proposed merge, on its own: the first call weighs
+    many topics at once and takes a shared theme for a shared subject."""
+    def side(label: str, name: str, titles: list[str]) -> str:
+        return f'{label} topic "{name}"\n' + "\n".join(f"  - {t}" for t in titles)
+    system = f"{CONFIRM_PROMPT_FILE.read_text(encoding='utf-8')}\nSchema:\n{json.dumps(CONFIRM_SCHEMA)}"
+    user = side("FIRST", topic, headlines) + "\n" + side("SECOND", into, into_headlines)
+    return _short_call(url, model, num_ctx, system, user, think, CONFIRM_SCHEMA, num_predict=300).get("same") is True
+
+
 def merge_request(batch: list[tuple[str, list[str]]], counts, titles: dict[str, list[str]]) -> str:
     """The user message of a duplicate check: each topic, its candidates, sample headlines."""
     lines = []
@@ -665,10 +682,12 @@ def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, pr
         return stats
     print(f"checking {len(new)} new topics against existing ones")
     hubs = idx._hubs()
-    titles: dict[str, list[str]] = {}
+    headlines: dict[str, list[str]] = {}
     for e in sorted(entries.values(), key=lambda e: str(e.get("date") or ""), reverse=True):
-        if len(titles.setdefault(e["topic"], [])) < 2:
-            titles[e["topic"]].append(e["title"])
+        if len(headlines.setdefault(e["topic"], [])) < 6:
+            headlines[e["topic"]].append(e["title"])
+    titles = {t: h[:2] for t, h in headlines.items()}       # the first pass compares many topics: two each
+    unsure: set[str] = set()                                # a second look failed: compared again next run
     plan, done = [], []
     for t in new:
         scores: Counter = Counter()
@@ -716,6 +735,20 @@ def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, pr
                 continue
             if counts[a] > counts[b] or (counts[a] == counts[b] and b in new and a not in new):
                 a, b = b, a                 # the smaller topic goes into the bigger one
+            # Everything that would move is compared with the page it would end up on. Without this, A into B
+            # and B into C puts A on C's page although nobody said A and C are the same.
+            moving = [a] + [k for k in mapping if final(k) == a]
+            try:
+                same = all(confirm_merge(url, model, profile["num_ctx"], x, headlines[x], b, headlines[b],
+                                         profile.get("think", False)) for x in moving)
+                stats["calls"] += 1
+            except (requests.RequestException, ValueError, KeyError) as ex:
+                print(f'  could not confirm "{a}" / "{b}": {ex}', file=sys.stderr)
+                unsure.add(t)
+                continue
+            if not same:
+                print(f'  not merged: "{a}" / "{b}" (not the same subject on a second look)')
+                continue
             mapping[a] = b
             subjects[a] = subject
             print(f'  topic "{a}" merged into "{b}" ({subject})')
@@ -731,6 +764,7 @@ def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, pr
             changed[rel] = e
     if changed:
         store.put_many(changed)
+    done = [t for t in done if t not in unsure]
     store.mark_reviewed({final(t) for t in done})
     stats["checked"] = len(done)
     stats["merged"] += len(mapping)

@@ -5,6 +5,8 @@ import datetime as dt
 import json
 from collections import Counter
 import sys
+import contextlib
+import io
 import tempfile
 from unittest.mock import patch
 from pathlib import Path
@@ -335,6 +337,7 @@ def main() -> None:
         wiki_update.ask_merges = lambda *a, **k: {"merges": [
             {"topic": "SpiceJet share suspension", "into": "SpiceJet", "same_subject": "SpiceJet"},
             {"topic": "Walmart stock", "into": "Snowflake stock", "same_subject": "Walmart"}]}
+        wiki_update.confirm_merge = lambda *a, **k: True
         assert wiki_update.main(["--output-dir", tmp]) == 0
         topics_now = {e["title"]: e["topic"] for e in stored(base).values()}
         assert topics_now["SpiceJet share suspension sj3"] == "SpiceJet", topics_now
@@ -352,6 +355,43 @@ def main() -> None:
         assert store.merges() == [] and store.resolve_topic("SpiceJet share suspension") == "SpiceJet share suspension"
         assert "SpiceJet share suspension" in store.reviewed()
         store.close()
+    wiki_update.ask_merges = lambda *a, **k: {"merges": []}
+
+    # A proposed merge is looked at again on its own, and a chain cannot carry a topic onto a page it was
+    # never compared with.
+    class _NoLinks:
+        class db:
+            @staticmethod
+            def execute(*a):
+                return type("R", (), {"fetchall": lambda self: []})()
+
+        def _hubs(self):
+            return set()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        sizes = {"Kaveri outage": 1, "Kaveri app outage": 2, "Kaveri web outage": 3}
+        entries = {f"raw/{t}/{i}.md": {"topic": t, "title": f"{t} {i}", "date": "2026-12-01"}
+                   for t, n in sizes.items() for i in range(n)}
+        wiki_update.ask_merges = lambda *a, **k: {"merges": [
+            {"topic": "Kaveri outage", "into": "Kaveri app outage", "same_subject": "Kaveri outage"},
+            {"topic": "Kaveri app outage", "into": "Kaveri web outage", "same_subject": "Kaveri outage"}]}
+        for refused, expect in ((("Kaveri outage", "Kaveri web outage"), {"Kaveri app outage", "Kaveri web outage"}),
+                                (None, {"Kaveri web outage"})):
+            asked = []
+
+            def confirm(url, model, num_ctx, topic, heads, into, into_heads, think=False):
+                asked.append((topic, into))
+                return (topic, into) != refused
+
+            wiki_update.confirm_merge = confirm
+            rows = {k: dict(v) for k, v in entries.items()}
+            store = EntryStore(Path(tmp) / f"{len(expect)}.db")
+            with contextlib.redirect_stdout(io.StringIO()):
+                wiki_update.merge_topics(_NoLinks(), rows, store, "http://x", "m", {"num_ctx": 8192})
+            store.close()
+            assert ("Kaveri outage", "Kaveri web outage") in asked, asked
+            left = {e["topic"] for e in rows.values()}
+            assert (left == expect if refused is None else "Kaveri app outage" in left), (refused, left)
     wiki_update.ask_merges = lambda *a, **k: {"merges": []}
 
     settings = wiki_update.config_mod.load(ROOT).settings

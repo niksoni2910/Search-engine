@@ -363,6 +363,7 @@ def main() -> int:
             return {"merges": merges}
 
         wiki_update.ask_merges = fake_merges
+        wiki_update.confirm_merge = lambda *a, **k: True
         before = {rel: dict(e) for rel, e in entries.items()}
         with contextlib.redirect_stdout(io.StringIO()):
             ms = wiki_update.merge_topics(idx, entries, store, "http://x", "m", {"num_ctx": 8192})
