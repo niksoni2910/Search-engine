@@ -129,7 +129,7 @@ def _keep_found(store: Store, got: list, key: str, dry_run: bool) -> None:
 def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] | None = None,
                  feeds_since: dt.datetime | None = None, dry_run: bool = False,
                  on_found=None) -> list[discover.Candidate]:
-    """sources: None = use whatever settings.yml enables; otherwise a set of
+    """sources : None = use whatever settings.yml enables; otherwise a set of
     'google', 'searxng', 'feeds' that overrides the enabled flags.
     on_found: told about each keyword search's links as they arrive, from the
     searching threads, so that downloading can start before searching ends."""
