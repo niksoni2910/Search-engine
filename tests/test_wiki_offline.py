@@ -257,58 +257,12 @@ def main() -> None:
         assert wiki_update.main(["--output-dir", tmp, "--max-files", "2"]) == 0
         assert len(stored(base)) == 6
 
-    # Topic merges: the shared subject must be named on both sides; merges are
-    # logged and can be undone, after which the topic is not merged again.
-    assert wiki_update._names_subject("SpiceJet", "SpiceJet share suspension", [])
-    assert not wiki_update._names_subject("Walmart", "Snowflake Inc", ["Snowflake growth"])
-    assert not wiki_update._names_subject("", "SpiceJet", [])
-    assert not wiki_update._names_subject("tax policy", "Japan restaurant support", ["restaurants get support"])
-    sensex = ["Sensex falls 400 points: what is weighing on Dalal Street?"]
-    dalal = ["Stock Market Today: Sensex opens above 84,600"]
-    assert wiki_update._merge_allowed(
-        "Dalal Street", "Sensex Today", sensex, "Dalal Street Market Performance", dalal)
-    assert wiki_update._merge_allowed(
-        "SpiceJet", "SpiceJet Share Suspension", ["SpiceJet stock suspended"], "SpiceJet", ["SpiceJet seeks funding"])
+    # Topic merges: the model proposes and then confirms; merges are logged and
+    # can be undone, after which the topic is not merged again.
     assert wiki_update._shorter_page("SpiceJet share suspension", ["SpiceJet", "UPI"]) == "SpiceJet"
     assert wiki_update._shorter_page("Gold and silver prices fall after Fed decision", ["Silver Price"]) == \
         "Gold and silver prices fall after Fed decision"
     assert wiki_update._shorter_page("UPI market share cap", ["UPI"]) == "UPI market share cap"
-    assert not wiki_update._merge_allowed(
-        "Impact of Fed rate decisions on gold", "Gold Price Correction",
-        ["Gold prices fall after the Fed decision"], "Fed Interest Rate Decision",
-        ["Fed raises rates by 25 bps"])
-    assert not wiki_update._merge_allowed(
-        "Tax policy changes", "Japan Restaurant Tax Support",
-        ["Japan govt. sets financial support for restaurants"], "Capital Gains Tax 2027",
-        ["What is LTCG and STCG?"])
-    assert not wiki_update._merge_allowed(
-        "ED fraud actions", "Assam Investment Fraud",
-        ["ED traces money from Assam depositors"], "GoMillions Fraud Case",
-        ["ED attaches flats in Guwahati"])
-    assert not wiki_update._merge_allowed(
-        "silver price", "Silver Price",
-        ["Silver price crashes 64 percent from its record high"],
-        "Gold and silver prices fall after Fed decision",
-        ["Gold falls from a 3-week peak as the Fed outlook dents appeal"])
-    assert not wiki_update._merge_allowed(
-        "OYO IPO", "Six Mainboard IPOs Open On December 11",
-        ["Six Mainboard IPOs Open On December 11 As Atomberg And OYO Begin Bidding"],
-        "OYO IPO", ["Beyond SoftBank: Oyo IPO faces toughest investor scrutiny yet"])
-    assert not wiki_update._merge_allowed(
-        "Unnati Agri Commerce", "Unnati Agri Commerce",
-        ["Agri commerce platform Unnati begins lending to crop input retailers"],
-        "Universal Commerce Protocol",
-        ["Commerce Enables BigCommerce Merchants to Integrate UCP Across Google"])
-    assert wiki_update._merge_allowed(
-        "Fed Interest Rate Decision", "FOMC Interest Rate Decision",
-        ["December FOMC Meeting: Unanimous Rate Hike, Interest Rate Forecast at 4.6 percent"],
-        "Fed Interest Rate Decision",
-        ["Stock market today: Major indexes fall after Fed raises interest rates"])
-    assert wiki_update._merge_allowed(
-        "Payments Regulatory Board", "Payments Regulatory Board",
-        ["Second Meeting of Payments Regulatory Board"],
-        "RBI PRB Digital Payment Review",
-        ["RBI Payments Regulatory Board reviews digital payment security measures"])
     # Rare words count for more than common ones.
     w = wiki_query.word_weights(["RBI bank rules", "RBI bank fines", "RBI bank data", "Sovereign gold redemption"])
     assert wiki_query.title_overlap("RBI bank gold", "Gold prices", w) > wiki_query.title_overlap("RBI bank gold", "RBI bank", w)
@@ -337,11 +291,11 @@ def main() -> None:
         wiki_update.ask_merges = lambda *a, **k: {"merges": [
             {"topic": "SpiceJet share suspension", "into": "SpiceJet", "same_subject": "SpiceJet"},
             {"topic": "Walmart stock", "into": "Snowflake stock", "same_subject": "Walmart"}]}
-        wiki_update.confirm_merge = lambda *a, **k: True
+        wiki_update.confirm_merge = lambda url, model, num_ctx, topic, *a: topic != "Walmart stock"
         assert wiki_update.main(["--output-dir", tmp]) == 0
         topics_now = {e["title"]: e["topic"] for e in stored(base).values()}
         assert topics_now["SpiceJet share suspension sj3"] == "SpiceJet", topics_now
-        assert topics_now["Walmart stock wm"] == "Walmart stock", "merge without a shared subject"
+        assert topics_now["Walmart stock wm"] == "Walmart stock", "merged although the second look said no"
         store = EntryStore(base / "wiki_entries.db")
         merges = store.merges()
         store.close()

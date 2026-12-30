@@ -35,7 +35,7 @@ from crawler import config as config_mod  # noqa: E402
 from crawler import contacts as contacts_mod  # noqa: E402
 from crawler import taxonomy  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
-from crawler.graph import RELATION_TYPES, acronym_of, normalise_relation  # noqa: E402
+from crawler.graph import RELATION_TYPES, normalise_relation  # noqa: E402
 from crawler.runlock import AlreadyRunning, run_lock  # noqa: E402
 from wiki import backend, guardrails, newsindex  # noqa: E402
 from wiki.entrystore import EntryStore  # noqa: E402
@@ -439,21 +439,11 @@ def relevant_topics(idx, finder, counts: Counter, newest: list[str], title: str,
                               and not topic_problem(t, "")))[:limit]
 
 
-# One shared word of this kind is not a story. "Fed" plus "gold", or "tax"
-# on both sides, was enough to merge different stories (eval 2026-12-11).
+# One shared word of this kind does not connect two articles as a follow-up.
 _BROAD_SUBJECT = {
     "fraud", "tax", "gold", "rate", "market", "bank", "india", "indian",
     "insurance", "sebi", "rbi", "ipo", "price",
 }
-# These describe a page. They are not a second company, case, or metal,
-# so they do not count as an extra name on the destination topic.
-_LOOSE_NAME = {
-    "performance", "today", "live", "open", "update", "review", "digital",
-    "fall", "outlook", "forecast", "prediction", "conference", "meeting",
-    "share", "decision",
-}
-
-
 def _content_tokens(text: str) -> set[str]:
     """Words that can identify a story: plurals folded, broad words removed."""
     out = set()
@@ -463,48 +453,6 @@ def _content_tokens(text: str) -> set[str]:
         if word not in _BROAD_SUBJECT:
             out.add(word)
     return out
-
-
-def _names_subject(subject: str, topic: str, headlines: list[str]) -> bool:
-    """True if a specific word of the shared subject shows up in this topic's
-    name or headlines. A subject that is only broad words, or absent from this
-    side, is the model guessing."""
-    want = _content_tokens(subject)
-    return bool(want and want & _content_tokens(" ".join([topic, *headlines])))
-
-
-def _merge_allowed(subject: str, topic: str, headlines: list[str],
-                   into: str, into_headlines: list[str]) -> bool:
-    """Keep a merge only when the same specific subject word is on both sides,
-    and each topic name places one of its own specific words on the other side.
-
-    The destination may be the shorter name inside the source ("SpiceJet"
-    inside "SpiceJet share suspension"). A longer destination may not add a
-    name the source and the shared subject both lack: "silver" does not make
-    "Gold and silver prices fall after Fed decision" the same story."""
-    want = _content_tokens(subject)
-    left = _content_tokens(" ".join([topic, *headlines]))
-    right = _content_tokens(" ".join([into, *into_headlines]))
-    if not (want & left & right):
-        return False
-    left_name, right_name = _content_tokens(topic), _content_tokens(into)
-    if left_name and not (left_name & right):
-        return False
-    if right_name and not (right_name & left):
-        return False
-    if right_name and right_name <= left_name:
-        return True
-    extra = right_name - left_name - want - _LOOSE_NAME
-    extra = {w for w in extra if not acronym_of(w.upper(), topic)}
-    extra = {w for w in extra if not _shortening(w, left)}
-    # Two specific words in both names is one wording of the same story
-    # (Fed and FOMC, Tata Sons). One word is not (silver, commerce).
-    return not extra or len(right_name & left_name) >= 2
-
-
-def _shortening(word: str, tokens: set[str]) -> bool:
-    """'fed' is a shortening of 'federal' already written on the other side."""
-    return len(word) >= 3 and any(t.startswith(word) and t != word for t in tokens)
 
 
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
@@ -630,18 +578,15 @@ def merge_request(batch: list[tuple[str, list[str]]], counts, titles: dict[str, 
     return "\n".join(lines)
 
 
-def accepted_merges(reply: dict, batch, titles: dict[str, list[str]], log: bool = False):
-    """The model's merges that pass the checks: (topic, into, shared subject)."""
+def proposed_merges(reply: dict, batch):
+    """The model's proposals that name a candidate it was offered: (topic, into, shared subject).
+    Whether the two really are one subject is for confirm_merge to say."""
     allowed = dict(batch)
     for m in reply.get("merges") or []:
         if not isinstance(m, dict):
             continue
         t, into, subject = m.get("topic"), m.get("into"), str(m.get("same_subject") or "")
         if t not in allowed or into not in allowed[t]:
-            continue
-        if not _merge_allowed(subject, t, titles[t], into, titles[into]):
-            if log:
-                print(f'  not merged: "{t}" / "{into}" (no specific subject named on both sides)')
             continue
         yield t, into, subject
 
@@ -729,7 +674,7 @@ def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, pr
             print(f"  topic check failed for one batch: {ex}", file=sys.stderr)
             continue
         stats["calls"] += 1
-        for t, into, subject in accepted_merges(reply, batch, titles, log=True):
+        for t, into, subject in proposed_merges(reply, batch):
             a, b = final(t), final(into)
             if a == b:
                 continue
