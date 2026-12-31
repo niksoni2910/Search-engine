@@ -113,6 +113,10 @@ class Store:
         status, attempts = row
         return status != "failed" or attempts >= max_attempts
 
+    def outcome(self, url: str) -> tuple[str, str]:
+        """(status, reason) recorded for a link, or two empty strings."""
+        return self.db.execute("SELECT status, reason FROM links WHERE url_hash=?", (url_hash(url),)).fetchone() or ("", "")
+
     def done_hashes(self, max_attempts: int) -> set[str]:
         """url_hash of every link is_done() would answer True for, for threads that only need to look."""
         rows = self.db.execute("SELECT url_hash FROM links WHERE status != 'failed' OR attempts >= ?", (max_attempts,))

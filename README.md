@@ -149,7 +149,15 @@ mistaken for UPI or BHIM), or a `negative_topics` entry ("recipe", "playing
 XI") when the headline itself has no keyword. Official feeds that are kept in
 full ignore `negative_topics`. An article also needs 150 words
 (`filter.min_words`), or 60 from an official feed or site
-(`filter.min_words_official`), because RBI notices are often short.
+(`filter.min_words_official`), because RBI notices are often short. The log
+gives the reason for every article dropped after download (`dropped (...)`)
+and names those kept only by these exceptions (`kept ...`); the run summary
+counts them as `kept_despite_word` and `kept_short_official`.
+
+**Several publishers, one story:** only one copy is saved. If the chosen one
+cannot be read (paywall, blocked, no date), up to three others are tried
+(`filter.spares_per_story`). The log says `trying another publisher`, and
+`saved_from_spare` in the run summary counts the stories this saved.
 
 **Catch-all section feeds** (Google News Business) only download items
 whose headline already contains a keyword (`needs_title_keyword: true`).

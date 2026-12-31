@@ -93,12 +93,15 @@ class Relevance:
                 return t
         if keep_all:
             return None
-        topic = next((t for t, p in self.off_topic if p.search(whole)), None)
+        topic = self.off_topic_word(whole)
         if topic is None:
             return None
         named = self.matched(title)
         # Before the download (no text) an ambiguous headline word gets the benefit of the doubt.
         return None if named and not (text and self.context_problem(whole, named)) else topic
+
+    def off_topic_word(self, text: str) -> str | None:
+        return next((t for t, p in self.off_topic if p.search(text)), None)
 
     def words_needed(self, source_type: str = "", keep_all: bool = False) -> int:
         """Fewest words an article may have. Official notices are often short."""

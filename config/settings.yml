@@ -252,6 +252,8 @@ filter:
                             # notices are often short; pages that only link to a document have about 30
   title_similarity: 0.85    # titles this similar count as the same story
   similarity_window_days: 3
+  spares_per_story: 3       # when the chosen article cannot be read (paywall, blocked, no date), try up to this
+                            # many other publishers of the same story; 0 = none
 
 # ---------------------------------------------------------------------
 # Contacts found in articles (phone numbers, emails, UPI IDs, websites).

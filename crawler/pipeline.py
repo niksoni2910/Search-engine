@@ -9,7 +9,7 @@ import queue
 import threading
 import time
 import difflib
-from collections import Counter
+from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from itertools import chain
 from pathlib import Path
@@ -489,10 +489,20 @@ def _handle(cands, cfg: Config, store: Store, rel: Relevance, fetcher: Fetcher, 
 
     # Deduplicate near-identical headlines before downloading so duplicate URLs
     # from multiple searches or aggregators don't waste fetch/decode slots.
+    # Other publishers of a story found in this run are its spares: they are
+    # tried only if the first cannot be read, and keep their place in the queue until then.
     title_sim = float(fcfg.get("title_similarity", 0.85))
     sim_window = int(fcfg.get("similarity_window_days", 3))
     deduped_todo = []
     batch_titles: list[tuple[str, str]] = []
+    max_spares = 0 if dry_run else int(fcfg.get("spares_per_story", 3))
+    spares: dict[str, list] = {}
+
+    def duplicate(c, of: str) -> None:
+        counts["duplicate"] += 1
+        if not dry_run:
+            store.record(c.url, "duplicate", c.title, f"same story as {of}")
+
     for c in todo:
         dup = store.similar_title(c.title, title_sim, sim_window) if c.title else None
         if not dup and c.title:
@@ -504,13 +514,19 @@ def _handle(cands, cfg: Config, store: Store, rel: Relevance, fetcher: Fetcher, 
                         break
                 if not dup:
                     batch_titles.append((c.url, nt))
+                elif max_spares:
+                    spares.setdefault(dup, []).append(c)
+                    continue
         if dup:
-            counts["duplicate"] += 1
-            if not dry_run:
-                store.record(c.url, "duplicate", c.title, f"same story as {dup}")
+            duplicate(c, dup)
             continue
         deduped_todo.append(c)
     todo = deduped_todo
+    for url, others in spares.items():
+        others.sort(key=lambda c: "news.google.com" in c.url)      # those need an extra, slow step
+        for c in others[max_spares:]:
+            duplicate(c, url)
+        del others[max_spares:]
 
     if dry_run:
         for c in todo:
@@ -528,16 +544,20 @@ def _handle(cands, cfg: Config, store: Store, rel: Relevance, fetcher: Fetcher, 
     # Downloads run in parallel threads (still polite per site); checking
     # and saving stay on this thread, in the order above.
     started = time.time()
-    futures = [early.take(c) for c in todo]
-    for i, (c, fut) in enumerate(zip(todo, futures), 1):
+    work = deque((c, early.take(c), spares.get(c.url, []), False) for c in todo)
+    i = 0
+    while work:
+        c, fut, others, is_spare = work.popleft()
+        i += 1
         if i % 50 == 0:
-            left = (time.time() - started) / i * (len(todo) - i)
-            log.info("articles: %d/%d done, about %d min left", i, len(todo), round(left / 60))
+            left = (time.time() - started) / i * len(work)
+            log.info("articles: %d/%d done, about %d min left", i, i + len(work), round(left / 60))
+        unread, saved = False, counts["saved_full"]
         try:
             if c.extra.get("recheck"):
                 _recheck(c, fut.result(), cfg, store, rel, fcfg, out_dir, counts)
             else:
-                _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, fut.result())
+                unread = _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, fut.result())
         except Exception as e:  # never let one bad page stop the run
             log.exception("unexpected error on %s", c.url)
             if c.extra.get("recheck"):
@@ -545,6 +565,21 @@ def _handle(cands, cfg: Config, store: Store, rel: Relevance, fetcher: Fetcher, 
             else:
                 store.record(c.url, "failed", c.title, f"unexpected: {e.__class__.__name__}")
                 counts["failed"] += 1
+                unread = True
+        if is_spare and counts["saved_full"] > saved:
+            counts["saved_from_spare"] += 1
+            log.info("story saved from another publisher: %s  (%s)", c.title, c.url)
+        if unread and others:
+            spare = others[0]
+            log.info("could not read %s (%s); trying another publisher: %s", c.url, store.outcome(c.url)[1], spare.url)
+            counts["spares_tried"] += 1
+            work.append((spare, early.take(spare), others[1:], True))
+        else:
+            status, reason = ("", "") if c.extra.get("recheck") else store.outcome(c.url)
+            if status not in ("", "saved", "duplicate"):
+                log.info("dropped (%s): %s  (%s)", reason or status, c.title, c.url)
+            for other in others:
+                duplicate(other, c.url)
 
 
 def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False,
@@ -642,7 +677,9 @@ def _download(c, cfg, fetcher, decode_gate) -> dict:
     return net
 
 
-def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
+def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None) -> bool:
+    """Check one downloaded article and save it or record why not. True when the article could not be read
+    (paywall, blocked, failed, no date), so another publisher's copy is worth trying. False when it is settled."""
     original = c.url
     if net is None:  # called without the parallel download step (re-fetch)
         net = _download(c, cfg, fetcher, threading.Semaphore(1))
@@ -659,26 +696,26 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
     if page_override is None and cfg.is_blocked(urlsplit(url).netloc):
         _rec(store, original, url, "filtered", c.title, f"blocked site: {urlsplit(url).netloc}")
         counts["blocked_site"] += 1
-        return
+        return True
 
     # The real article URL may already be known from another source.
     if url != original and store.is_done(url, 1):
         store.record(original, "duplicate", c.title, "same article already handled")
         counts["duplicate"] += 1
-        return
+        return store.outcome(url)[0] in ("failed", "blocked")
 
     dup = store.similar_title(c.title, fcfg.get("title_similarity", 0.85), fcfg.get("similarity_window_days", 3))
     if dup:
         for u in {original, url}:
             store.record(u, "duplicate", c.title, f"same story as {dup}")
         counts["duplicate"] += 1
-        return
+        return False
 
     if page_override is None and not net["allowed"]:
         for u in {original, url}:
             store.record(u, "blocked", c.title, "robots.txt disallows")
         counts["blocked"] += 1
-        return
+        return True
 
     page = page_override or net["page"] or {"ok": False, "error": "not downloaded"}
     if not c.published:
@@ -689,19 +726,22 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
         if page_date is None:
             _rec(store, original, url, "filtered", c.title, "no date on the article or its page")
             counts["no_date"] += 1
-            return
+            return True
         if rel.too_old(page_date, c.extra.get("since")):
             _rec(store, original, url, "old", c.title, f"page dated {page['date']}")
             counts["old"] += 1
-            return
+            return False
     text = page.get("text", "") if page.get("ok") else ""
     title = c.title or html.unescape(page.get("title") or "")
     lang = rel.language_problem(title, text)
     if lang:
         _rec(store, original, url, "filtered", title, lang)
         counts["not_english"] += 1
-        return
+        return False
     body_for_match = " ".join([title, c.summary, text])
+    words = rel.word_count(text)
+    site = cfg.domain_type(urlsplit(page.get("final_url") or url).netloc)
+    full = bool(page.get("ok")) and words >= rel.words_needed(site, c.keep_all)
 
     # Keyword relevance: one keyword, or general finance words from
     # enough different weak_terms lines.
@@ -714,18 +754,16 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
     if not c.keep_all and not matched and not weak_ok:
         _rec(store, original, url, "filtered", title, problem or "no keyword match")
         counts["filtered"] += 1
-        return
+        return not full         # without the text, "no keyword" says nothing about the story
     neg = rel.negative_hit(title, f"{c.summary} {text}", c.keep_all)
     if neg:
         _rec(store, original, url, "filtered", title, f"negative keyword: {neg}")
         counts["filtered"] += 1
-        return
+        return False
 
     # Only full articles are kept. "failed" lets a later run try this link again,
     # up to fetch.max_attempts times.
-    words = rel.word_count(text)
-    site = cfg.domain_type(urlsplit(page.get("final_url") or url).netloc)
-    if not (page.get("ok") and words >= rel.words_needed(site, c.keep_all)):
+    if not full:
         if matched or weak_ok or c.keep_all:
             reason = page.get("error") or f"only {words} words extracted (paywall or video page?)"
             _rec(store, original, url, "failed", title, f"no full text: {reason}")
@@ -733,7 +771,7 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
         else:
             _rec(store, original, url, "failed", title, page.get("error", "no text"))
             counts["failed"] += 1
-        return
+        return True
     status, body = "full", text
 
     final_url = page.get("final_url") or url
@@ -781,11 +819,20 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
     if path:        # the interrupted run saved it, but stopped before recording that
         _rec(store, original, final_url, "saved", title, "", str(path))
         counts["already_saved"] += 1
-        return
+        return False
     path = save_article(out_dir, meta, body)
     _rec(store, original, final_url, "saved", title, "", str(path))
     counts["saved_full"] += 1
     log.info("saved [%s] %s", status, title[:90])
+    # Articles that only the exceptions to the rules let in, so that their worth can be judged.
+    if words < rel.min_words:
+        counts["kept_short_official"] += 1
+        log.info("kept as a short official notice (%d words): %s", words, title)
+    off_topic = rel.off_topic_word(body_for_match)
+    if off_topic:
+        counts["kept_despite_word"] += 1
+        log.info('kept although it contains "%s": %s', off_topic, title)
+    return False
 
 
 def _read_saved(path: str) -> tuple[dict, str]:

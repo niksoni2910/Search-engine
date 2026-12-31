@@ -252,11 +252,93 @@ def main() -> int:
             pipeline.discover_all = lambda *a, **k: [item]
             Fetcher.fetch = lambda self, u: {"ok": True, "final_url": u, "title": "", "text": "payments " * words}
             return dict(pipeline.run(c, force_tiers=["all"], sources={"google"}))
-        kept_, dropped_ = {"saved_full": 1}, {"no_full_text": 1}
+        kept_, dropped_, short_ = {"saved_full": 1}, {"no_full_text": 1}, {"saved_full": 1, "kept_short_official": 1}
         ok &= check("short notices: RBI site, kept feed, news site, RBI page with almost no text, long enough news",
                     [short_page("https://www.rbi.org.in/a", 142), short_page("https://ex.com/b", 142, True),
                      short_page("https://ex.com/c", 142), short_page("https://www.rbi.org.in/d", 31, True),
-                     short_page("https://ex.com/e", 150)], [kept_, kept_, dropped_, dropped_, kept_])
+                     short_page("https://ex.com/e", 150)], [short_, short_, dropped_, dropped_, kept_])
+
+        # The log names what was dropped after download, and what only the exceptions let in.
+        import logging
+        c = config.load(ROOT)
+        c.settings.update(output_dir=str(tmp / "why" / "out"), data_dir=str(tmp / "why" / "data"))
+        texts = {"https://www.rbi.org.in/n": "payments " * 142, "https://ex.com/r": "A recipe for disaster." + FILLER,
+                 "https://ex.com/k": "Nothing of note. " * 100, "https://ex.com/w": "UPI payments " * 10,
+                 "https://ex.com/o": "He scored in the playing XI with a RuPay shirt." + FILLER}
+        items = [cand(u, t) for u, t in zip(texts, ("Meeting of the Regulatory Board", "NPCI warns on UPI fraud",
+                                                    "A quiet day in the hills", "RuPay cards reach Bhutan", "India win the final again"))]
+        pipeline.discover_all = lambda *a, **k: items
+        Fetcher.fetch = lambda self, u: {"ok": True, "final_url": u, "title": "", "text": texts[u]}
+        lines, ear, crawl_log = [], logging.Handler(), logging.getLogger("crawler")
+        ear.emit = lambda r: lines.append(r.getMessage()) if r.getMessage().startswith(("kept", "dropped")) else None
+        level = crawl_log.level
+        crawl_log.addHandler(ear)
+        crawl_log.setLevel(logging.INFO)
+        try:
+            got = dict(pipeline.run(c, force_tiers=["all"], sources={"google"}))
+        finally:
+            crawl_log.removeHandler(ear)
+            crawl_log.setLevel(level)
+        ok &= check("log: kept by an exception, dropped with the reason", sorted(lines), [
+            "dropped (negative keyword: playing XI): India win the final again  (https://ex.com/o)",
+            "dropped (no full text: only 20 words extracted (paywall or video page?)): RuPay cards reach Bhutan  (https://ex.com/w)",
+            "dropped (no keyword match): A quiet day in the hills  (https://ex.com/k)",
+            "kept although it contains \"recipe\": NPCI warns on UPI fraud",
+            "kept as a short official notice (142 words): Meeting of the Regulatory Board"])
+        ok &= check("log: both kinds are counted", (got["kept_short_official"], got["kept_despite_word"], got["saved_full"]), (1, 1, 2))
+
+        # Several publishers, one story: another copy is tried only when the chosen one cannot be read.
+        same = "NPCI tightens UPI fraud rules"
+        good = {"ok": True, "text": "NPCI and UPI news." + FILLER}
+        bad = {"ok": False, "error": "HTTP 403"}
+
+        def one_story(name, pages, title=same, robots=(), before=None):
+            """pages: address -> page, first the one that is chosen (newest). Returns counts, fetched, saved urls."""
+            folder, asked = tmp / f"story-{name}", []
+            c = config.load(ROOT)
+            c.settings.update(output_dir=str(folder / "out"), data_dir=str(folder / "data"))
+            items = [cand(u, title, published=NOW - dt.timedelta(minutes=n)) for n, u in enumerate(pages)]
+
+            def fetch(self, url):
+                asked.append(url[-1])
+                if pages[url] is KeyboardInterrupt:
+                    raise KeyboardInterrupt
+                return {"final_url": url, "title": "", **pages[url]}
+            Fetcher.fetch, Fetcher.allowed = fetch, lambda self, url: url not in robots
+            Fetcher.resolve_google_news = lambda self, url: url
+            pipeline.discover_all = lambda *a, **k: list(items)
+            if before:
+                before(Store(folder / "data" / "crawler.db"), items)
+            got = dict(pipeline.run(c, force_tiers=["all"], sources={"google"}))
+            return got, "".join(asked), sorted(p.read_text(encoding="utf-8").split("\nurl: ")[1].split("\n")[0][-1]
+                                               for p in (folder / "out").rglob("*.md"))
+        a, b, d, e, f_ = (f"https://ex{n}.com/{n}" for n in "abdef")
+        ok &= check("spares: chosen article fine, others not fetched", one_story("fine", {a: good, b: good, d: good}),
+                    ({"saved_full": 1, "duplicate": 2}, "a", ["a"]))
+        ok &= check("spares: paywall, then a dead page, then saved",
+                    one_story("paywall", {a: {"ok": True, "text": "Subscribe to read."}, b: bad, d: good, e: good}),
+                    ({"no_full_text": 2, "spares_tried": 2, "saved_full": 1, "saved_from_spare": 1, "duplicate": 1}, "abd", ["d"]))
+        ok &= check("spares: chosen one blocked by robots.txt", one_story("robots", {a: good, b: good}, robots=[a]),
+                    ({"blocked": 1, "spares_tried": 1, "saved_full": 1, "saved_from_spare": 1}, "b", ["b"]))
+        ok &= check("spares: headline without a keyword, page unreadable",
+                    one_story("plain", {a: bad, b: good}, title="New limits announced for everyone from Monday"),
+                    ({"filtered": 1, "spares_tried": 1, "saved_full": 1, "saved_from_spare": 1}, "ab", ["b"]))
+        ok &= check("spares: read but rejected, others not fetched",
+                    one_story("rejected", {a: {"ok": True, "text": "United Press International reports." + FILLER}, b: good}),
+                    ({"filtered": 1, "duplicate": 1}, "a", []))
+        ok &= check("spares: never more than three", one_story("limit", {u: bad for u in (a, b, d, e, f_)}),
+                    ({"no_full_text": 4, "spares_tried": 3, "duplicate": 1}, "abde", []))
+        google = "https://news.google.com/g"
+        ok &= check("spares: a Google News link is tried last", one_story("google", {a: bad, google: good, b: good}),
+                    ({"no_full_text": 1, "spares_tried": 1, "saved_full": 1, "saved_from_spare": 1, "duplicate": 1}, "ab", ["b"]))
+        try:
+            one_story("stopped", {a: bad, b: KeyboardInterrupt, d: good}, before=lambda st, items: st.queue_put(items))
+            stopped = False
+        except KeyboardInterrupt:
+            stopped = True
+        ok &= check("spares: stopped before the spare was read, the next run reads it",
+                    (stopped, one_story("stopped", {b: good, d: good})),
+                    (True, ({"resumed": 2, "saved_full": 1, "duplicate": 1, "already_seen": 2}, "b", ["b"])))
 
         impact_term = cfg.keywords["all"]["regulation_and_policy"][0].replace(" + ", " ")
         ok &= check("impact groups survive tier consolidation",
