@@ -56,6 +56,7 @@ class Relevance:
         self.entities = [(name, [_pattern(w) for w in words]) for name, words in cfg.tag_map("entities").items()]
         self.npci = _pattern("NPCI"), _pattern("National Payments Corporation")
         self.negative = [(t, _pattern(t)) for t in cfg.negative_keywords]
+        self.off_topic = [(t, _pattern(t)) for t in cfg.negative_topics]
         self.context = [(w, _pattern(w), [_pattern(c) for c in ctx]) for w, ctx in cfg.context_required.items()]
         self.junk = [re.compile(str(p), re.IGNORECASE) for p in cfg.keywords.get("junk_titles") or []]
         self.junk_unless = [_pattern(str(w)) for w in cfg.keywords.get("junk_titles_unless") or []]
@@ -69,7 +70,8 @@ class Relevance:
         f = cfg.settings.get("filter", {})
         self.weak_needed = f.get("weak_terms_needed", 2)
         self.max_age = age_limit(f)
-        self.min_words = f.get("min_words", 150)
+        self.min_words = int(f.get("min_words", 150))
+        self.min_words_official = int(f.get("min_words_official", self.min_words))
 
     def too_old(self, published: dt.datetime | None, since: dt.datetime | None = None) -> bool:
         """Older than the look-back window of the search that found it (`since`,
@@ -82,11 +84,26 @@ class Relevance:
             return published < since
         return dt.datetime.now(dt.timezone.utc) - published > self.max_age
 
-    def negative_hit(self, text: str) -> str | None:
+    def negative_hit(self, title: str, text: str = "", keep_all: bool = False) -> str | None:
+        """The word that rules an article out, if any: a negative_keywords entry anywhere, or a
+        negative_topics entry when neither the headline nor the feed shows the story is relevant."""
+        whole = f"{title} {text}"
         for t, p in self.negative:
-            if p.search(text):
+            if p.search(whole):
                 return t
-        return None
+        if keep_all:
+            return None
+        topic = next((t for t, p in self.off_topic if p.search(whole)), None)
+        if topic is None:
+            return None
+        named = self.matched(title)
+        # Before the download (no text) an ambiguous headline word gets the benefit of the doubt.
+        return None if named and not (text and self.context_problem(whole, named)) else topic
+
+    def words_needed(self, source_type: str = "", keep_all: bool = False) -> int:
+        """Fewest words an article may have. Official notices are often short."""
+        official = keep_all or source_type in ("official", "official_global")
+        return self.min_words_official if official else self.min_words
 
     def junk_title(self, title: str) -> str | None:
         """Headline pattern from junk_titles (RBI tables, IPO allotment pages,

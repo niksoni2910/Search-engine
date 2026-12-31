@@ -144,6 +144,13 @@ general finance words from at least two different `weak_terms` lines
 (e.g. "lenders" and "interest rates"). Those articles show
 `weak_matches:` in their front matter instead of `matched_keywords:`.
 
+**What drops a relevant article:** a `negative_keywords` entry anywhere (names
+mistaken for UPI or BHIM), or a `negative_topics` entry ("recipe", "playing
+XI") when the headline itself has no keyword. Official feeds that are kept in
+full ignore `negative_topics`. An article also needs 150 words
+(`filter.min_words`), or 60 from an official feed or site
+(`filter.min_words_official`), because RBI notices are often short.
+
 **Catch-all section feeds** (Google News Business) only download items
 whose headline already contains a keyword (`needs_title_keyword: true`).
 
@@ -500,7 +507,7 @@ restarts it. Stop it with `stop_searxng.bat`.
 | Symptom | Fix |
 |---|---|
 | `--check-feeds` shows FAIL for an RBI feed | Find the current feed URL on rbi.org.in and update `feeds` in settings.yml, or remove it |
-| Lots of irrelevant articles | Add a headline pattern to `junk_titles` (checked before download), words to `negative_keywords`, or an ambiguous term to `context_required`. Pages not in English are skipped automatically (Hindi too, unless `hindi.enabled`) |
+| Lots of irrelevant articles | Add a headline pattern to `junk_titles` (checked before download), words to `negative_topics`, or an ambiguous term to `context_required`. Pages not in English are skipped automatically (Hindi too, unless `hindi.enabled`) |
 | Missing articles you expected | Add the term to a keyword group in keywords.yml; check `--stats` and the log for `filtered` reasons |
 | Everything shows `already_seen` | Expected after the first run; only new links are fetched |
 | Want to re-fetch everything | Delete `data\crawler.db` |

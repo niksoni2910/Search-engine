@@ -354,6 +354,7 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
         if existing:
             if c.extra.get("global"):
                 existing.extra["global"] = True
+            existing.keep_all = existing.keep_all or c.keep_all     # a search found this official item first
             continue
         by_url[key] = c
         unique.append(c)
@@ -384,7 +385,7 @@ class Prefetcher:
             return
         title = html.unescape(c.title or "")
         rel = self.rel
-        if (rel.too_old(c.published, c.extra.get("since")) or rel.negative_hit(title) or rel.junk_title(title)
+        if (rel.too_old(c.published, c.extra.get("since")) or rel.negative_hit(title, keep_all=c.keep_all) or rel.junk_title(title)
                 or rel.language_problem(title, c.summary or "")
                 or self.cfg.is_blocked(c.source_host or urlsplit(c.url).netloc)):
             return
@@ -441,7 +442,7 @@ def _handle(cands, cfg: Config, store: Store, rel: Relevance, fetcher: Fetcher, 
                 store.record(c.url, "old", c.title)
             continue
         c.title = html.unescape(c.title or "")
-        neg = rel.negative_hit(c.title)
+        neg = rel.negative_hit(c.title, keep_all=c.keep_all)
         if neg:
             counts["filtered"] += 1
             if not dry_run:
@@ -714,7 +715,7 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
         _rec(store, original, url, "filtered", title, problem or "no keyword match")
         counts["filtered"] += 1
         return
-    neg = rel.negative_hit(body_for_match)
+    neg = rel.negative_hit(title, f"{c.summary} {text}", c.keep_all)
     if neg:
         _rec(store, original, url, "filtered", title, f"negative keyword: {neg}")
         counts["filtered"] += 1
@@ -723,7 +724,8 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
     # Only full articles are kept. "failed" lets a later run try this link again,
     # up to fetch.max_attempts times.
     words = rel.word_count(text)
-    if not (page.get("ok") and words >= fcfg.get("min_words", 150)):
+    site = cfg.domain_type(urlsplit(page.get("final_url") or url).netloc)
+    if not (page.get("ok") and words >= rel.words_needed(site, c.keep_all)):
         if matched or weak_ok or c.keep_all:
             reason = page.get("error") or f"only {words} words extracted (paywall or video page?)"
             _rec(store, original, url, "failed", title, f"no full text: {reason}")
@@ -807,7 +809,7 @@ def _recheck(c, net, cfg, store, rel, fcfg, out_dir, counts):
     page = net.get("page") or {}
     text = page.get("text", "") if page.get("ok") else ""
     words = rel.word_count(text)
-    if not meta or words < fcfg.get("min_words", 150):
+    if not meta or words < rel.words_needed(str(meta.get("source_type") or "")):
         store.mark_checked(old_path)
         counts["recheck_unreadable"] += 1
         return

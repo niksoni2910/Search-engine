@@ -138,6 +138,10 @@ class Config:
         return [str(t) for t in self.keywords.get("negative_keywords") or []]
 
     @property
+    def negative_topics(self) -> list[str]:
+        return [str(t) for t in self.keywords.get("negative_topics") or []]
+
+    @property
     def context_required(self) -> dict[str, list[str]]:
         return {str(k): [str(x) for x in v] for k, v in (self.keywords.get("context_required") or {}).items()}
 

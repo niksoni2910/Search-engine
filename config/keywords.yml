@@ -2141,17 +2141,22 @@ context_required:
   "toll plaza": ["FASTag", "toll fee", "toll fees", "toll rate", "toll rates", "toll tax", "toll charges",
                  "toll collection", "NHAI", "IHMCL", "cashless", "MLFF", "ANPR", "annual pass", "user fee", "NETC"]   # vs crime/accident stories that only happen at a toll plaza
 
+# Things mistaken for a payment name (UPI, BHIM). An article with one of these anywhere is always dropped.
 negative_keywords:
+  - "United Press International"
+  - "UPI Almanac"
+  - "Bhim Army"
+
+# Off-topic subjects. An article with one of these in its headline or text is dropped, unless its headline
+# contains a keyword ("A recipe for UPI fraud") or it comes from a keep_all feed (RBI, Fed, ECB).
+negative_topics:
   - "box office collection"
   - "playing XI"
   - "match highlights"
   - "movie review"
   - "Bigg Boss"
-  - "United Press International"
-  - "UPI Almanac"
-  - "Bhim Army"
   - "Bhimrao Ambedkar"
-  - "Ambedkar Jayanti"
+  - "Ambedkar Jayanti"      # also a bank holiday, so a payments headline may name it
   - "horoscope"
   - "cricket score"
   - "recipe"

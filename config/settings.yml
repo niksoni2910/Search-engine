@@ -248,6 +248,8 @@ filter:
   weak_terms_needed: 2      # no keyword? keep if words from this many
                             # different weak_terms lines appear
   min_words: 150            # fewer words -> not saved; the link is retried (fetch.max_attempts)
+  min_words_official: 60    # the same for keep_all feeds and official sites (domains in keywords.yml), whose
+                            # notices are often short; pages that only link to a document have about 30
   title_similarity: 0.85    # titles this similar count as the same story
   similarity_window_days: 3
 

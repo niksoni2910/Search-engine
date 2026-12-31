@@ -228,6 +228,36 @@ def main() -> int:
         ]
         for name, text, want in cases:
             ok &= check(f"match: {name}", kept(text), want)
+        # Off-topic words do not drop a story whose headline is about payments; mistaken names always do.
+        for name, args, want in [
+            ("NPCI headline, 'recipe' in the text", ("NPCI warns on new UPI fraud", "A recipe for disaster, banks say."), None),
+            ("the word and a keyword in the headline", ("A recipe for UPI fraud",), None),
+            ("bank holiday", ("Bank holiday on Ambedkar Jayanti: UPI to work", "NPCI said payments continue."), None),
+            ("official feed", ("Governor's speech", "There is no single recipe for stability.", True), None),
+            ("plain recipe page", ("Paneer recipe in ten minutes", "Pay with UPI at the store."), "recipe"),
+            ("sport, sponsor in the text", ("India win the final", "The playing XI wore RuPay shirts."), "playing XI"),
+            ("ambiguous name without context", ("BHIM Rao remembered on Ambedkar Jayanti", "People gathered in the city."), "Ambedkar Jayanti"),
+            ("news agency, payments headline", ("UPI payments poll", "United Press International asked readers."), "United Press International"),
+            ("news agency in an official feed", ("Notice", "United Press International", True), "United Press International"),
+        ]:
+            ok &= check(f"negative: {name}", rel.negative_hit(*args), want)
+
+        # Short notices are kept from official feeds and sites only, and pages with next to no text never are.
+        def short_page(url, words, keep_all=False, title="Meeting of the Payments Regulatory Board"):
+            c = config.load(ROOT)
+            folder = tmp / f"short-{url[-1]}-{words}-{keep_all}"
+            c.settings.update(output_dir=str(folder / "out"), data_dir=str(folder / "data"))
+            item = cand(url, title)
+            item.keep_all = keep_all
+            pipeline.discover_all = lambda *a, **k: [item]
+            Fetcher.fetch = lambda self, u: {"ok": True, "final_url": u, "title": "", "text": "payments " * words}
+            return dict(pipeline.run(c, force_tiers=["all"], sources={"google"}))
+        kept_, dropped_ = {"saved_full": 1}, {"no_full_text": 1}
+        ok &= check("short notices: RBI site, kept feed, news site, RBI page with almost no text, long enough news",
+                    [short_page("https://www.rbi.org.in/a", 142), short_page("https://ex.com/b", 142, True),
+                     short_page("https://ex.com/c", 142), short_page("https://www.rbi.org.in/d", 31, True),
+                     short_page("https://ex.com/e", 150)], [kept_, kept_, dropped_, dropped_, kept_])
+
         impact_term = cfg.keywords["all"]["regulation_and_policy"][0].replace(" + ", " ")
         ok &= check("impact groups survive tier consolidation",
                     "regulation_and_policy" in rel.impact_areas(impact_term), True)
