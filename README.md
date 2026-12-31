@@ -46,8 +46,9 @@ and Indian finance groups, including when SearXNG is unavailable. Every eligible
 per-run article cap. Downloads use six workers and remain polite to each
 site (at least 3 seconds between requests to the same site).
 Only one crawler runs at a time: a second one started meanwhile stops with
-"another run is in progress" (`data\crawler.lock`; a lock older than six
-hours is treated as left over from a crash). Since article downloads are
+"another run is in progress" (`data\crawler.lock`; Windows releases
+the lock when the crawler ends, even after a crash or power cut, so the file
+staying behind is normal and blocks nothing). Since article downloads are
 uncapped, an unusually large run can outlast the 3-hour schedule; the next
 scheduled start will be refused rather than overlap it.
 
@@ -104,11 +105,20 @@ Keywords in `config\keywords.yml` are searched in two pools:
 checked against the time that query last ran, with a 30-minute overlap and
 a 4-hour limit (`filter.max_age_hours`). If Google News is used as the
 fallback, its RSS query also uses Google's `when:` operator. Links already
-handled are skipped. Feeds use the same 4-hour limit. Links found on an
-earlier run are discarded, not fetched later.
+handled are skipped. Feeds use the same 4-hour limit.
 A page dated only by day (no time) counts as the end of that day. There is
-no per-run download cap; any links already queued by an older capped run
-are still picked up.
+no per-run download cap.
+
+**Interrupted runs are picked up.** Every link found is kept in
+`data\crawler.db` until it has a result. If a run is cut short (crash, power
+cut, closed window), just start the crawler again: it first finishes the
+links that were left, then searches, skipping searches completed within the
+last hour (all are repeated if you use `--sources`). Links are kept for 24 hours
+(`filter.queue_hours`), and dropped after three runs have started on them.
+The 4-hour limit is counted from the start of the run that found the article.
+The log of the next run says when the unfinished run started, how many links
+were left, and which links were dropped. An error or Ctrl+C is logged by the
+run itself.
 
 If Google News is used as fallback, international groups use its US
 edition and the rest use India. SearXNG searches both pools with the

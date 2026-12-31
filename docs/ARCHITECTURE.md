@@ -55,7 +55,7 @@ flowchart LR
 
 ## Crawl
 
-`crawl.py` is the entry point. `crawler/pipeline.py` runs one pass: discover, dedupe, fetch, extract, filter, save. Only one crawl runs at a time (`data/crawler.lock`). A lock older than six hours is taken over.
+`crawl.py` is the entry point. `crawler/pipeline.py` runs one pass: discover, dedupe, fetch, extract, filter, save. Only one crawl runs at a time (`data/crawler.lock`). The operating system holds the lock and releases it when the process ends, even after a crash; the file itself stays behind and blocks nothing.
 
 ### Discover
 
@@ -69,7 +69,7 @@ Each keyword looks back to the last time that same query ran, with a 30-minute o
 
 ### Dedupe, fetch, filter, save
 
-`crawler/store.py` keeps `data/crawler.db`, a SQLite record of every link already handled. Near-duplicate headlines are skipped as well. Known articles can be downloaded again, at most once per `versions.recheck_hours`, and saved as `<name>-v2.md` when the text has changed enough. Older files are left in place.
+`crawler/store.py` keeps `data/crawler.db`, a SQLite record of every link already handled. Its `queue` table holds links that were found but have no result yet: a link goes in as soon as its search finishes and leaves when it is saved, filtered or failed. If a run is cut short, the next one finishes what is left before it searches, and does not repeat searches the interrupted run completed within the last hour (unless `--sources` is given). Leftover links are dropped after `filter.queue_hours` (24), or after three runs have started on them. An article's age is judged from the start of the run that found it, so it does not expire while it waits. Near-duplicate headlines are skipped as well. Known articles can be downloaded again, at most once per `versions.recheck_hours`, and saved as `<name>-v2.md` when the text has changed enough. Older files are left in place.
 
 `crawler/fetch.py` downloads pages. It honours `robots.txt`, waits between requests to the same site, and identifies itself with `fetch.user_agent`. Google News links are decoded to the publisher URL one at a time. Trafilatura extracts the article text. When a page has almost no text but shows a PDF in a frame, as SEBI's circulars and orders do, the PDF is downloaded under the same rules and read with `pypdf` (up to 60 pages and 15 MB; a scanned PDF has no text and is not saved). Feed dates with no time, such as SEBI's "24 Dec, 2026 +0530", count as the end of that day. A page without full text (paywalled, blocked or too short) is not saved; it is recorded as failed and retried up to `fetch.max_attempts`.
 

@@ -72,13 +72,15 @@ class Relevance:
         self.min_words = f.get("min_words", 150)
 
     def too_old(self, published: dt.datetime | None, since: dt.datetime | None = None) -> bool:
-        """Older than the look-back window of the search that found it
-        (`since`), or older than max_age_days in any case."""
+        """Older than the look-back window of the search that found it (`since`,
+        itself limited to max_age_hours before that run started), or without
+        one, older than that limit now. Judging by the window means an article
+        does not become too old while it waits for a slow or interrupted run."""
         if not published:
             return False  # unknown date -> give it the benefit of the doubt
-        if dt.datetime.now(dt.timezone.utc) - published > self.max_age:
-            return True
-        return since is not None and published < since
+        if since is not None:
+            return published < since
+        return dt.datetime.now(dt.timezone.utc) - published > self.max_age
 
     def negative_hit(self, text: str) -> str | None:
         for t, p in self.negative:

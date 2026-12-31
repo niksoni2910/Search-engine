@@ -68,7 +68,7 @@
 <p><code>crawler/config.py</code> loads both YAML files. Keyword groups fall into two pools, <code>hot</code> and <code>all</code>, and both are searched on every run. <code>A + B</code> terms are searched together and match an article containing both.</p>
 
 <h2 id="crawl">Crawl</h2>
-<p><code>crawl.py</code> is the entry point; <code>crawler/pipeline.py</code> runs one pass. Only one crawl runs at a time (<code>data/crawler.lock</code>; a lock older than six hours is taken over).</p>
+<p><code>crawl.py</code> is the entry point; <code>crawler/pipeline.py</code> runs one pass. Only one crawl runs at a time (<code>data/crawler.lock</code>; the operating system releases the lock when the process ends, even after a crash).</p>
 <h3>Discover (<code>crawler/discover.py</code>)</h3>
 <ul>
   <li><b>SearXNG</b> (Docker, <code>127.0.0.1:8888</code>): a JSON search for every keyword.</li>

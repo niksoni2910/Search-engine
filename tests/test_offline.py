@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import datetime as dt
 import shutil
+import sqlite3
+import subprocess
 import sys
 import threading
 import tempfile
@@ -69,6 +71,51 @@ def run_pipeline(cfg):
     Fetcher.allowed = lambda self, url: not url.endswith("/robots")
     Fetcher.fetch = lambda self, url: {"ok": True, "text": PAGES.get(url, ""), "title": "", "final_url": url}
     return dict(pipeline.run(cfg, force_tiers=["all"], sources={"google"}))
+
+
+# A crawl of three feed items that dies without any clean-up (os._exit), as in a power cut.
+CRASH = """
+import os, sys
+from pathlib import Path
+sys.path[:0] = [sys.argv[1], sys.argv[1] + "/tests"]
+import test_offline as t
+from crawler import pipeline
+when, real_save, real_rec = sys.argv[3], pipeline.save_article, pipeline._rec
+def save(*a, **k):
+    real_save(*a, **k)
+    os._exit(9)
+def rec(*a, **k):
+    real_rec(*a, **k)
+    os._exit(9)
+if when == "saved":
+    pipeline.save_article = save
+elif when == "recorded":
+    pipeline._rec = rec
+t.crawl_feed(Path(sys.argv[2]), t.STORIES, crash_in_search=when == "searching")
+"""
+STORIES = [("https://ex.com/r1", "UPI payments record high"), ("https://ex.com/r2", "NPCI board names new members"),
+           ("https://ex.com/r3", "RuPay cards launched in Nepal")]
+
+
+def crawl_feed(folder, stories, crash_in_search=False, text="UPI payments news." + FILLER):
+    """One run over a fake feed with the real discover_all. The page address is part of the text."""
+    import os
+    cfg = config.load(ROOT)
+    cfg.settings.update(output_dir=str(folder / "out"), data_dir=str(folder / "data"),
+                        feeds=[{"name": "one", "url": "x"}, {"name": "two", "url": "x"}])
+
+    def feed(name, *a):
+        if name == "two" and crash_in_search:
+            os._exit(9)
+        return [cand(u, t) for u, t in stories] if name == "one" else []
+    before = pipeline.discover_all, pipeline.discover.from_feed, Fetcher.fetch, Fetcher.allowed
+    pipeline.discover_all, pipeline.discover.from_feed = REAL_DISCOVER_ALL, feed
+    Fetcher.allowed = lambda self, url: True
+    Fetcher.fetch = lambda self, url: {"ok": True, "final_url": url, "title": "", "text": text}
+    try:
+        return dict(pipeline.run(cfg, sources={"feeds"}))
+    finally:
+        pipeline.discover_all, pipeline.discover.from_feed, Fetcher.fetch, Fetcher.allowed = before
 
 
 def check(name, got, want):
@@ -395,8 +442,106 @@ def main() -> int:
             pipeline.discover.from_google_news = original_google
             pipeline.discover.searxng_check = original_searxng_check
         ok &= check("Google News searches only the configured groups", limited_seen, [("NPCI", "hot")])
-        ok &= check("a finished search does not leave links for the next run",
-                    limited_store.queue_take(3, remove=False), [])
+        waiting = limited_store.queue_waiting()
+        ok &= check("links of a finished search wait in the queue, with their dates",
+                    [(d["url"], d["published"], d["extra"]["since"]) for d in waiting],
+                    [("https://ex.com/npci-kept", NOW, NOW)])
+
+        # The queue: a result removes a link, handled links do not enter, and leftovers are not kept for ever.
+        q = limited_store
+        q.record("https://ex.com/npci-kept", "filtered")
+        q.queue_put([cand("https://ex.com/npci-kept", "again"), cand("https://ex.com/a", "a"), cand("https://ex.com/b", "b")])
+        ok &= check("handled links leave the queue and stay out", [d["url"][-1] for d in q.queue_waiting()], ["a", "b"])
+        q.db.execute("UPDATE queue SET added = ? WHERE url_hash = ?",
+                     ((NOW - dt.timedelta(hours=25)).isoformat(timespec="seconds"), pipeline.url_hash("https://ex.com/a")))
+        q.queue_put([cand("https://ex.com/a", "a")])      # found again: still the old link
+        ok &= check("a link found over 24 hours ago is dropped", (q.queue_expire(24, 3), [d["url"][-1] for d in q.queue_waiting()]),
+                    ([("a", "https://ex.com/a", True)], ["b"]))
+        for _ in range(3):
+            q.queue_try("https://ex.com/b")
+        ok &= check("a link started again three times is dropped", (q.queue_expire(24, 3), q.queue_count()),
+                    ([("b", "https://ex.com/b", False)], 0))
+        old_db = sqlite3.connect(tmp / "older.db")
+        old_db.execute("CREATE TABLE queue (url_hash TEXT PRIMARY KEY, data TEXT, added TEXT)")
+        old_db.commit()
+        old_db.close()
+        older = Store(tmp / "older.db")
+        older.queue_put([cand("https://ex.com/a", "a")])
+        ok &= check("a database from before the queue counted tries still works", len(older.queue_waiting()), 1)
+
+        # A crawl killed at each stage: the next run finishes its links, and saves nothing twice.
+        for when, want in (("searching", {"resumed": 3, "saved_full": 3}),
+                           ("saved", {"resumed": 3, "already_saved": 1, "saved_full": 2}),
+                           ("recorded", {"resumed": 2, "saved_full": 2})):
+            folder = tmp / f"killed-{when}"
+            code = subprocess.run([sys.executable, "-X", "utf8", "-c", CRASH, str(ROOT), str(folder), when],
+                                  capture_output=True, timeout=120).returncode
+            got = crawl_feed(folder, [])
+            store_ = Store(folder / "data" / "crawler.db")
+            ok &= check(f"killed while {when}: the next run finishes the links", (code, got), (9, want))
+            ok &= check(f"killed while {when}: three files, nothing left over",
+                        (len(list((folder / "out").rglob("*.md"))), store_.queue_count(), store_.stats()), (3, 0, {"saved": 3}))
+            ok &= check(f"killed while {when}: the run after that starts clean", crawl_feed(folder, []), {})
+
+        # What the log says about an interruption, and about links given up.
+        import logging
+        folder, said = tmp / "logged", []
+        store_ = Store(folder / "data" / "crawler.db")
+        store_.run_started(dt.datetime(2026, 12, 30, 9, 9, tzinfo=dt.timezone.utc))
+        store_.queue_put([cand("https://ex.com/o1", "Old story"), cand("https://ex.com/t1", "Tried story"),
+                          cand("https://ex.com/ok", "UPI payments grow")])
+        store_.db.execute("UPDATE queue SET added = '2026-01-01' WHERE data LIKE '%Old story%'")
+        store_.db.execute("UPDATE queue SET tries = 3 WHERE data LIKE '%Tried story%'")
+        store_.db.commit()
+        listener = logging.Handler()
+        listener.emit = lambda r: said.append(r.getMessage()) if r.levelno >= logging.WARNING or "dropped" in r.msg else None
+        crawl_log = logging.getLogger("crawler")
+        level = crawl_log.level
+        crawl_log.addHandler(listener)
+        crawl_log.setLevel(logging.INFO)
+        try:
+            got = crawl_feed(folder, [])
+            first_said, said[:] = list(said), []
+            crawl_feed(folder, [])
+        finally:
+            crawl_log.removeHandler(listener)
+            crawl_log.setLevel(level)
+        ok &= check("the log reports an unfinished run and the links given up", (first_said, got.get("dropped")),
+                    (["the run started 30 Dec 14:39 IST did not finish; 3 links left",
+                      "dropped 2 leftover links: 1 over 24 hours old, 1 after 3 tries",
+                      "dropped: Old story  (https://ex.com/o1)", "dropped: Tried story  (https://ex.com/t1)"], 2))
+        ok &= check("a run after a finished one reports nothing", said, [])
+
+        # An error or Ctrl+C reaches the log file, not only the screen.
+        for error, want_code, want in (("RuntimeError('disk full')", 1, ("crawler stopped by an error", "RuntimeError: disk full")),
+                                       ("KeyboardInterrupt()", 130, ("crawler stopped by the user (Ctrl+C)",))):
+            folder = tmp / f"stopped-{want_code}"
+            folder.mkdir()
+            shutil.copy(ROOT / "config" / "keywords.yml", folder)
+            (folder / "settings.yml").write_text(yaml.safe_dump({
+                "output_dir": str(folder / "out"), "data_dir": str(folder / "data"), "log_dir": str(folder / "logs")}), encoding="utf-8")
+            code = subprocess.run([sys.executable, "-X", "utf8", "-c", "import sys; sys.path.insert(0, sys.argv.pop(1)); import crawl\n"
+                                   f"def run(*a, **k): raise {error}\ncrawl.pipeline.run = run\nsys.exit(crawl.main())",
+                                   str(ROOT), "--config", str(folder)], capture_output=True, timeout=120).returncode
+            text = "".join(p.read_text(encoding="utf-8") for p in (folder / "logs" / "crawler").glob("*.log"))
+            ok &= check(f"logged: {want[0]}", (code, [w in text for w in want]), (want_code, [True] * len(want)))
+
+        # After an interruption, searches it finished within the hour are not repeated.
+        skip_cfg, skip = config.load(ROOT), Store(tmp / "skip.db")
+        everything = len(pipeline.pick_queries(skip_cfg, skip, ["hot"])[0])
+        ago = {m: dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=m) for m in (20, 40, 80, 100, 120)}
+        for name, m in (("NPCI", 20), ("NPCI circular", 80), ("NPCI board", 120)):
+            skip.searched("en-IN|" + name)
+            skip.commit_searched(ago[m])
+
+        def skipped(cut_short):
+            left = {x[0] for x in pipeline.pick_queries(skip_cfg, skip, ["hot"], cut_short)[0]}
+            return sorted({"NPCI", "NPCI circular", "NPCI board"} - left), everything - len(left)
+        ok &= check("searches just finished are skipped only after an interruption",
+                    (skipped(None), skipped(ago[100]), skipped(ago[20])), (([], 0), (["NPCI"], 1), ([], 0)))
+        ok &= check("the first of several interrupted runs counts, a finished one does not",
+                    (skip.run_started(ago[40]), skip.run_started(ago[20]) == ago[40].replace(microsecond=0),
+                     skip.run_finished(), skip.run_started(ago[20])), (None, True, None, None))
 
         # Parallel downloads still keep the pause between two requests to one site.
         import time
@@ -421,7 +566,33 @@ def main() -> int:
                     second = "started"
             except AlreadyRunning:
                 second = "refused"
-        ok &= check("second run refused while one is running", (second, lock.exists()), ("refused", False))
+        ok &= check("second run refused while one is running", second, "refused")
+        with run_lock(lock):
+            pass                # released at the end of the block, though the file stays
+        holder = subprocess.Popen(
+            [sys.executable, "-c", "import os, sys, time; sys.path.insert(0, sys.argv[1]); from pathlib import Path\n"
+             "from crawler.runlock import run_lock\n"
+             "with run_lock(Path(sys.argv[2])): print(os.getpid(), flush=True); time.sleep(60)", str(ROOT), str(lock)],
+            stdout=subprocess.PIPE, text=True)
+        try:
+            holder_pid = holder.stdout.readline().strip()     # not holder.pid: in a Windows .venv that is only a launcher
+            try:
+                with run_lock(lock):
+                    while_held = "started"
+            except AlreadyRunning as e:
+                while_held = f"pid {holder_pid} " in str(e)      # says who holds it
+        finally:
+            holder.kill()
+            holder.wait()
+        for _ in range(50):         # the system lets go of a killed process's lock within moments
+            try:
+                with run_lock(lock):
+                    after = "started"
+                break
+            except AlreadyRunning:
+                after = "refused"
+                time.sleep(0.1)
+        ok &= check("lock held by another process, then that process killed", (while_held, after), (True, "started"))
 
         # Catch-all feed items need a keyword in the headline; undated links
         # whose page turns out to be old, or has no date at all, are dropped.
@@ -490,6 +661,9 @@ def main() -> int:
         ok &= check("published inside / before the search's window",
                     (rel4.too_old(NOW - dt.timedelta(hours=2), three_h), rel4.too_old(NOW - dt.timedelta(hours=5), three_h)),
                     (False, True))
+        ok &= check("an article that was new when its run started stays so while it waits",
+                    (rel4.too_old(NOW - dt.timedelta(hours=9), NOW - dt.timedelta(hours=10)),
+                     rel4.too_old(NOW - dt.timedelta(hours=9))), (False, True))
         today = pipeline._ist_end_of_day(dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date().isoformat())
         ok &= check("a page dated only 'today' is kept, 'yesterday' is not",
                     (rel4.too_old(today, three_h), rel4.too_old(today - dt.timedelta(days=1), three_h)), (False, True))

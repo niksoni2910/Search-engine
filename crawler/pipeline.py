@@ -19,14 +19,17 @@ from . import contacts, discover, taxonomy
 from .config import TIERS, Config
 from .fetch import Fetcher
 from .relevance import Relevance, age_limit
-from .save import save_article
+from .save import find_saved, save_article
 from .store import Store, clean_url, norm_title, titles_similar, url_hash
 
 log = logging.getLogger("crawler")
 
 
-def pick_queries(cfg: Config, store: Store, force_tiers: list[str] | None):
-    """Return all queries and the active pools, or only explicitly selected pools."""
+def pick_queries(cfg: Config, store: Store, force_tiers: list[str] | None, cut_short: dt.datetime | None = None):
+    """Return all queries and the active pools, or only explicitly selected pools.
+
+    cut_short: when an interrupted run started. Searches finished since then are
+    left out if they are under an hour old: their links are in the queue."""
     s = cfg.settings
     queries: list[tuple[str, str, str, str, dt.datetime]] = []
     due: list[str] = []
@@ -52,6 +55,12 @@ def pick_queries(cfg: Config, store: Store, force_tiers: list[str] | None):
     if h.get("enabled") and (force_tiers is None or "hindi" in force_tiers):
         due.append("hindi")
         queries += [window(t, "hindi", "hi-IN") for t in cfg.hindi_terms]
+
+    if cut_short:
+        recent = max(cut_short, dt.datetime.now(dt.timezone.utc) - RESUME_SKIP_SEARCHES)
+        before = len(queries)
+        queries = [q for q in queries if (store.last_searched(f"{q[2]}|{q[0]}") or recent) <= recent]
+        log.info("skipping %d searches the interrupted run had just finished", before - len(queries))
 
     log.info("search pools this run: %s (%d queries)", ", ".join(due) or "none", len(queries))
     return queries, due
@@ -100,6 +109,8 @@ def run_since(cfg: Config, store: Store) -> dt.datetime:
     return max(since, now - age_limit(f))
 
 
+RESUME_MAX_TRIES = 3         # runs that may start again on a leftover link before it is given up
+RESUME_SKIP_SEARCHES = dt.timedelta(hours=1)    # after an interruption, searches this recent are not repeated
 GOOGLE_MAX_FAILURES = 5      # in a row: Google is refusing, more requests only prolong it
 
 
@@ -119,11 +130,14 @@ def _google_allows(cfg: Config, query: str) -> bool:
     return any(group in groups for _, group in cfg.term_groups().get(query.lower(), ()))
 
 
-def _keep_found(store: Store, got: list, key: str, dry_run: bool) -> None:
-    """Remember that one search finished. Links are not kept for a later run."""
-    if dry_run or not key:
+def _keep_found(store: Store, got: list, key: str, dry_run: bool, max_attempts: int = 2) -> None:
+    """Remember the links of one finished search, then that it finished, so an interrupted run loses neither.
+    Fixed feeds have no key: they are read again on every run."""
+    if dry_run:
         return
-    store.note_search(key)
+    store.queue_put(got, max_attempts)
+    if key:
+        store.note_search(key)
 
 
 def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] | None = None,
@@ -134,6 +148,7 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
     on_found: told about each keyword search's links as they arrive, from the
     searching threads, so that downloading can start before searching ends."""
     s = cfg.settings
+    max_attempts = s["fetch"].get("max_attempts", 2)
 
     def use(name: str, enabled: bool) -> bool:
         return enabled if sources is None else name in sources
@@ -214,7 +229,7 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
                 searched.append(f"{lang}|{q}")
                 failures = 0
                 found += got
-                _keep_found(store, got, f"{lang}|{q}", dry_run)
+                _keep_found(store, got, f"{lang}|{q}", dry_run, max_attempts)
                 log.debug("google news %-40s -> %d", q, len(got))
             except Exception as e:
                 log.warning("google news query failed [%s]: %s", q, e)
@@ -259,7 +274,7 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
                     g.extra["since"] = since
                 announce(got)
                 found += got
-                _keep_found(store, got, f"{lang}|{q}", dry_run)
+                _keep_found(store, got, f"{lang}|{q}", dry_run, max_attempts)
                 log.debug("searxng %-40s -> %d", q, len(got))
             except Exception as e:
                 back_up(query)
@@ -323,6 +338,7 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
                 g.extra["since"] = feeds_since
                 if feed.get("needs_title_keyword"):
                     g.extra["needs_title_keyword"] = True
+            _keep_found(store, got, "", dry_run, max_attempts)
             cands += got
             log.debug("feed %-40s -> %d", feed["name"], len(got))
         except Exception as e:
@@ -381,12 +397,153 @@ class Prefetcher:
                         titles_similar(nt, other, self.title_sim) for other in self.titles):
                     return
                 self.titles.append(nt)
-            self.futures[key] = self.pool.submit(_download, c, self.cfg, self.fetcher, self.decode_gate)
+            self.futures[key] = self.pool.submit(self._fetch, c)
+
+    def _fetch(self, c) -> dict:
+        if c.extra.get("resumed"):
+            self.store.queue_try(c.url)
+        return _download(c, self.cfg, self.fetcher, self.decode_gate)
 
     def take(self, c):
         """The download of this link: the one already started, or a new one."""
         early = None if c.extra.get("recheck") else self.futures.get(clean_url(c.url))
-        return early or self.pool.submit(_download, c, self.cfg, self.fetcher, self.decode_gate)
+        return early or self.pool.submit(self._fetch, c)
+
+
+def _handle(cands, cfg: Config, store: Store, rel: Relevance, fetcher: Fetcher, early: Prefetcher,
+            counts: Counter, dry_run: bool = False) -> None:
+    """Everything that happens to found links: the checks before downloading, then fetch, extract, filter, save."""
+    s = cfg.settings
+    fcfg = s.get("filter", {})
+    max_attempts = s["fetch"].get("max_attempts", 2)
+    out_dir = cfg.path("output_dir")
+
+    # ---------- cheap checks before fetching anything ----------
+    todo = []
+    vcfg = s.get("versions", {})
+    rechecks = []   # known articles to download again, in case a new version came out
+    for c in cands:
+        if store.is_done(c.url, max_attempts):
+            prev = None
+            if vcfg.get("enabled", True) and len(rechecks) < int(vcfg.get("max_per_run", 100)):
+                prev = store.recheck_due(c.url, float(vcfg.get("recheck_hours", 12)), float(vcfg.get("recheck_days", 3)))
+            if prev:
+                c.extra["recheck"] = prev
+                rechecks.append(c)
+            else:
+                counts["already_seen"] += 1
+                if not dry_run:
+                    store.queue_drop(c.url)
+            continue
+        if rel.too_old(c.published, c.extra.get("since")):
+            counts["old"] += 1
+            if not dry_run:
+                store.record(c.url, "old", c.title)
+            continue
+        c.title = html.unescape(c.title or "")
+        neg = rel.negative_hit(c.title)
+        if neg:
+            counts["filtered"] += 1
+            if not dry_run:
+                store.record(c.url, "filtered", c.title, f"negative keyword: {neg}")
+            continue
+        junk = rel.junk_title(c.title)
+        if junk:
+            counts["junk_title"] += 1
+            if not dry_run:
+                store.record(c.url, "filtered", c.title, f"junk headline: {junk}")
+            continue
+        lang = rel.language_problem(c.title, c.summary or "")
+        if lang:
+            counts["not_english"] += 1
+            if not dry_run:
+                store.record(c.url, "filtered", c.title, lang)
+            continue
+        host = c.source_host or urlsplit(c.url).netloc
+        if cfg.is_blocked(host):
+            counts["blocked_site"] += 1
+            if not dry_run:
+                store.record(c.url, "filtered", c.title, f"blocked site: {host}")
+            continue
+        todo.append(c)
+
+    # Catch-all section feeds: only headlines that already contain a keyword.
+    kept = []
+    for c in todo:
+        c.extra["title_hit"] = bool(rel.matched(f"{c.title} {c.summary}")) or c.keep_all
+        if c.extra.get("needs_title_keyword") and not c.extra["title_hit"]:
+            counts["skipped_no_keyword"] += 1
+            if not dry_run:
+                store.record(c.url, "filtered", c.title, "section feed item without a keyword in the headline")
+            continue
+        kept.append(c)
+    todo = kept
+
+    # Fetch the most promising links first: official feeds, headline already
+    # contains a keyword, direct URLs before Google News redirects, NPCI core
+    # searches, then newest first.
+    tier_rank = {"hot": 0, "all": 1, "feed": 2, "hindi": 3}
+    todo.sort(key=lambda c: (not c.keep_all, not c.extra["title_hit"], "news.google.com" in c.url,
+                             tier_rank.get(c.tier, 5), -(c.published.timestamp() if c.published else 0)))
+
+    # Deduplicate near-identical headlines before downloading so duplicate URLs
+    # from multiple searches or aggregators don't waste fetch/decode slots.
+    title_sim = float(fcfg.get("title_similarity", 0.85))
+    sim_window = int(fcfg.get("similarity_window_days", 3))
+    deduped_todo = []
+    batch_titles: list[tuple[str, str]] = []
+    for c in todo:
+        dup = store.similar_title(c.title, title_sim, sim_window) if c.title else None
+        if not dup and c.title:
+            nt = norm_title(c.title)
+            if len(nt) >= 20:
+                for other_url, other_nt in batch_titles:
+                    if titles_similar(nt, other_nt, title_sim):
+                        dup = other_url
+                        break
+                if not dup:
+                    batch_titles.append((c.url, nt))
+        if dup:
+            counts["duplicate"] += 1
+            if not dry_run:
+                store.record(c.url, "duplicate", c.title, f"same story as {dup}")
+            continue
+        deduped_todo.append(c)
+    todo = deduped_todo
+
+    if dry_run:
+        for c in todo:
+            mark = "+" if c.extra.get("title_hit") else "?"
+            log.info("[dry-run] %s %s  (%s)", mark, c.title, c.source_name or c.source_host or c.found_via)
+        counts["would_fetch"] = len(todo)
+        counts["would_recheck"] = len(rechecks)
+        log.info("[dry-run] '+' = headline has a keyword; '?' = decided after reading the article")
+        log.info("[dry-run] summary: %s", dict(counts))
+        return
+
+    todo += rechecks
+
+    # ---------- fetch, extract, filter, save ----------
+    # Downloads run in parallel threads (still polite per site); checking
+    # and saving stay on this thread, in the order above.
+    started = time.time()
+    futures = [early.take(c) for c in todo]
+    for i, (c, fut) in enumerate(zip(todo, futures), 1):
+        if i % 50 == 0:
+            left = (time.time() - started) / i * (len(todo) - i)
+            log.info("articles: %d/%d done, about %d min left", i, len(todo), round(left / 60))
+        try:
+            if c.extra.get("recheck"):
+                _recheck(c, fut.result(), cfg, store, rel, fcfg, out_dir, counts)
+            else:
+                _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, fut.result())
+        except Exception as e:  # never let one bad page stop the run
+            log.exception("unexpected error on %s", c.url)
+            if c.extra.get("recheck"):
+                counts["recheck_error"] += 1   # the saved article's record stays as it was
+            else:
+                store.record(c.url, "failed", c.title, f"unexpected: {e.__class__.__name__}")
+                counts["failed"] += 1
 
 
 def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False,
@@ -397,12 +554,17 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
     rel = Relevance(cfg)
     fcfg = s.get("filter", {})
     max_attempts = s["fetch"].get("max_attempts", 2)
-    out_dir = cfg.path("output_dir")
     ua = s["fetch"]["user_agent"]
     counts: Counter = Counter()
 
     started_at = dt.datetime.now(dt.timezone.utc)
-    queries, due = pick_queries(cfg, store, force_tiers)
+    cut_short = None if dry_run else store.run_started(started_at)
+    if cut_short:       # a killed run cannot log its own end, so the next one does
+        log.warning("the run started %s did not finish; %d links left",
+                    cut_short.astimezone(dt.timezone(dt.timedelta(hours=5, minutes=30))).strftime("%d %b %H:%M IST"),
+                    store.queue_count())
+    # A run told which sources to use repeats every search: the other run may have used different ones.
+    queries, due = pick_queries(cfg, store, force_tiers, cut_short if sources is None else None)
     if sources is not None:
         log.info("sources this run: %s", ", ".join(sorted(sources)))
     feeds_since = run_since(cfg, store)
@@ -414,143 +576,36 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
     decode_gate = threading.Semaphore(max(1, int(s["fetch"].get("google_decode_workers", 1))))
     pool = ThreadPoolExecutor(max_workers=workers)
     try:
+        # What an interrupted run had found but not finished comes first.
+        if dry_run:
+            if store.queue_count():
+                log.info("[dry-run] %d links of an interrupted run are waiting", store.queue_count())
+        else:
+            hours = float(fcfg.get("queue_hours", 24))
+            dropped = store.queue_expire(hours, RESUME_MAX_TRIES)
+            if dropped:
+                old = sum(too_old for _, _, too_old in dropped)
+                log.warning("dropped %d leftover links: %d over %g hours old, %d after %d tries",
+                            len(dropped), old, hours, len(dropped) - old, RESUME_MAX_TRIES)
+                for title, url, _ in dropped:
+                    log.info("dropped: %s  (%s)", title, url)
+                counts["dropped"] = len(dropped)
+            left = [discover.Candidate(**d) for d in store.queue_waiting()]
+            if left:
+                log.info("finishing %d links of an interrupted run first", len(left))
+                for c in left:
+                    c.extra["resumed"] = True
+                counts["resumed"] = len(left)
+                _handle(left, cfg, store, rel, fetcher,
+                        Prefetcher(cfg, store, rel, fetcher, pool, decode_gate, max_attempts), counts)
+
         early = Prefetcher(cfg, store, rel, fetcher, pool, decode_gate, max_attempts)
         head_start = not dry_run and s["fetch"].get("download_while_searching", True)
         cands = discover_all(cfg, store, queries, ua, sources, feeds_since, dry_run,
                              on_found=early.offer if head_start else None)
-        # Links found on an earlier run are not fetched later. Only this run's
-        # results, and only those inside the age limit, are downloaded.
-        discarded = store.queue_clear()
-        if discarded and not dry_run:
-            log.info("discarded %d links left from an earlier run", discarded)
-
-        # ---------- cheap checks before fetching anything ----------
-        todo = []
-        vcfg = s.get("versions", {})
-        rechecks = []   # known articles to download again, in case a new version came out
-        for c in cands:
-            if store.is_done(c.url, max_attempts):
-                prev = None
-                if vcfg.get("enabled", True) and len(rechecks) < int(vcfg.get("max_per_run", 100)):
-                    prev = store.recheck_due(c.url, float(vcfg.get("recheck_hours", 12)), float(vcfg.get("recheck_days", 3)))
-                if prev:
-                    c.extra["recheck"] = prev
-                    rechecks.append(c)
-                else:
-                    counts["already_seen"] += 1
-                    if not dry_run:
-                        store.queue_drop(c.url)
-                continue
-            if rel.too_old(c.published, c.extra.get("since")):
-                counts["old"] += 1
-                if not dry_run:
-                    store.record(c.url, "old", c.title)
-                continue
-            c.title = html.unescape(c.title or "")
-            neg = rel.negative_hit(c.title)
-            if neg:
-                counts["filtered"] += 1
-                if not dry_run:
-                    store.record(c.url, "filtered", c.title, f"negative keyword: {neg}")
-                continue
-            junk = rel.junk_title(c.title)
-            if junk:
-                counts["junk_title"] += 1
-                if not dry_run:
-                    store.record(c.url, "filtered", c.title, f"junk headline: {junk}")
-                continue
-            lang = rel.language_problem(c.title, c.summary or "")
-            if lang:
-                counts["not_english"] += 1
-                if not dry_run:
-                    store.record(c.url, "filtered", c.title, lang)
-                continue
-            host = c.source_host or urlsplit(c.url).netloc
-            if cfg.is_blocked(host):
-                counts["blocked_site"] += 1
-                if not dry_run:
-                    store.record(c.url, "filtered", c.title, f"blocked site: {host}")
-                continue
-            todo.append(c)
-
-        # Catch-all section feeds: only headlines that already contain a keyword.
-        kept = []
-        for c in todo:
-            c.extra["title_hit"] = bool(rel.matched(f"{c.title} {c.summary}")) or c.keep_all
-            if c.extra.get("needs_title_keyword") and not c.extra["title_hit"]:
-                counts["skipped_no_keyword"] += 1
-                if not dry_run:
-                    store.record(c.url, "filtered", c.title, "section feed item without a keyword in the headline")
-                continue
-            kept.append(c)
-        todo = kept
-
-        # Fetch the most promising links first: official feeds, headline already
-        # contains a keyword, direct URLs before Google News redirects, NPCI core
-        # searches, then newest first.
-        tier_rank = {"hot": 0, "all": 1, "feed": 2, "hindi": 3}
-        todo.sort(key=lambda c: (not c.keep_all, not c.extra["title_hit"], "news.google.com" in c.url,
-                                 tier_rank.get(c.tier, 5), -(c.published.timestamp() if c.published else 0)))
-
-        # Deduplicate near-identical headlines before downloading so duplicate URLs
-        # from multiple searches or aggregators don't waste fetch/decode slots.
-        title_sim = float(fcfg.get("title_similarity", 0.85))
-        sim_window = int(fcfg.get("similarity_window_days", 3))
-        deduped_todo = []
-        batch_titles: list[tuple[str, str]] = []
-        for c in todo:
-            dup = store.similar_title(c.title, title_sim, sim_window) if c.title else None
-            if not dup and c.title:
-                nt = norm_title(c.title)
-                if len(nt) >= 20:
-                    for other_url, other_nt in batch_titles:
-                        if titles_similar(nt, other_nt, title_sim):
-                            dup = other_url
-                            break
-                    if not dup:
-                        batch_titles.append((c.url, nt))
-            if dup:
-                counts["duplicate"] += 1
-                if not dry_run:
-                    store.record(c.url, "duplicate", c.title, f"same story as {dup}")
-                continue
-            deduped_todo.append(c)
-        todo = deduped_todo
-
+        _handle(cands, cfg, store, rel, fetcher, early, counts, dry_run)
         if dry_run:
-            for c in todo:
-                mark = "+" if c.extra.get("title_hit") else "?"
-                log.info("[dry-run] %s %s  (%s)", mark, c.title, c.source_name or c.source_host or c.found_via)
-            counts["would_fetch"] = len(todo)
-            counts["would_recheck"] = len(rechecks)
-            log.info("[dry-run] '+' = headline has a keyword; '?' = decided after reading the article")
-            log.info("[dry-run] summary: %s", dict(counts))
             return counts
-
-        todo += rechecks
-
-        # ---------- fetch, extract, filter, save ----------
-        # Downloads run in parallel threads (still polite per site); checking
-        # and saving stay on this thread, in the order above.
-        started = time.time()
-        futures = [early.take(c) for c in todo]
-        for i, (c, fut) in enumerate(zip(todo, futures), 1):
-            if i % 50 == 0:
-                left = (time.time() - started) / i * (len(todo) - i)
-                log.info("articles: %d/%d done, about %d min left", i, len(todo), round(left / 60))
-            try:
-                if c.extra.get("recheck"):
-                    _recheck(c, fut.result(), cfg, store, rel, fcfg, out_dir, counts)
-                else:
-                    _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, fut.result())
-            except Exception as e:  # never let one bad page stop the run
-                log.exception("unexpected error on %s", c.url)
-                if c.extra.get("recheck"):
-                    counts["recheck_error"] += 1   # the saved article's record stays as it was
-                else:
-                    store.record(c.url, "failed", c.title, f"unexpected: {e.__class__.__name__}")
-                    counts["failed"] += 1
-
     finally:
         pool.shutdown(cancel_futures=True)
 
@@ -560,6 +615,7 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
         store.searched("_crawl")
     store.commit_searched(started_at)
     store.commit_feed_cache()
+    store.run_finished()
     log.info("run finished: %s", dict(counts))
     return counts
 
@@ -719,6 +775,11 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
         "status": status,
         "words": words,
     }
+    path = find_saved(out_dir, title, final_url) if c.extra.get("resumed") else None
+    if path:        # the interrupted run saved it, but stopped before recording that
+        _rec(store, original, final_url, "saved", title, "", str(path))
+        counts["already_saved"] += 1
+        return
     path = save_article(out_dir, meta, body)
     _rec(store, original, final_url, "saved", title, "", str(path))
     counts["saved_full"] += 1
