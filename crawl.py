@@ -15,22 +15,20 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 from crawler import config as config_mod  # noqa: E402
-from crawler import discover, pipeline  # noqa: E402
+from crawler import discover, logs, pipeline  # noqa: E402
 from crawler.store import Store  # noqa: E402
 from crawler.runlock import AlreadyRunning, run_lock  # noqa: E402
 
 
 def setup_logging(log_dir: Path, verbose: bool) -> None:
-    log_dir.mkdir(parents=True, exist_ok=True)
     fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%Y-%m-%d %H:%M:%S")
-    fh = RotatingFileHandler(log_dir / "crawler.log", maxBytes=5_000_000, backupCount=5, encoding="utf-8")
+    fh = logging.FileHandler(logs.run_file("crawler", log_dir), encoding="utf-8")
     fh.setFormatter(fmt)
     try:  # Windows consoles may not handle Hindi text
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -45,6 +43,8 @@ def setup_logging(log_dir: Path, verbose: bool) -> None:
     # httpx/httpcore: the Google News decoder logs every request at INFO.
     for noisy in ("urllib3", "trafilatura", "charset_normalizer", "htmldate", "courlan", "httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+    if not verbose:     # hundreds of "discarding data" lines a run, about pages that are not saved anyway
+        logging.getLogger("trafilatura").setLevel(logging.ERROR)
 
 
 def check_feeds(cfg) -> int:
@@ -95,6 +95,7 @@ def main() -> int:
 
     cfg = config_mod.load(ROOT, Path(args.config) if args.config else None)
     setup_logging(cfg.path("log_dir"), args.verbose)
+    logging.getLogger("crawler").info("started: %s", " ".join(sys.argv))
 
     if args.check_feeds:
         return check_feeds(cfg)

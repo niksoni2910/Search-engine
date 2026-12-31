@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from crawler import config as config_mod  # noqa: E402
 from crawler import contacts as contacts_mod  # noqa: E402
+from crawler import logs  # noqa: E402
 from crawler import taxonomy  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
 from crawler.graph import RELATION_TYPES, normalise_relation  # noqa: E402
@@ -509,15 +510,16 @@ def _with_long_dates(source: str) -> str:
 
 def _ungrounded(claim: str, source: str) -> bool:
     """True when the claim states a figure or name the source does not."""
+    return bool(ungrounded_bits(claim, source))
+
+
+def ungrounded_bits(claim: str, source: str) -> list[str]:
+    """The figures and names of the claim that the source does not have."""
     source = _with_long_dates(source)
     numbers = {re.sub(r"\D", "", m) for m in _NUMBER.findall(source)}
-    for kind, bit in _claim_bits(claim):
-        if kind == "num":
-            if bit not in numbers:
-                return True
-        elif not re.search(rf"(?<!\w){re.escape(bit)}s?(?!\w)", source, re.I):
-            return True
-    return False
+    return [bit for kind, bit in _claim_bits(claim)
+            if (bit not in numbers if kind == "num"
+                else not re.search(rf"(?<!\w){re.escape(bit)}s?(?!\w)", source, re.I))]
 
 
 def _name_in(name: str, source: str) -> bool:
@@ -1518,4 +1520,4 @@ def _summarise(args, profile, model, url, max_files, base, store, entries, batch
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(errors="replace")   # Windows consoles and non-ASCII topics
-    sys.exit(main())
+    sys.exit(logs.run_logged("wiki_update", config_mod.load(ROOT).path("log_dir"), main))

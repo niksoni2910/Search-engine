@@ -74,6 +74,7 @@ sys.path.insert(0, str(ROOT))
 from wiki import newsindex  # noqa: E402
 from wiki import update as wiki_update  # noqa: E402
 from crawler import config as config_mod  # noqa: E402
+from crawler import logs  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
 from crawler.graph import name_key  # noqa: E402
 from wiki.entrystore import EntryStore, topic_key  # noqa: E402
@@ -1186,4 +1187,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(logs.run_logged("eval", config_mod.load(ROOT).path("log_dir"), main))

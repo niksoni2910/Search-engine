@@ -18,6 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from crawler import config as config_mod  # noqa: E402
+from crawler import logs  # noqa: E402
 from wiki import query as wiki_query  # noqa: E402
 
 HELP = """Type a question and press Enter. A question may follow on from the ones before it ("and HDFC?"). Commands:
@@ -321,4 +323,5 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    logs.question_log(config_mod.load(ROOT).path("log_dir"))
     sys.exit(main())

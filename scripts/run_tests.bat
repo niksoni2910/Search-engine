@@ -11,4 +11,5 @@ if not exist .venv\Scripts\python.exe (echo Run setup.bat first.& exit /b 1)
 .venv\Scripts\python.exe tests\test_typewriter_offline.py || exit /b 1
 .venv\Scripts\python.exe tests\test_fetch_offline.py || exit /b 1
 .venv\Scripts\python.exe tests\test_web_offline.py || exit /b 1
-.venv\Scripts\python.exe tests\test_guardrails_offline.py
+.venv\Scripts\python.exe tests\test_guardrails_offline.py || exit /b 1
+.venv\Scripts\python.exe tests\test_logs_offline.py
