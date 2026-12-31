@@ -68,6 +68,11 @@ class Fetcher:
         # Seconds to wait before trying a Google News link again when Google
         # answers "429 Too Many Requests" (one wait per extra attempt).
         self.google_retry_waits = [float(w) for w in cfg.get("google_retry_waits_sec", [20, 60])]
+        # After this many links in a row are still refused, leave Google News links alone for a while.
+        self.google_give_up_after = int(cfg.get("google_give_up_after", 3))
+        self.google_pause = float(cfg.get("google_pause_sec", 900))
+        self._google_refused = 0
+        self._google_paused_until = 0.0
 
     @property
     def session(self) -> requests.Session:
@@ -132,13 +137,20 @@ class Fetcher:
         real article URL. When Google is rate-limiting ("429 Too Many Requests",
         which the decoder reports as "Failed to fetch data attributes"), wait
         and try again. The caller holds the decode lock, so the other Google
-        links wait too, which is what makes Google ease off."""
+        links wait too, which is what makes Google ease off.
+
+        Returns None when the link cannot be decoded, and "" when it was not
+        tried: Google refused several links in a row, so they are left alone
+        for google_pause_sec instead of each one waiting in turn."""
         if "news.google.com" not in url:
             return url
+        if time.monotonic() < self._google_paused_until:
+            return ""
         waits = list(self.google_retry_waits)
         while True:
             decoded, reason = self._decode_once(url)
             if decoded:
+                self._google_refused = 0
                 return decoded
             limited = any(w in reason for w in ("429", "Too Many", "Failed to fetch"))
             if not (limited and waits):
@@ -146,6 +158,12 @@ class Fetcher:
             wait = waits.pop(0)
             log.info("Google News is rate-limiting; waiting %.0f s before trying the link again", wait)
             time.sleep(wait)
+        if limited:
+            self._google_refused += 1
+            if self.google_give_up_after and self._google_refused >= self.google_give_up_after:
+                self._google_paused_until = time.monotonic() + self.google_pause
+                log.warning("Google News refused %d links in a row: not decoding its links for %.0f min; "
+                            "the ones met meanwhile are left for a later run", self._google_refused, self.google_pause / 60)
         # Show the first few reasons in the normal log so problems are visible.
         if Fetcher._decode_warnings < 3:
             log.warning("could not decode Google News link: %s", reason)

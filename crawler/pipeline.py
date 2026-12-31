@@ -590,6 +590,11 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None):
     if net is None:  # called without the parallel download step (re-fetch)
         net = _download(c, cfg, fetcher, threading.Semaphore(1))
     url = net["url"]
+    if url == "":
+        # Not tried while Google News was refusing: nothing is recorded, so it does not count as a
+        # failed attempt and a later search that finds it can try.
+        counts["google_put_off"] += 1
+        return
     if not url:
         # Keep the headline (with Google's link) rather than lose the story.
         log.debug("could not decode Google News link for: %s", c.title)

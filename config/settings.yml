@@ -187,6 +187,66 @@ feeds:
     keep_all: true
     tier: all
     global: true
+  # --- Official: more regulators and standard setters (keyword matches only) ---
+  - name: "BIS press releases"
+    url: "https://www.bis.org/doclist/all_pressrels.rss"
+    keep_all: false
+    tier: all
+    global: true
+  - name: "Bank of England news"
+    url: "https://www.bankofengland.co.uk/rss/news"
+    keep_all: false
+    tier: all
+    global: true
+  - name: "UK FCA news"
+    url: "https://www.fca.org.uk/news/rss.xml"
+    keep_all: false
+    tier: all
+    global: true
+  - name: "US CFPB newsroom"
+    url: "https://www.consumerfinance.gov/about-us/newsroom/feed/"
+    keep_all: false
+    tier: all
+    global: true
+  # --- News sites: finance, payments, fintech ---
+  - name: "ET BFSI"
+    url: "https://bfsi.economictimes.indiatimes.com/rss/topstories"
+    keep_all: false
+    tier: all
+  - name: "Mint money"
+    url: "https://www.livemint.com/rss/money"
+    keep_all: false
+    tier: all
+  - name: "Mint companies"
+    url: "https://www.livemint.com/rss/companies"
+    keep_all: false
+    needs_title_keyword: true
+    tier: all
+  - name: "BusinessLine money and banking"
+    url: "https://www.thehindubusinessline.com/money-and-banking/feeder/default.rss"
+    keep_all: false
+    tier: all
+  - name: "MediaNama"
+    url: "https://www.medianama.com/feed/"
+    keep_all: false
+    needs_title_keyword: true
+    tier: all
+  - name: "Entrackr"
+    url: "https://entrackr.com/rss"
+    keep_all: false
+    tier: all
+  - name: "PYMNTS"
+    url: "https://www.pymnts.com/feed/"
+    keep_all: false
+    tier: all
+    global: true
+  # --- Cyber fraud and security ---
+  - name: "The Hacker News"
+    url: "https://feeds.feedburner.com/TheHackersNews"
+    keep_all: false
+    needs_title_keyword: true
+    tier: all
+    global: true
   # --- Catch-all: Google News Business sections (filtered) ---
   - name: "Google News Business - India"
     url: "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-IN&gl=IN&ceid=IN:en"
@@ -219,6 +279,8 @@ fetch:
   download_while_searching: true  # start on links as the searches return them
   google_decode_workers: 1  # Google News links decoded one at a time (2 got "429 Too Many Requests")
   google_retry_waits_sec: [20, 60]  # after a 429, wait and try the same link again
+  google_give_up_after: 3   # links still refused in a row, then stop decoding for a while (0 = never stop)
+  google_pause_sec: 900     # how long to leave Google News links alone after that
   max_attempts: 2           # retry a failed page once on a later run
 
 # ---------------------------------------------------------------------

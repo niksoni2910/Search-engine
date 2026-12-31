@@ -484,6 +484,18 @@ def main() -> int:
         got2 = f.resolve_google_news("https://news.google.com/rss/articles/y")
         ok &= check("Google 429: wait and retry, then give up", (got, got2), ("https://real/1", None))
 
+        # Several links refused in a row: the rest are not tried (and do not wait) until the pause is over.
+        f = Fetcher({"user_agent": "t", "google_retry_waits_sec": [0], "google_give_up_after": 2, "google_pause_sec": 900})
+        asked = []
+        Fetcher._decode_once = staticmethod(lambda url: (asked.append(url), (None, "429 Too Many Requests"))[1])
+        link = "https://news.google.com/rss/articles/"
+        got = [f.resolve_google_news(link + n) for n in "abcd"]
+        ok &= check("Google keeps refusing: pause instead of asking on", (got, len(asked)), ([None, None, "", ""], 4))
+        f._google_paused_until = 0.0
+        Fetcher._decode_once = staticmethod(lambda url: ("https://real/2", ""))
+        ok &= check("after the pause it decodes again", (f.resolve_google_news(link + "e"), f._google_refused),
+                    ("https://real/2", 0))
+
         # Look-back windows when checking dates.
         rel4 = Relevance(cfg)
         three_h = NOW - dt.timedelta(hours=3)
