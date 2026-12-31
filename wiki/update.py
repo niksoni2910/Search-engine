@@ -459,8 +459,11 @@ _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 # The whitespace between two statements that are checked on their own: after . ! or ?, and at every line break (a list
 # item often has no full stop, and one bad item must not take the whole list with it). Not after a title or "Rs.", not
 # after "Ltd." and the like unless a capital follows, and not before a citation mark, which belongs to what it follows.
+# Nor inside a date ("Dec. 10"), nor before a small letter ("U.S. growth"): neither is the start of a sentence.
+_MONTH_DOT = "|".join(rf"(?<=\b{m}\.)" for m in "Jan Feb Mar Apr Jun Jul Aug Sep Sept Oct Nov Dec".split())
 STATEMENT_GAP = (r"(?:(?<=[.!?])(?<!\bRs\.)(?<!\bNo\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bDr\.)(?<!\bMrs\.)(?<!\bvs\.)"
-                 r"(?:(?<!\bLtd\.)(?<!\bPvt\.)(?<!\bInc\.)(?<!\bCorp\.)(?<!\bCo\.)|(?=\s+[A-Z]))\s+(?![\s\[])"
+                 r"(?:(?<!\bLtd\.)(?<!\bPvt\.)(?<!\bInc\.)(?<!\bCorp\.)(?<!\bCo\.)|(?=\s+[A-Z]))"
+                 rf"(?!(?:{_MONTH_DOT})\s+\d)\s+(?![\s\[a-z])"
                  # "It rose. [1][2] Then": the marks close the sentence (up to four one-digit marks)
                  r"|(?:" + "|".join(r"(?<=[.!?]\s" + r"\[\d\]" * n + ")" for n in (1, 2, 3, 4)) + r")\s+(?![\s\[])"
                  r"|\s*\n\s*)")
@@ -494,6 +497,13 @@ def _with_long_dates(source: str) -> str:
     for n, roman in (("1", "I"), ("2", "II")):          # "Tier 1" and "Tier-I" are the same thing
         if re.search(rf"\bTier[ -](?:{n}|{roman})\b", source):
             extra.append(f"Tier-{roman} Tier {n}")
+    dated = source + "\n" + "\n".join(extra)
+    for month in _MONTHS:                               # "Dec. 10" and "December 10" are the same date
+        short = month[:3]
+        if re.search(rf"\b{month}\b", dated):
+            extra.append(f"{short} Sept" if month == "September" else short)
+        elif re.search(rf"\b{short}t?\.?\s+\d", dated):
+            extra.append(month)
     return source + "\n" + "\n".join(extra) if extra else source
 
 
@@ -682,11 +692,16 @@ def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, pr
                 a, b = b, a                 # the smaller topic goes into the bigger one
             # Everything that would move is compared with the page it would end up on. Without this, A into B
             # and B into C puts A on C's page although nobody said A and C are the same.
-            moving = [a] + [k for k in mapping if final(k) == a]
-            try:
-                same = all(confirm_merge(url, model, profile["num_ctx"], x, headlines[x], b, headlines[b],
-                                         profile.get("think", False)) for x in moving)
+            # A topic already folded into A that fails this is left on its own name; it does not hold A back.
+            def confirmed(x: str) -> bool:
                 stats["calls"] += 1
+                return confirm_merge(url, model, profile["num_ctx"], x, headlines[x], b, headlines[b],
+                                     profile.get("think", False))
+
+            folded_into_a = [k for k in mapping if final(k) == a]
+            try:
+                same = confirmed(a)
+                apart = [k for k in folded_into_a if not confirmed(k)] if same else []
             except (requests.RequestException, ValueError, KeyError) as ex:
                 print(f'  could not confirm "{a}" / "{b}": {ex}', file=sys.stderr)
                 unsure.add(t)
@@ -694,6 +709,12 @@ def merge_topics(idx, entries: dict, store: EntryStore, url: str, model: str, pr
             if not same:
                 print(f'  not merged: "{a}" / "{b}" (not the same subject on a second look)')
                 continue
+            for k in folded_into_a:
+                if k in apart:
+                    del mapping[k], subjects[k]
+                    print(f'  kept apart: "{k}" (not the same subject as "{b}")')
+                else:
+                    mapping[k] = b
             mapping[a] = b
             subjects[a] = subject
             print(f'  topic "{a}" merged into "{b}" ({subject})')

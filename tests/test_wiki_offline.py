@@ -329,7 +329,10 @@ def main() -> None:
         wiki_update.ask_merges = lambda *a, **k: {"merges": [
             {"topic": "Kaveri outage", "into": "Kaveri app outage", "same_subject": "Kaveri outage"},
             {"topic": "Kaveri app outage", "into": "Kaveri web outage", "same_subject": "Kaveri outage"}]}
-        for refused, expect in ((("Kaveri outage", "Kaveri web outage"), {"Kaveri app outage", "Kaveri web outage"}),
+        # A refused topic stays on its own; the rest of the chain still moves.
+        for refused, expect in ((("Kaveri outage", "Kaveri web outage"), {"Kaveri outage", "Kaveri web outage"}),
+                                (("Kaveri app outage", "Kaveri web outage"),
+                                 {"Kaveri app outage", "Kaveri web outage"}),
                                 (None, {"Kaveri web outage"})):
             asked = []
 
@@ -339,13 +342,13 @@ def main() -> None:
 
             wiki_update.confirm_merge = confirm
             rows = {k: dict(v) for k, v in entries.items()}
-            store = EntryStore(Path(tmp) / f"{len(expect)}.db")
+            store = EntryStore(Path(tmp) / f"{len(asked)}-{refused and refused[0]}.db")
             with contextlib.redirect_stdout(io.StringIO()):
                 wiki_update.merge_topics(_NoLinks(), rows, store, "http://x", "m", {"num_ctx": 8192})
             store.close()
-            assert ("Kaveri outage", "Kaveri web outage") in asked, asked
+            assert refused == ("Kaveri app outage", "Kaveri web outage") or ("Kaveri outage", "Kaveri web outage") in asked, asked
             left = {e["topic"] for e in rows.values()}
-            assert (left == expect if refused is None else "Kaveri app outage" in left), (refused, left)
+            assert left == expect, (refused, left)
     wiki_update.ask_merges = lambda *a, **k: {"merges": []}
 
     settings = wiki_update.config_mod.load(ROOT).settings
