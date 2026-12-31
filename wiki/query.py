@@ -41,6 +41,7 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from crawler import config as config_mod  # noqa: E402
+from crawler import logs  # noqa: E402
 from crawler.entities import EntityFinder  # noqa: E402
 from wiki import guardrails, meaning, newsindex, replycache  # noqa: E402
 from wiki import update as wiki_update  # noqa: E402
@@ -48,6 +49,8 @@ from wiki.clarify import (brief, clarification, clarification_text, clean_terms,
                           rewrite_terms, similar_stories)
 from wiki.model import TIMEOUT, request_json as _request_json  # noqa: E402
 from wiki.typewriter import Typewriter  # noqa: E402
+
+QLOG = logs.get("questions")
 
 MAX_CHILDREN = 3          # branches the model may open at each tree level
 MAX_TREE_CALLS = 4        # model calls spent walking the tree (years and months with
@@ -978,6 +981,10 @@ def _supporting_sources(sent: str, materials: list[str]) -> list[int]:
     return list(max(pairs, key=lambda p: len(words & (_trigrams(materials[p[0] - 1]) | _trigrams(materials[p[1] - 1])))))
 
 
+def _left_out(sentence: str, source: str) -> None:
+    QLOG.info("left out, not in its source %s: %s", wiki_update.ungrounded_bits(sentence, source), sentence.strip())
+
+
 def _check_sentence(sent: str, materials: list[str]) -> str | None:
     """One sentence of an answer, kept (re-cited if the model numbered the wrong source) or None when its
     names and figures are not in its cited source. An uncited sentence needs them in some source."""
@@ -990,11 +997,13 @@ def _check_sentence(sent: str, materials: list[str]) -> str | None:
             # The model may have written the right thing and numbered the wrong source.
             right = _supporting_sources(sent, materials)
             if not right:
+                _left_out(sent, "\n".join(sources or materials))
                 return None
             sent = re.sub(r"\s*\[\d+\](?:\s*\[\d+\])*", "\x00", sent)
             sent = sent.replace("\x00", " " + "".join(f"[{n}]" for n in right), 1).replace("\x00", "")
             sources = [materials[n - 1] for n in right]
     elif wiki_update._ungrounded(sent, "\n".join(materials)):
+        _left_out(sent, "\n".join(materials))
         return None
     else:
         sources = materials
@@ -1018,7 +1027,12 @@ def scrub_citations(answer: str, materials: list[str], judge: meaning.Judge | No
         sent = _check_sentence(sent, materials)
         if sent is not None:
             checked.append((gap, sent, judge.start(sent, materials, parts[i - 2] if i else "") if judge else None))
-    kept = [(gap, sent) for gap, sent, verdict in checked if not (judge and judge.stops(verdict))]
+    kept = []
+    for gap, sent, verdict in checked:
+        if judge and judge.stops(verdict):
+            QLOG.info("left out, the cited source says otherwise: %s", sent.strip())
+        else:
+            kept.append((gap, sent))
     # Keep the model's own line breaks (list items, paragraphs); other gaps become a space.
     text = "".join((gap if "\n" in gap else " ") * bool(n) + sent for n, (gap, sent) in enumerate(kept))
     return text or NO_FIGURES
@@ -1064,7 +1078,10 @@ def answer_events(url: str, model: str, num_ctx: int, think, question: str,
         while waiting and (everything or waiting[0][3] is None or waiting[0][3].done()):
             raw, sent, before, verdict = waiting.popleft()
             final = ""
-            if sent is not None and not (judge and judge.stops(verdict)):
+            stopped_by_source = sent is not None and bool(judge) and judge.stops(verdict)
+            if stopped_by_source:
+                QLOG.info("left out, the cited source says otherwise: %s", sent.strip())
+            if sent is not None and not stopped_by_source:
                 final = ((before if "\n" in before else " ") if shown else "") + guardrails.strip_output(sent)
                 shown += 1
             if raw or final:
@@ -1292,6 +1309,8 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
             question = meant
             print(f"{READ_AS}{question}", flush=True)
     LAST["question"] = question
+    QLOG.info("asked (%s): %s", profile_name, question)
+    outcome = "no answer"
     dates = publication_dates(question)
     if args.date_from or args.date_to:
         dates = (args.date_from or "0000-01-01", args.date_to or "9999-12-31")
@@ -1371,7 +1390,10 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
             dates = earlier if chosen else dates
         print(f"Profile {profile_name}. Dates: {dates[0] + ' to ' + dates[1] if dates else 'any'}. "
               f"Names: {', '.join(e['name'] for e in names) or 'none'}. {len(cands)} candidates.\n")
+        QLOG.info("dates: %s; names: %s; %d candidates", " to ".join(dates) if dates else "any",
+                  ", ".join(e["name"] for e in names) or "none", len(cands))
         if args.show_candidates:
+            outcome = "listed the candidates"
             for c in short:
                 print(f"- {c['date']} {c['title'][:90]}\n"
                       f"    {'; '.join(c['reasons'])}")
@@ -1418,6 +1440,7 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
         evidence = read(chosen) if chosen else None
         weak = not evidence or off_topic(evidence[0], evidence[3])
         if weak and not args.about:
+            QLOG.info("the first articles do not cover it; searching the full text")
             wider = wider_pick(idx, url, model, num_ctx, think, question, names, dates, args.max_articles,
                                {c["id"] for c in chosen})
             if wider:
@@ -1425,10 +1448,13 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
                 if not off_topic(again[0], again[3]):
                     evidence, weak = again, False
         if not evidence:
+            outcome = "nothing matches"
             print("The news archive has nothing that matches this question"
                   + (" in that period or before it." if dates else "."))
             return 1
         chosen, numbers, heads, texts = evidence
+        for c in chosen:
+            QLOG.info("read [%s] %s | found by: %s", numbers[c["id"]], c["raw"], "; ".join(c["reasons"]))
         full_texts = list(texts)
         long_docs = [i for i, t in enumerate(texts) if len(t) > NOTES_MIN_CHARS]
         if args.notes and SENTENCE_HELPERS and len(long_docs) >= 2:
@@ -1473,6 +1499,7 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
         if weak:
             clar = None if args.no_clarify else clarification(
                 url, model, num_ctx, question, names, similar_stories(url, model, num_ctx, question, short))
+            outcome = "not found, asked what was meant" if clar else "not found"
             if clar and args.clarify_json:
                 print("@@clarify " + json.dumps(clar))
                 return 0
@@ -1506,6 +1533,7 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
                     writer.drop_unchecked()     # never leave a sentence on screen that was not checked
                 if shown:                       # part of the answer is on screen: say so, do not start again
                     print("\n[the answer stopped early: the model server did not finish]", file=sys.stderr)
+                    outcome = "stopped early"
                     return 1
             except BaseException:
                 if writer:
@@ -1515,6 +1543,7 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
             LAST["answer"] = answer_query(url, model, num_ctx, answer_think, question, material, rel_lines, note, check, judge)
             print(LAST["answer"])
         LAST["sources"] = [f"{c['title']} ({c['date']})" for c in chosen]
+        outcome = f"answered, {len(LAST.get('answer', '').split())} words"
         if judge and judge.stopped:
             print(f"({judge.stopped} left out: the cited source says otherwise)", file=sys.stderr)
         if replycache.hits:
@@ -1533,12 +1562,17 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
                 print(f"    {c['url']}")
         return 0
     except requests.RequestException as ex:
+        outcome = "failed"
+        QLOG.error("model request failed at %s: %s", url, ex)
         print(f"Ollama request failed at {url}: {ex}", file=sys.stderr)
         return 1
     except (ValueError, KeyError, OSError) as ex:
+        outcome = "failed"
+        QLOG.exception("could not answer")
         print(f"Could not answer query: {ex}", file=sys.stderr)
         return 1
     finally:
+        QLOG.info("%s in %.1f s", outcome, time.monotonic() - started)
         if judge:
             judge.close()
         replycache.use(None)
@@ -1547,4 +1581,5 @@ def main(argv: list[str] | None = None, history: list[dict] | None = None) -> in
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    logs.question_log(config_mod.load(ROOT).path("log_dir"))
     sys.exit(main())

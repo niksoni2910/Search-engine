@@ -80,12 +80,22 @@ REPLIES = {
     "no final stop": "The RBI fined Paytm Payments Bank Rs 5.39 crore [1]. Zomato made Rs 211 crore [2]",
     "starts with space": "\n  The RBI fined Paytm Payments Bank Rs 5.39 crore [1].\n\n",
     "word like sources": "Sourcing is hard. The RBI fined Paytm Payments Bank Rs 5.39 crore [1]. Sources of funds were Rs 211 crore [2].",
+    "dates and initials": "On Dec. 11, the RBI fined the U.S. arm of Paytm Payments Bank Rs 5.39 crore [1]. Zomato made Rs 211 crore [2].",
 }
 
 
 def main() -> None:
     assert advance(0, "abc", 10) == (0, 3) and advance(8, "abcd", 10) == (1, 2) and advance(3, "a\nb", 10) == (1, 1)
     assert advance(0, "x" * 10, 10) == (0, 10) and advance(0, "x" * 11, 10) == (1, 1)     # a full row wraps on the next letter
+    gap = wiki_query.wiki_update.STATEMENT_GAP
+    for text, sentences in (("It rose on Dec. 10 [1]. It fell on Jan. 2.", 2), ("Rates may hurt U.S. growth. The Fed met.", 2),
+                            ("Sales rose in Dec. The bank fell.", 2)):
+        assert len(re.split(gap, text)) == sentences, re.split(gap, text)
+    ungrounded = wiki_query.wiki_update._ungrounded
+    for claim, source in (("It rose on Dec. 10.", "It rose on December 10."), ("It rose on December 10.", "It rose on Dec. 10."),
+                          ("It rose on Sept. 4.", "Filed 2026-09-04.")):
+        assert not ungrounded(claim, source), (claim, source)
+    assert ungrounded("It rose on Jan. 10.", "It rose on December 10.")
     real = wiki_query.replycache.stream
     try:
         for name, text in REPLIES.items():

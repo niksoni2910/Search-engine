@@ -12,12 +12,14 @@ from __future__ import annotations
 import argparse
 import codecs
 import json
+import os
 import queue
 import re
 import sqlite3
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from contextlib import closing
 from datetime import date
@@ -30,9 +32,11 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from crawler import config as config_mod  # noqa: E402
+from crawler import logs  # noqa: E402
 from wiki import update as wiki_update  # noqa: E402
 from wiki.newsindex import read_article  # noqa: E402
 
+LOG = logs.get("web")
 PAGE = Path(__file__).with_name("index.html")
 QUESTION_MAX = 500
 HISTORY_MAX = 2_000_000     # bytes of one request; wiki/query.py uses as much of it as fits the context window
@@ -296,6 +300,7 @@ def answer(command: list[str], ask_args: list[str], lookup, history: list[dict] 
             if line.startswith("Warning: "):
                 yield {"type": "note", "text": line[len("Warning: "):]}
         if code:
+            LOG.error("a question failed, exit %s: %s", code, said.strip())
             print(said.strip(), file=sys.stderr)
             yield {"type": "error", "text": why_failed(said)}
         yield {"type": "done"}
@@ -312,6 +317,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *args) -> None:       # questions stay out of the window
         pass
+
+    def log_request(self, code="-", size="-") -> None:      # no query string: it holds what was searched for
+        LOG.info("%s %s -> %s", self.command, self.path.partition("?")[0], getattr(code, "value", code))
 
     def _allowed(self) -> bool:
         """Only this PC's own page: another web site must not reach the server through the browser."""
@@ -344,6 +352,7 @@ class Handler(BaseHTTPRequestHandler):
         except BadRequest as ex:
             self._json({"error": str(ex)}, 400)
         except sqlite3.Error as ex:
+            LOG.error("archive: %s", ex)
             print(f"archive: {ex}", file=sys.stderr)
             self._json({"error": "The news index could not be read. Run scripts\\run_wiki_update.bat first."}, 503)
         except ConnectionError:
@@ -390,6 +399,7 @@ class Handler(BaseHTTPRequestHandler):
             raise BadRequest("The question did not arrive in a form the server understands.") from None
         if not self.server.places.acquire(blocking=False):
             return self._json({"error": "Other questions are being answered. Try again in a moment."}, 429)
+        started = time.monotonic()
         try:
             self._head(200, "application/x-ndjson; charset=utf-8")
             events = answer(self.server.command, ask_args, self.server.archive.by_raw, past_turns(asked))
@@ -399,6 +409,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.flush()
         finally:
             self.server.places.release()
+            LOG.info("question closed after %.1f s (details in questions.log)", time.monotonic() - started)
 
 
 class Server(ThreadingHTTPServer):
@@ -425,6 +436,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-browser", action="store_true", help="do not open the page")
     args = ap.parse_args(argv)
     cfg = config_mod.load(ROOT)
+    logs.setup("web", cfg.path("log_dir"))
+    os.environ.pop("NEWS_LOG_FILE", None)       # questions from the page go to questions.log
     name, profile = wiki_update.load_profile(cfg.settings, args.profile)
     command = [str(ROOT / "wiki" / "query.py"), "--profile", name]
     try:
@@ -433,6 +446,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Port {args.port} cannot be used ({ex}). Is the page already running? Otherwise try --port.", file=sys.stderr)
         return 1
     where = f"http://127.0.0.1:{args.port}"
+    LOG.info("started at %s with profile %s", where, name)
     print(f"Finance News Assistant: {where}   (Ctrl+C stops it)", flush=True)
     if not args.no_browser:
         webbrowser.open(where)
@@ -442,6 +456,7 @@ def main(argv: list[str] | None = None) -> int:
         pass
     finally:
         server.server_close()
+        LOG.info("stopped")
     return 0
 
 

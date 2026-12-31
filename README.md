@@ -55,7 +55,21 @@ New articles appear in `wiki_inbox\raw\<domain>\<YYYY>\<MM>\<DD>\`, grouped by
 domain (`payments`, `fraud-and-cybersecurity`, `policy-and-regulation`,
 `companies-and-markets`, `global-finance`, `financial-services-and-technology`)
 with date folders based on India Standard Time (IST). Existing articles keep
-their current paths. The log is `logs\crawler.log`.
+their current paths.
+
+Every run writes its own log, in a folder per task under `logs\` (kept on this PC, not in git).
+A file is named by the date and time of the run, for example `logs\crawler\2026-12-31_14-00-02_5120.log`.
+
+| Folder | What a run's file holds |
+|---|---|
+| `crawler\` | what was saved, skipped or failed |
+| `wiki_update\` | everything the update printed, with times |
+| `questions\` | the question, the articles read, sentences left out of the answer and why, the outcome and the seconds taken (an `ask.py` session is one file) |
+| `web\` | the web page's requests and failed questions, one file per start |
+| `eval\` | what the eval printed, and beside it a `_questions` file for what it asked |
+
+`questions\` records what people ask (phone, card and ID numbers are removed first). Each folder
+keeps its newest 200 files.
 
 ## 3. Run it every three hours
 
