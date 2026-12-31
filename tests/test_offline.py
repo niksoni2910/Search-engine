@@ -287,6 +287,21 @@ def main() -> int:
             "kept as a short official notice (142 words): Meeting of the Regulatory Board"])
         ok &= check("log: both kinds are counted", (got["kept_short_official"], got["kept_despite_word"], got["saved_full"]), (1, 1, 2))
 
+        # PDF links: the file's date is used, and marked, only when the search gave none.
+        c = config.load(ROOT)
+        c.settings.update(output_dir=str(tmp / "pdf" / "out"), data_dir=str(tmp / "pdf" / "data"))
+        made = {"https://ex.com/1.pdf": dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date().isoformat(),
+                "https://ex.com/2.pdf": "2019-05-02", "https://ex.com/3.pdf": "", "https://ex.com/4.pdf": "2019-05-02"}
+        names = ("UPI circular on limits", "RuPay circular on fees", "NPCI circular on apps", "FASTag circular on tolls")
+        items = [cand(u, t, published=NOW if u.endswith("4.pdf") else None) for u, t in zip(made, names)]
+        pipeline.discover_all = lambda *a, **k: items
+        Fetcher.fetch = lambda self, u: {"ok": True, "final_url": u, "title": "", "text": "NPCI and UPI rules." + FILLER,
+                                         "date": made[u], "date_from": "pdf_file" if made[u] else ""}
+        got = dict(pipeline.run(c, force_tiers=["all"], sources={"google"}))
+        heads = [yaml.safe_load(p.read_text(encoding="utf-8").split("---")[1]) for p in (tmp / "pdf" / "out").rglob("*.md")]
+        ok &= check("pdf made today kept, old and undated dropped, a search's own date wins", got, {"saved_full": 2, "old": 1, "no_date": 1})
+        ok &= check("only the estimated date is marked", sorted((h["url"][-5], h.get("date_from")) for h in heads), [("1", "pdf_file"), ("4", None)])
+
         # Several publishers, one story: another copy is tried only when the chosen one cannot be read.
         same = "NPCI tightens UPI fraud rules"
         good = {"ok": True, "text": "NPCI and UPI news." + FILLER}

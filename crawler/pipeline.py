@@ -799,6 +799,7 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None) -> bo
         "source_type": source_type,
         "url": final_url,
         "published": published,
+        "date_from": None if c.published else page.get("date_from") or None,    # pdf_file: an estimate
         "fetched": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         "author": page.get("author") or None,
         "matched_keywords": matched[:10],

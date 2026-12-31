@@ -154,6 +154,11 @@ gives the reason for every article dropped after download (`dropped (...)`)
 and names those kept only by these exceptions (`kept ...`); the run summary
 counts them as `kept_despite_word` and `kept_short_official`.
 
+**PDF links** are read like articles (up to 15 MB and 60 pages; a scanned PDF
+has no text and is dropped). If the search gave no date, the day the file was
+made is used and the article is marked `date_from: pdf_file`, because that day
+can be wrong: an old circular exported again looks new.
+
 **Several publishers, one story:** only one copy is saved. If the chosen one
 cannot be read (paywall, blocked, no date), up to three others are tried
 (`filter.spares_per_story`). The log says `trying another publisher`, and
