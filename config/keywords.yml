@@ -2129,7 +2129,7 @@ context_required:
   "CRED":   ["app", "fintech", "payments", "credit card", "UPI", "Kunal Shah"]
   "Fi Money": ["app", "fintech", "bank", "savings"]
   "Visa":   ["card", "cards", "payments", "Mastercard", "network", "credit", "debit", "tokenisation", "merchant"]  # vs travel/work visas
-  "UPI":    ["payment", "payments", "pay", "NPCI", "bank", "transaction", "merchant", "QR", "wallet", "fintech", "RBI"]  # vs United Press International
+  "UPI":    ["payment", "payments", "pay", "NPCI", "bank", "transaction", "transactions", "merchant", "QR", "wallet", "fintech", "RBI"]  # vs United Press International
   "BHIM":   ["UPI", "app", "NPCI", "payment"]       # vs Bhim Rao Ambedkar, Bhim Army
   "IMPS":   ["transfer", "bank", "NPCI", "payment"]
   "NACH":   ["mandate", "bank", "NPCI", "debit"]    # vs German "nach"

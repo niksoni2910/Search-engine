@@ -913,6 +913,10 @@ def main() -> int:
 
         # Look-back windows when checking dates.
         rel4 = Relevance(cfg)
+        ok &= check("'UPI transactions' is about payments, UPI the news agency is not",
+                    [rel4.context_problem(t, rel4.matched(t)) for t in
+                     ("UPI sets new record with 26B transactions in December", "Storm hits the coast, UPI reports")],
+                    [None, "'UPI' without context"])
         three_h = NOW - dt.timedelta(hours=3)
         ok &= check("published inside / before the search's window",
                     (rel4.too_old(NOW - dt.timedelta(hours=2), three_h), rel4.too_old(NOW - dt.timedelta(hours=5), three_h)),
