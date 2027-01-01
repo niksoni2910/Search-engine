@@ -94,12 +94,12 @@ def main() -> int:
     from pypdf import PdfWriter
     from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
-    def make(words="", made=None):
+    def make(*pages, made=None):
         w = PdfWriter()
-        sheet = w.add_blank_page(600, 800)
-        if words:
-            s = DecodedStreamObject()
-            s.set_data(f"BT /F1 12 Tf 50 700 Td ({words}) Tj ET".encode())
+        for words in pages or ("",):
+            sheet = w.add_blank_page(600, 800)
+            s = DecodedStreamObject()       # each line of `words` is a line on the page
+            s.set_data(("BT /F1 12 Tf 50 700 Td " + " 0 -20 Td ".join(f"({x}) Tj" for x in words.split("\n")) + " ET").encode())
             sheet[NameObject("/Contents")] = w._add_object(s)
             font = DictionaryObject({NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
                                      NameObject("/BaseFont"): NameObject("/Helvetica")})
@@ -108,14 +108,26 @@ def main() -> int:
         out = io.BytesIO()
         w.write(out)
         return out.getvalue()
-    got = link(data=make("All UPI apps must comply.", "D:20261223200000Z"), ctype="application/pdf")
+    got = link(data=make("All UPI apps must comply.", made="D:20261223200000Z"), ctype="application/pdf")
     check("a real pdf: text, and its day in India", (got["text"], got["date"], got["date_from"]),
           ("All UPI apps must comply.", "2026-12-24", "pdf_file"))
     got = link(data=make(made="D:20261223100000+05'30'"), ctype="application/pdf")
     check("a scan gives a clear reason", (got["ok"], got["error"], got["date"]),
           (False, "PDF has no readable text (a scan?)", "2026-12-23"))
     later = (dt.datetime.now() + dt.timedelta(days=3)).strftime("D:%Y%m%d%H%M%S")
-    check("no date, a future date, a broken file", [fetch.pdf_date(x) for x in (make("a"), make("a", later), b"%PDF broken")], [""] * 3)
+    check("page numbers go, and a sentence over two pages is whole again",
+          fetch.pdf_text(make("1\nHousing loan up to", "2\nRs 20,000 per beneficiary.\nNext point", "goes on.\n- 3 -", "The end.\nPage 4 of 4")),
+          "Housing loan up to Rs 20,000 per beneficiary.\n\nNext point goes on.\n\nThe end.")
+    check("other numbers stay", fetch.pdf_text(make("The limit is\n5", "15000\nrupees, clause\n2.1")), "The limit is 5 15000 rupees, clause 2.1")
+
+    # A site that asks for a human check.
+    asks = ("<html><body><p>This question is for testing whether you are a human visitor and to prevent automated spam "
+            "submission.</p><p>What code is in the image?</p></body></html>")
+    replies[PAGE] = _Res(asks)
+    check("a human check is named", f.fetch(PAGE), {"ok": False, "error": fetch.HUMAN_CHECK})
+    replies[PAGE] = _Res(article + "<p>Sites use puzzles to verify you are human.</p></article></body></html>")
+    check("an article about human checks is an article", f.fetch(PAGE)["ok"], True)
+    check("no date, a future date, a broken file", [fetch.pdf_date(x) for x in (make("a"), make("a", made=later), b"%PDF broken")], [""] * 3)
     check("a broken pdf gives no text", fetch.pdf_text(b"%PDF-1.7 broken"), "")
 
     day = lambda s: (d := discover._day_only(s)) and d.isoformat()  # noqa: E731

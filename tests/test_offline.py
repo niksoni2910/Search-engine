@@ -333,6 +333,16 @@ def main() -> int:
         ok &= check("spares: paywall, then a dead page, then saved",
                     one_story("paywall", {a: {"ok": True, "text": "Subscribe to read."}, b: bad, d: good, e: good}),
                     ({"no_full_text": 2, "spares_tried": 2, "saved_full": 1, "saved_from_spare": 1, "duplicate": 1}, "abd", ["d"]))
+        from crawler.fetch import HUMAN_CHECK
+        ok &= check("spares: the site asks for a human check", one_story("human", {a: {"ok": False, "error": HUMAN_CHECK}, b: good}),
+                    ({"human_check": 1, "spares_tried": 1, "saved_full": 1, "saved_from_spare": 1}, "ab", ["b"]))
+        c = config.load(ROOT)
+        c.settings.update(output_dir=str(tmp / "ask" / "out"), data_dir=str(tmp / "ask" / "data"))
+        Fetcher.fetch, Fetcher.allowed = (lambda self, u: {"ok": False, "error": HUMAN_CHECK}), (lambda self, u: True)
+        pipeline.discover_all = lambda *_, **k: [cand(a, same, published=None)]
+        runs = [dict(pipeline.run(c, force_tiers=["all"], sources={"google"})) for _ in range(3)]
+        ok &= check("human check: an undated link is tried once more, then left", runs,
+                    [{"human_check": 1}, {"human_check": 1}, {"already_seen": 1}])
         ok &= check("spares: chosen one blocked by robots.txt", one_story("robots", {a: good, b: good}, robots=[a]),
                     ({"blocked": 1, "spares_tried": 1, "saved_full": 1, "saved_from_spare": 1}, "b", ["b"]))
         ok &= check("spares: headline without a keyword, page unreadable",

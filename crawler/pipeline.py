@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from . import contacts, discover, taxonomy
 from .config import TIERS, Config
-from .fetch import Fetcher
+from .fetch import HUMAN_CHECK, Fetcher
 from .relevance import Relevance, age_limit
 from .save import find_saved, save_article
 from .store import Store, clean_url, norm_title, titles_similar, url_hash
@@ -718,6 +718,10 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None) -> bo
         return True
 
     page = page_override or net["page"] or {"ok": False, "error": "not downloaded"}
+    if page.get("error") == HUMAN_CHECK:      # before the date check: a later run may be let in
+        _rec(store, original, url, "failed", c.title, HUMAN_CHECK)
+        counts["human_check"] += 1
+        return True
     if not c.published:
         # Undated search results (often SearXNG): use the page's own date,
         # which usually has no time: count it as the end of that day.

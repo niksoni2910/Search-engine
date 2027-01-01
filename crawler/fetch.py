@@ -18,6 +18,7 @@ import trafilatura
 log = logging.getLogger(__name__)
 
 PAGE_TEXT_WORDS = 150        # a page with fewer words that shows a PDF: the PDF is the article
+HUMAN_CHECK = "site asked for a human check (CAPTCHA)"
 PDF_MAX_BYTES = 15_000_000
 PDF_MAX_PAGES = 60
 
@@ -37,6 +38,22 @@ def embedded_pdf(page: str, base: str) -> str | None:
     return None
 
 
+# What a site says instead of the article when it suspects a robot. The crawler does not answer; it only says so in the log.
+_HUMAN_CHECK = re.compile(r"testing whether you are a human|prevent automated spam submission|what code is in the image|"
+                          r"verify(?:ing)? (?:that )?you are (?:a )?human|confirm (?:that )?you are not a robot|"
+                          r"enable javascript and cookies to continue", re.I)
+
+
+def _without_number(page: str, n: int) -> str:
+    """A PDF page without its own number in the first or last line ("5", "- 5 -", "Page 5 of 8"). Any other number stays."""
+    lines = page.strip().split("\n")
+    own = re.compile(rf"\s*(?:page\s*)?[-\u2013]?\s*{n}\s*[-\u2013]?(?:\s*(?:of|/)\s*\d+)?\s*", re.I)
+    for at in (0, -1):
+        if lines and own.fullmatch(lines[at]):
+            lines.pop(at)
+    return "\n".join(lines)
+
+
 def pdf_text(data: bytes) -> str:
     """The text of a PDF ("" for a scan, a locked or a broken file)."""
     try:
@@ -45,7 +62,9 @@ def pdf_text(data: bytes) -> str:
         log.warning("cannot read PDF documents: run  pip install -r requirements.txt")
         return ""
     try:
-        text = "\n\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(data)).pages[:PDF_MAX_PAGES])
+        # one line break between pages: a sentence that runs on to the next page is joined below like any other
+        text = "\n".join(_without_number(p.extract_text() or "", n)
+                         for n, p in enumerate(PdfReader(io.BytesIO(data)).pages[:PDF_MAX_PAGES], 1))
     except Exception as e:       # pypdf raises many kinds of errors on damaged files
         log.info("unreadable PDF: %s", e.__class__.__name__)
         return ""
@@ -247,6 +266,9 @@ class Fetcher:
             text = self._pdf(link) if link else ""
             if text:
                 data["text"] = "\n\n".join(t for t in (data.get("text"), text) if t)
+        text = data.get("text") or ""
+        if len(text.split()) < PAGE_TEXT_WORDS and _HUMAN_CHECK.search(f"{data.get('title') or ''} {text}"):
+            return {"ok": False, "error": HUMAN_CHECK}
         return {
             "ok": True,
             "status": r.status_code,
