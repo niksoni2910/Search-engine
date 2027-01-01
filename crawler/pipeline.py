@@ -753,17 +753,10 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None) -> bo
     original = c.url
     if net is None:  # called without the parallel download step (re-fetch)
         net = _download(c, cfg, fetcher, threading.Semaphore(1))
-    url = net["url"]
-    if not url:
-        # Keep the headline (with Google's link) rather than lose the story.
-        log.debug("could not decode Google News link for: %s", c.title)
-        c.summary = c.summary or "_Could not resolve the article link; open the Google News link above._"
-        url = original
-        page_override = {"ok": False, "error": "Google News link could not be decoded"}
-    else:
-        page_override = None
+    opened = bool(net["url"])       # False: a Google News link that did not lead to the publisher's page
+    url = net["url"] or original
 
-    if page_override is None and cfg.is_blocked(urlsplit(url).netloc):
+    if opened and cfg.is_blocked(urlsplit(url).netloc):
         _rec(store, original, url, "filtered", c.title, f"blocked site: {urlsplit(url).netloc}")
         counts["blocked_site"] += 1
         return True
@@ -781,13 +774,18 @@ def _process(c, cfg, store, fetcher, rel, fcfg, out_dir, counts, net=None) -> bo
         counts["duplicate"] += 1
         return False
 
-    if page_override is None and not net["allowed"]:
+    if not opened:          # the headline alone must not rule the story out: a later run may open the link
+        _rec(store, original, url, "failed", c.title, "Google News link could not be decoded")
+        counts["link_not_opened"] += 1
+        return True
+
+    if not net["allowed"]:
         for u in {original, url}:
             store.record(u, "blocked", c.title, "robots.txt disallows")
         counts["blocked"] += 1
         return True
 
-    page = page_override or net["page"] or {"ok": False, "error": "not downloaded"}
+    page = net["page"] or {"ok": False, "error": "not downloaded"}
     if page.get("error") == HUMAN_CHECK:      # before the date check: a later run may be let in
         _rec(store, original, url, "failed", c.title, HUMAN_CHECK)
         counts["human_check"] += 1

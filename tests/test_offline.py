@@ -346,6 +346,24 @@ def main() -> int:
         runs = [dict(pipeline.run(c, force_tiers=["all"], sources={"google"})) for _ in range(3)]
         ok &= check("human check: an undated link is tried once more, then left", runs,
                     [{"human_check": 1}, {"human_check": 1}, {"already_seen": 1}])
+        # A Google News link that cannot be opened is not judged by its headline, which here has no keyword context.
+        def google_link(name, opens):
+            """One run per entry in `opens`: whether the link can be opened in that run."""
+            g = config.load(ROOT)
+            g.settings.update(output_dir=str(tmp / name / "out"), data_dir=str(tmp / name / "data"))
+            Fetcher.fetch = lambda self, u: {"ok": True, "text": "UPI payments news." + FILLER, "title": "", "final_url": u}
+            pipeline.discover_all = lambda *_, **k: [cand("https://news.google.com/rss/articles/x",
+                                                          "8 rules to change starting today")]
+            got = []
+            for works in opens:
+                Fetcher.resolve_google_news = lambda self, url: "https://ex.com/rules" if works else None
+                got.append(dict(pipeline.run(g, force_tiers=["all"], sources={"google"})))
+            Fetcher.resolve_google_news = lambda self, url: url
+            return got
+        ok &= check("a Google link that cannot be opened is tried again, then saved", google_link("glink", [False, True]),
+                    [{"link_not_opened": 1}, {"saved_full": 1}])
+        ok &= check("a Google link that never opens is given up after two tries", google_link("gdead", [False] * 3),
+                    [{"link_not_opened": 1}, {"link_not_opened": 1}, {"already_seen": 1}])
         ok &= check("spares: chosen one blocked by robots.txt", one_story("robots", {a: good, b: good}, robots=[a]),
                     ({"blocked": 1, "spares_tried": 1, "saved_full": 1, "saved_from_spare": 1}, "b", ["b"]))
         ok &= check("spares: headline without a keyword, page unreadable",
