@@ -162,10 +162,11 @@ def answers_section(run: dict | None) -> str:
     table = (f'<div class="card"><table><tr><th>missing</th><th>question</th></tr>{rows}</table></div>' if rows else "")
     note = (f'<p class="sub miss">{len(silent)} question(s) got no reply in this run (a server fault) and are not scored here; '
             f'see the not-found run above for those kinds.</p>') if silent else ""
+    cited = f"of {b['cited_sentences']} cited sentences"      # on its own line: Python 3.10 cannot nest these quotes
     return (f'<section><h2>Whole answers</h2><p class="sub">A full answer for each question, not only the articles picked. Run {esc(run["at"][:16])}.</p>'
             f'<div class="cards">{card("facts found", pct(b["facts_found"]), "expected dates, amounts, names", b["facts_found"])}'
             f'{card("every fact", pct(b["all_facts_questions"]), "all facts in the answer", b["all_facts_questions"])}'
-            f'{card("citations", pct(b["citations_supported"]), f"of {b["cited_sentences"]} cited sentences", b["citations_supported"], mid=0.95)}'
+            f'{card("citations", pct(b["citations_supported"]), cited, b["citations_supported"], mid=0.95)}'
             f'{card("declined", pct(declined), f"of {len(unanswerable)} unanswerable", declined or 0, mid=0.95)}</div>{note}{table}</section>')
 
 

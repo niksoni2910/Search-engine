@@ -1,4 +1,4 @@
-"""SQLite store: handled links, per-query look-back times, and deferred legacy links."""
+"""SQLite store: handled links, per-query look-back times, and links still waiting for a result."""
 from __future__ import annotations
 
 import dataclasses
@@ -48,8 +48,8 @@ def now_iso() -> str:
 class Store:
     def __init__(self, db_path: Path):
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        # Search workers write links while the run is still going, so a
-        # stopped crawl can fetch them on the next start.
+        # Search workers write links while the run is still going, so the
+        # next run can finish what a stopped one had found.
         self.db = sqlite3.connect(db_path, check_same_thread=False)
         self._lock = threading.RLock()
         self._pending_cursor: dict[str, int] = {}
@@ -83,7 +83,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS queue (     -- links found but not fetched yet
                 url_hash TEXT PRIMARY KEY,
                 data     TEXT,
-                added    TEXT
+                added    TEXT,
+                tries    INTEGER DEFAULT 0      -- times a later run started on it again
             );
             CREATE TABLE IF NOT EXISTS feed_cache (
                 url      TEXT PRIMARY KEY,
@@ -97,6 +98,8 @@ class Store:
         for name, kind in (("last_checked", "TEXT"), ("version", "INTEGER DEFAULT 1")):
             if name not in cols:
                 self.db.execute(f"ALTER TABLE links ADD COLUMN {name} {kind}")
+        if "tries" not in {r[1] for r in self.db.execute("PRAGMA table_info(queue)")}:
+            self.db.execute("ALTER TABLE queue ADD COLUMN tries INTEGER DEFAULT 0")
         self.db.commit()
 
     # ---------------- links ----------------
@@ -109,6 +112,10 @@ class Store:
             return False
         status, attempts = row
         return status != "failed" or attempts >= max_attempts
+
+    def outcome(self, url: str) -> tuple[str, str]:
+        """(status, reason) recorded for a link, or two empty strings."""
+        return self.db.execute("SELECT status, reason FROM links WHERE url_hash=?", (url_hash(url),)).fetchone() or ("", "")
 
     def done_hashes(self, max_attempts: int) -> set[str]:
         """url_hash of every link is_done() would answer True for, for threads that only need to look."""
@@ -227,6 +234,19 @@ class Store:
             self._pending_searched.append(key)
             self._flush_searched(dt.datetime.now(dt.timezone.utc))
 
+    def run_started(self, when: dt.datetime) -> dt.datetime | None:
+        """Mark a run as under way. If earlier runs never finished, returns when the first of them started."""
+        cut_short = self.last_searched("_open")
+        with self._lock:
+            self.db.execute("INSERT OR IGNORE INTO term_state VALUES ('_open', ?)", (when.isoformat(timespec="seconds"),))
+            self.db.commit()
+        return cut_short
+
+    def run_finished(self) -> None:
+        with self._lock:
+            self.db.execute("DELETE FROM term_state WHERE query = '_open'")
+            self.db.commit()
+
     def commit_searched(self, when: dt.datetime) -> None:
         with self._lock:
             self._flush_searched(when)
@@ -240,36 +260,58 @@ class Store:
         self.db.commit()
         self._pending_searched.clear()
 
-    # ---------------- links waiting for the next run ----------------
-    def queue_put(self, cands) -> None:
+    # ---------------- links found but not finished ----------------
+    # A link enters the queue when a search finds it and leaves it when it has a
+    # result (record, queue_drop). What is left belongs to a run that was cut short.
+    def queue_put(self, cands, max_attempts: int = 2) -> None:
+        """Remember found links that still need a result. A link already waiting keeps the time it was first found."""
         rows = []
         for c in cands:
+            if not c.url:
+                continue
             d = dataclasses.asdict(c)
             d["published"] = c.published.isoformat() if c.published else None
             d["extra"] = {k: v for k, v in (c.extra or {}).items() if isinstance(v, (str, int, float, bool))}
-            rows.append((url_hash(c.url), json.dumps(d), now_iso()))
+            if c.extra.get("since"):
+                d["extra"]["since"] = c.extra["since"].isoformat()
+            h = url_hash(c.url)
+            rows.append((h, json.dumps(d), now_iso(), h, max_attempts))
         with self._lock:
-            self.db.executemany("INSERT OR REPLACE INTO queue VALUES (?, ?, ?)", rows)
+            self.db.executemany(
+                """INSERT OR IGNORE INTO queue(url_hash, data, added) SELECT ?, ?, ? WHERE NOT EXISTS
+                   (SELECT 1 FROM links WHERE url_hash=? AND (status != 'failed' OR attempts >= ?))""", rows)
             self.db.commit()
 
-    def queue_take(self, max_age_days: float, remove: bool = True) -> list[dict]:
-        """Links left over from earlier runs (newest first); dropped once older than max_age_days."""
-        since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=max_age_days)).isoformat(timespec="seconds")
+    def queue_expire(self, max_hours: float, max_tries: int) -> list[tuple[str, str, bool]]:
+        """Drop links found over `max_hours` ago or already started again `max_tries` times.
+        Returns (title, url, too old) for each, so that the loss can be logged."""
+        since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=max_hours)).isoformat(timespec="seconds")
         with self._lock:
-            self.db.execute("DELETE FROM queue WHERE added < ?", (since,))
-            rows = [json.loads(r[0]) for r in self.db.execute("SELECT data FROM queue ORDER BY added DESC")]
-            if remove:
-                self.db.execute("DELETE FROM queue")
+            rows = self.db.execute("SELECT data, added < ? FROM queue WHERE added < ? OR tries >= ? ORDER BY added, rowid",
+                                   (since, since, max_tries)).fetchall()
+            self.db.execute("DELETE FROM queue WHERE added < ? OR tries >= ?", (since, max_tries))
             self.db.commit()
+        return [(d["title"], d["url"], bool(old)) for d, old in ((json.loads(data), old) for data, old in rows)]
+
+    def queue_waiting(self) -> list[dict]:
+        """Links an interrupted run left behind (oldest first), as Candidate fields. They stay in the queue until
+        they have a result."""
+        with self._lock:
+            rows = [json.loads(r[0]) for r in self.db.execute("SELECT data FROM queue ORDER BY added, rowid")]
+        for d in rows:
+            d["published"] = dt.datetime.fromisoformat(d["published"]) if d["published"] else None
+            if d["extra"].get("since"):
+                d["extra"]["since"] = dt.datetime.fromisoformat(d["extra"]["since"])
         return rows
 
-    def queue_clear(self) -> int:
-        """Drop every link still waiting from an earlier run. Returns how many."""
+    def queue_count(self) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM queue").fetchone()[0]
+
+    def queue_try(self, url: str) -> None:
+        """Count a new start on a leftover link, before it: a page that brings the crawler down is given up on."""
         with self._lock:
-            n = self.db.execute("SELECT COUNT(*) FROM queue").fetchone()[0]
-            self.db.execute("DELETE FROM queue")
+            self.db.execute("UPDATE queue SET tries = tries + 1 WHERE url_hash=?", (url_hash(url),))
             self.db.commit()
-            return n
 
     def queue_drop(self, url: str) -> None:
         """The link has been handled, so a later run should not fetch it again."""

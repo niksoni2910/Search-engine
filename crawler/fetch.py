@@ -1,6 +1,7 @@
 """Download article pages politely and extract the main text with trafilatura."""
 from __future__ import annotations
 
+import datetime as dt
 import html
 import io
 import json
@@ -17,6 +18,7 @@ import trafilatura
 log = logging.getLogger(__name__)
 
 PAGE_TEXT_WORDS = 150        # a page with fewer words that shows a PDF: the PDF is the article
+HUMAN_CHECK = "site asked for a human check (CAPTCHA)"
 PDF_MAX_BYTES = 15_000_000
 PDF_MAX_PAGES = 60
 
@@ -36,6 +38,22 @@ def embedded_pdf(page: str, base: str) -> str | None:
     return None
 
 
+# What a site says instead of the article when it suspects a robot. The crawler does not answer; it only says so in the log.
+_HUMAN_CHECK = re.compile(r"testing whether you are a human|prevent automated spam submission|what code is in the image|"
+                          r"verify(?:ing)? (?:that )?you are (?:a )?human|confirm (?:that )?you are not a robot|"
+                          r"enable javascript and cookies to continue", re.I)
+
+
+def _without_number(page: str, n: int) -> str:
+    """A PDF page without its own number in the first or last line ("5", "- 5 -", "Page 5 of 8"). Any other number stays."""
+    lines = page.strip().split("\n")
+    own = re.compile(rf"\s*(?:page\s*)?[-\u2013]?\s*{n}\s*[-\u2013]?(?:\s*(?:of|/)\s*\d+)?\s*", re.I)
+    for at in (0, -1):
+        if lines and own.fullmatch(lines[at]):
+            lines.pop(at)
+    return "\n".join(lines)
+
+
 def pdf_text(data: bytes) -> str:
     """The text of a PDF ("" for a scan, a locked or a broken file)."""
     try:
@@ -44,7 +62,9 @@ def pdf_text(data: bytes) -> str:
         log.warning("cannot read PDF documents: run  pip install -r requirements.txt")
         return ""
     try:
-        text = "\n\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(data)).pages[:PDF_MAX_PAGES])
+        # one line break between pages: a sentence that runs on to the next page is joined below like any other
+        text = "\n".join(_without_number(p.extract_text() or "", n)
+                         for n, p in enumerate(PdfReader(io.BytesIO(data)).pages[:PDF_MAX_PAGES], 1))
     except Exception as e:       # pypdf raises many kinds of errors on damaged files
         log.info("unreadable PDF: %s", e.__class__.__name__)
         return ""
@@ -52,6 +72,35 @@ def pdf_text(data: bytes) -> str:
     # lines are cut at the page width: join them, and start a new paragraph where a sentence ended
     text = re.sub(r"(?<![.:;!?\n])\n(?!\n)", " ", text)
     return re.sub(r"\s*\n\s*", "\n\n", text).strip()
+
+
+def pdf_date(data: bytes) -> str:
+    """The day a PDF was made, in India ("2026-12-31"), or "" when it does not say or says a day still to come.
+    Usually the day it was published, but an old document exported again carries the new day."""
+    ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
+    try:
+        from pypdf import PdfReader
+        made = (PdfReader(io.BytesIO(data)).metadata or {}).creation_date
+        day = (made.astimezone(ist) if made.tzinfo else made).date()
+    except Exception:       # no PDF reader, no date, a date in no known form, a damaged file
+        return ""
+    return "" if day > dt.datetime.now(ist).date() else day.isoformat()
+
+
+def _looks_like_pdf(data: bytes) -> bool:
+    return data[:1024].lstrip().startswith(b"%PDF")
+
+
+def _read_pdf(r) -> tuple[bytes, str]:
+    """(the PDF in a streamed reply, "") or (b"", why not). Anything that is not a PDF is left after its first bytes."""
+    data = b""
+    for chunk in r.iter_content(65536):
+        data += chunk
+        if len(data) >= 1024 and not _looks_like_pdf(data):
+            break
+        if len(data) > PDF_MAX_BYTES:
+            return b"", "PDF too large"
+    return (data, "") if _looks_like_pdf(data) else (b"", "not a PDF")
 
 
 class Fetcher:
@@ -162,32 +211,44 @@ class Fetcher:
             with self.session.get(url, timeout=self.timeout, stream=True) as r:
                 if r.status_code != 200:
                     return ""
-                data = b""
-                for chunk in r.iter_content(65536):
-                    data += chunk
-                    if len(data) > PDF_MAX_BYTES:
-                        log.info("PDF too large, skipped: %s", url)
-                        return ""
+                data, problem = _read_pdf(r)
         except requests.RequestException:
             return ""
-        return pdf_text(data) if data[:1024].lstrip().startswith(b"%PDF") else ""
+        if problem:
+            log.info("%s, skipped: %s", problem, url)
+        return pdf_text(data) if data else ""
+
+    @staticmethod
+    def _pdf_page(r, data: bytes) -> dict:
+        """What fetch() returns for a link that is itself a PDF. Its own title is often "Microsoft Word - x", so none is given."""
+        text, day = pdf_text(data), pdf_date(data)
+        found = {"date": day, "date_from": "pdf_file" if day else ""}
+        if not text:
+            return {"ok": False, "error": "PDF has no readable text (a scan?)", **found}
+        return {"ok": True, "status": r.status_code, "final_url": r.url, "title": "", "text": text,
+                "author": "", "sitename": "", **found}
 
     def fetch(self, url: str) -> dict:
-        """Return {'ok', 'status', 'final_url', 'title', 'text', 'date', 'author', 'sitename', 'error'}."""
+        """Return {'ok', 'status', 'final_url', 'title', 'text', 'date', 'author', 'sitename', 'error'}.
+        The link may be a web page or a PDF. A PDF's date is the day the file was made ('date_from': 'pdf_file')."""
         host = urlsplit(url).netloc
         self._wait_for(host)
         try:
-            r = self.session.get(url, timeout=self.timeout, allow_redirects=True)
+            with self.session.get(url, timeout=self.timeout, allow_redirects=True, stream=True) as r:
+                if r.status_code != 200:
+                    return {"ok": False, "status": r.status_code, "error": f"HTTP {r.status_code}"}
+                ctype = r.headers.get("Content-Type", "")
+                if "html" not in ctype and "xml" not in ctype:      # a PDF is often sent as a plain download
+                    data, problem = _read_pdf(r)
+                    if problem == "not a PDF":
+                        problem = f"not a web page or PDF ({ctype or 'unknown type'})"
+                    return {"ok": False, "error": problem} if problem else self._pdf_page(r, data)
+                page_html = r.text
         except requests.RequestException as e:
             return {"ok": False, "error": f"request failed: {e.__class__.__name__}"}
-        if r.status_code != 200:
-            return {"ok": False, "status": r.status_code, "error": f"HTTP {r.status_code}"}
-        ctype = r.headers.get("Content-Type", "")
-        if "html" not in ctype and "xml" not in ctype:
-            return {"ok": False, "error": f"not a web page ({ctype or 'unknown type'})"}
 
         raw = trafilatura.extract(
-            r.text,
+            page_html,
             url=r.url,
             output_format="json",
             with_metadata=True,
@@ -197,14 +258,17 @@ class Fetcher:
         )
         data = json.loads(raw) if raw else {}
         if not raw:         # no article text, but the page may still say what it is and when it appeared
-            found = trafilatura.extract_metadata(r.text, default_url=r.url)
+            found = trafilatura.extract_metadata(page_html, default_url=r.url)
             if found:
                 data = {"title": found.title, "date": found.date, "author": found.author, "sitename": found.sitename}
         if len((data.get("text") or "").split()) < PAGE_TEXT_WORDS:
-            link = embedded_pdf(r.text, r.url)
+            link = embedded_pdf(page_html, r.url)
             text = self._pdf(link) if link else ""
             if text:
                 data["text"] = "\n\n".join(t for t in (data.get("text"), text) if t)
+        text = data.get("text") or ""
+        if len(text.split()) < PAGE_TEXT_WORDS and _HUMAN_CHECK.search(f"{data.get('title') or ''} {text}"):
+            return {"ok": False, "error": HUMAN_CHECK}
         return {
             "ok": True,
             "status": r.status_code,

@@ -2129,7 +2129,7 @@ context_required:
   "CRED":   ["app", "fintech", "payments", "credit card", "UPI", "Kunal Shah"]
   "Fi Money": ["app", "fintech", "bank", "savings"]
   "Visa":   ["card", "cards", "payments", "Mastercard", "network", "credit", "debit", "tokenisation", "merchant"]  # vs travel/work visas
-  "UPI":    ["payment", "payments", "pay", "NPCI", "bank", "transaction", "merchant", "QR", "wallet", "fintech", "RBI"]  # vs United Press International
+  "UPI":    ["payment", "payments", "pay", "NPCI", "bank", "transaction", "transactions", "merchant", "QR", "wallet", "fintech", "RBI"]  # vs United Press International
   "BHIM":   ["UPI", "app", "NPCI", "payment"]       # vs Bhim Rao Ambedkar, Bhim Army
   "IMPS":   ["transfer", "bank", "NPCI", "payment"]
   "NACH":   ["mandate", "bank", "NPCI", "debit"]    # vs German "nach"
@@ -2141,17 +2141,22 @@ context_required:
   "toll plaza": ["FASTag", "toll fee", "toll fees", "toll rate", "toll rates", "toll tax", "toll charges",
                  "toll collection", "NHAI", "IHMCL", "cashless", "MLFF", "ANPR", "annual pass", "user fee", "NETC"]   # vs crime/accident stories that only happen at a toll plaza
 
+# Things mistaken for a payment name (UPI, BHIM). An article with one of these anywhere is always dropped.
 negative_keywords:
+  - "United Press International"
+  - "UPI Almanac"
+  - "Bhim Army"
+
+# Off-topic subjects. An article with one of these in its headline or text is dropped, unless its headline
+# contains a keyword ("A recipe for UPI fraud") or it comes from a keep_all feed (RBI, Fed, ECB).
+negative_topics:
   - "box office collection"
   - "playing XI"
   - "match highlights"
   - "movie review"
   - "Bigg Boss"
-  - "United Press International"
-  - "UPI Almanac"
-  - "Bhim Army"
   - "Bhimrao Ambedkar"
-  - "Ambedkar Jayanti"
+  - "Ambedkar Jayanti"      # also a bank holiday, so a payments headline may name it
   - "horoscope"
   - "cricket score"
   - "recipe"

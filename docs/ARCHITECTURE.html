@@ -68,14 +68,14 @@
 <p><code>crawler/config.py</code> loads both YAML files. Keyword groups fall into two pools, <code>hot</code> and <code>all</code>, and both are searched on every run. <code>A + B</code> terms are searched together and match an article containing both.</p>
 
 <h2 id="crawl">Crawl</h2>
-<p><code>crawl.py</code> is the entry point; <code>crawler/pipeline.py</code> runs one pass. Only one crawl runs at a time (<code>data/crawler.lock</code>; a lock older than six hours is taken over).</p>
+<p><code>crawl.py</code> is the entry point; <code>crawler/pipeline.py</code> runs one pass. Only one crawl runs at a time (<code>data/crawler.lock</code>; the operating system releases the lock when the process ends, even after a crash).</p>
 <h3>Discover (<code>crawler/discover.py</code>)</h3>
 <ul>
-  <li><b>SearXNG</b> (Docker, <code>127.0.0.1:8888</code>): a JSON search for every keyword.</li>
-  <li><b>Google News RSS</b>: keyword search only when SearXNG cannot be reached.</li>
+  <li><b>SearXNG</b> (Docker, <code>127.0.0.1:8888</code>): a JSON search for every keyword. Failed searches that Google News does not get are asked once more at the end.</li>
+  <li><b>Google News RSS</b>: keyword search when SearXNG cannot be reached, and for failed searches in the chosen keyword groups.</li>
   <li><b>Fixed feeds</b>: Google News Business sections, RBI, SEBI, the Federal Reserve and the ECB.</li>
 </ul>
-<p>Each keyword looks back to the last time that query ran, with a 30-minute overlap and a minimum window of <code>filter.window_hours</code>, capped by <code>filter.max_age_days</code>.</p>
+<p>Each keyword looks back to the last time that query worked, with a 30-minute overlap: at least <code>filter.window_hours</code> (4) and at most <code>filter.max_age_hours</code> (48).</p>
 <h3>Dedupe, fetch, filter, save</h3>
 <ul>
   <li><code>crawler/store.py</code> records every handled link in <code>data/crawler.db</code> and skips near-duplicate headlines. Changed articles are saved as <code>&lt;name&gt;-v2.md</code>.</li>

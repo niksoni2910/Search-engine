@@ -125,6 +125,12 @@ def main() -> int:
     except AlreadyRunning as e:
         logging.getLogger("crawler").warning("not started: %s", e)
         return 3
+    except KeyboardInterrupt:
+        logging.getLogger("crawler").warning("crawler stopped by the user (Ctrl+C)")
+        return 130
+    except Exception:       # in a scheduled run nobody sees the screen: the reason belongs in the log
+        logging.getLogger("crawler").exception("crawler stopped by an error")
+        return 1
     return 0
 
 

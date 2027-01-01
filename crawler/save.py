@@ -47,5 +47,20 @@ def save_article(out_dir: Path, meta: dict, body: str, version: int = 1) -> Path
     clean_meta = {k: v for k, v in clean_meta.items() if v is not None and v != "" and v != []}
     front = yaml.safe_dump(clean_meta, allow_unicode=True, sort_keys=False, width=1000).strip()
     content = f"---\n{front}\n---\n\n# {clean_meta['title']}\n\n{body.strip()}\n"
-    path.write_text(content, encoding="utf-8")
+    part = path.with_name(path.name + ".part")     # a run killed while writing leaves no half article behind
+    part.write_text(content, encoding="utf-8")
+    part.replace(path)
     return path
+
+
+def find_saved(out_dir: Path, title: str, url: str) -> Path | None:
+    """The file already saved for this article, if any. Looks through the whole archive, so it is only for
+    links of an interrupted run, which may have been stopped between saving the file and recording it."""
+    for path in (out_dir / "raw").rglob(f"{slugify(title, url)}.md"):
+        try:
+            meta = yaml.safe_load(path.read_text(encoding="utf-8").split("---\n", 2)[1]) or {}
+        except (OSError, IndexError, yaml.YAMLError):
+            continue
+        if meta.get("url") == url:
+            return path
+    return None

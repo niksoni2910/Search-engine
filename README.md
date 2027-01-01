@@ -39,15 +39,16 @@ run_wiki_query.bat "question"    ask the archive (section 6)
 ```
 
 Each run sends all 2,307 keywords plus 8 official-site queries through
-SearXNG, using two concurrent query workers with a 3-second delay per
-worker. This targets about two hours, though engine response times can
-make it longer. Google News searches only the NPCI core, NPCI product,
+SearXNG, using four concurrent query workers (`searxng.workers`) with a
+3-second delay per worker. Searching took about 52 minutes on 31 December
+2026; engine response times can make it longer. Google News searches only the NPCI core, NPCI product,
 and Indian finance groups, including when SearXNG is unavailable. Every eligible new article is downloaded; there is no
 per-run article cap. Downloads use six workers and remain polite to each
 site (at least 3 seconds between requests to the same site).
 Only one crawler runs at a time: a second one started meanwhile stops with
-"another run is in progress" (`data\crawler.lock`; a lock older than six
-hours is treated as left over from a crash). Since article downloads are
+"another run is in progress" (`data\crawler.lock`; Windows releases
+the lock when the crawler ends, even after a crash or power cut, so the file
+staying behind is normal and blocks nothing). Since article downloads are
 uncapped, an unusually large run can outlast the 3-hour schedule; the next
 scheduled start will be refused rather than overlap it.
 
@@ -101,14 +102,26 @@ Keywords in `config\keywords.yml` are searched in two pools:
 | `all` | every other group plus the product × news-angle matrix (2,239 terms) | all of it | since that query last ran |
 
 **Only new news.** Every keyword is searched every run. Search results are
-checked against the time that query last ran, with a 30-minute overlap and
-a 4-hour limit (`filter.max_age_hours`). If Google News is used as the
+checked against the time that query last worked, with a 30-minute overlap: at
+least 4 hours back (`filter.window_hours`) and at most 48
+(`filter.max_age_hours`). So after downtime or a failed search, the next
+run picks up what was missed. A search that last worked over a day ago asks
+SearXNG for the past week, and older stories are dropped. If Google News is used as the
 fallback, its RSS query also uses Google's `when:` operator. Links already
-handled are skipped. Feeds use the same 4-hour limit. Links found on an
-earlier run are discarded, not fetched later.
+handled are skipped. Feeds look back to the previous crawl, with the same limits.
 A page dated only by day (no time) counts as the end of that day. There is
-no per-run download cap; any links already queued by an older capped run
-are still picked up.
+no per-run download cap.
+
+**Interrupted runs are picked up.** Every link found is kept in
+`data\crawler.db` until it has a result. If a run is cut short (crash, power
+cut, closed window), just start the crawler again: it first finishes the
+links that were left, then searches, skipping searches completed within the
+last hour (all are repeated if you use `--sources`). Links are kept for 24 hours
+(`filter.queue_hours`), and dropped after three runs have started on them.
+The age limit is counted from the start of the run that found the article.
+The log of the next run says when the unfinished run started, how many links
+were left, and which links were dropped. An error or Ctrl+C is logged by the
+run itself.
 
 If Google News is used as fallback, international groups use its US
 edition and the rest use India. SearXNG searches both pools with the
@@ -133,6 +146,26 @@ one keyword (any tier term or `match_only` word), or, failing that,
 general finance words from at least two different `weak_terms` lines
 (e.g. "lenders" and "interest rates"). Those articles show
 `weak_matches:` in their front matter instead of `matched_keywords:`.
+
+**What drops a relevant article:** a `negative_keywords` entry anywhere (names
+mistaken for UPI or BHIM), or a `negative_topics` entry ("recipe", "playing
+XI") when the headline itself has no keyword. Official feeds that are kept in
+full ignore `negative_topics`. An article also needs 150 words
+(`filter.min_words`), or 60 from an official feed or site
+(`filter.min_words_official`), because RBI notices are often short. The log
+gives the reason for every article dropped after download (`dropped (...)`)
+and names those kept only by these exceptions (`kept ...`); the run summary
+counts them as `kept_despite_word` and `kept_short_official`.
+
+**PDF links** are read like articles (up to 15 MB and 60 pages; a scanned PDF
+has no text and is dropped). If the search gave no date, the day the file was
+made is used and the article is marked `date_from: pdf_file`, because that day
+can be wrong: an old circular exported again looks new.
+
+**Several publishers, one story:** only one copy is saved. If the chosen one
+cannot be read (paywall, blocked, no date), up to three others are tried
+(`filter.spares_per_story`). The log says `trying another publisher`, and
+`saved_from_spare` in the run summary counts the stories this saved.
 
 **Catch-all section feeds** (Google News Business) only download items
 whose headline already contains a keyword (`needs_title_keyword: true`).
@@ -438,8 +471,8 @@ limiter off, and reachable only from this PC (127.0.0.1:8888).
    searches that found nothing in SearXNG while an engine was failing (`fallback_max_queries`), or for all if
    SearXNG is unavailable.
 
-Every run sends both keyword pools to SearXNG, using two concurrent
-workers with a 3-second delay per worker. This targets about two hours
+Every run sends both keyword pools to SearXNG, using four concurrent
+workers with a 3-second delay per worker. This takes about an hour
 for the current list; actual timing depends on engine response times.
 Results are deduplicated before downloading. If SearXNG is down, the run
 logs a warning and sends only the Google News groups in settings.yml
@@ -447,6 +480,14 @@ logs a warning and sends only the Google News groups in settings.yml
 search finishes, so stopping a run does not throw away what it already
 found. Docker Desktop
 restarts SearXNG by itself when it starts.
+
+Bing sometimes answers too late or with an empty page. Failed searches
+that do not go to Google News are therefore asked once more, after all
+the others. The log shows the result:
+`searxng: retried 965 failed searches, 610 now answered`. If fewer than 5
+of the first 50 are answered, the crawler stops retrying and logs a
+warning. This can add about 20 minutes to a run with many failures; set
+`searxng.retry_failed: false` to turn it off.
 
 The `searxng.tiers` setting is `[hot, all]`. The normal crawler run
 searches both keyword pools completely; use `--tiers hot,all` to force
@@ -489,8 +530,8 @@ restarts it. Stop it with `stop_searxng.bat`.
 
 | Symptom | Fix |
 |---|---|
-| `--check-feeds` shows FAIL for an RBI feed | Find the current feed URL on rbi.org.in and update `feeds` in settings.yml, or remove it |
-| Lots of irrelevant articles | Add a headline pattern to `junk_titles` (checked before download), words to `negative_keywords`, or an ambiguous term to `context_required`. Pages not in English are skipped automatically (Hindi too, unless `hindi.enabled`) |
+| The log ends with "N of M feeds could not be read", or `--check-feeds` shows FAIL | Open the feed's URL in a browser. If it fails there too, the site is at fault: look for a new URL on the site and update `feeds` in settings.yml, or wait. On 1 January 2027 all RBI feeds returned 404, although RBI's own RSS page still listed them |
+| Lots of irrelevant articles | Add a headline pattern to `junk_titles` (checked before download), words to `negative_topics`, or an ambiguous term to `context_required`. Pages not in English are skipped automatically (Hindi too, unless `hindi.enabled`) |
 | Missing articles you expected | Add the term to a keyword group in keywords.yml; check `--stats` and the log for `filtered` reasons |
 | Everything shows `already_seen` | Expected after the first run; only new links are fetched |
 | Want to re-fetch everything | Delete `data\crawler.db` |

@@ -377,7 +377,7 @@ def would_keep(rel, title: str, text: str) -> bool:
         matched = []
     if not matched and len(rel.weak_hits(body)) < rel.weak_needed:
         return False
-    return rel.negative_hit(body) is None
+    return rel.negative_hit(title, text) is None
 
 
 def summary_groundedness(done, got, base: Path) -> dict:

@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import datetime as dt
 import shutil
+import sqlite3
+import subprocess
 import sys
 import threading
 import tempfile
+import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +72,53 @@ def run_pipeline(cfg):
     Fetcher.allowed = lambda self, url: not url.endswith("/robots")
     Fetcher.fetch = lambda self, url: {"ok": True, "text": PAGES.get(url, ""), "title": "", "final_url": url}
     return dict(pipeline.run(cfg, force_tiers=["all"], sources={"google"}))
+
+
+# A crawl of three feed items that dies without any clean-up (os._exit), as in a power cut.
+CRASH = """
+import os, sys
+from pathlib import Path
+sys.path[:0] = [sys.argv[1], sys.argv[1] + "/tests"]
+import test_offline as t
+from crawler import pipeline
+when, real_save, real_rec = sys.argv[3], pipeline.save_article, pipeline._rec
+def save(*a, **k):
+    real_save(*a, **k)
+    os._exit(9)
+def rec(*a, **k):
+    real_rec(*a, **k)
+    os._exit(9)
+if when == "saved":
+    pipeline.save_article = save
+elif when == "recorded":
+    pipeline._rec = rec
+t.crawl_feed(Path(sys.argv[2]), t.STORIES, crash_in_search=when == "searching")
+"""
+STORIES = [("https://ex.com/r1", "UPI payments record high"), ("https://ex.com/r2", "NPCI board names new members"),
+           ("https://ex.com/r3", "RuPay cards launched in Nepal")]
+
+
+def crawl_feed(folder, stories, crash_in_search=False, text="UPI payments news." + FILLER, broken=""):
+    """One run over a fake feed with the real discover_all. The page address is part of the text."""
+    import os
+    cfg = config.load(ROOT)
+    cfg.settings.update(output_dir=str(folder / "out"), data_dir=str(folder / "data"),
+                        feeds=[{"name": "one", "url": "x"}, {"name": "two", "url": "x"}])
+
+    def feed(name, *a):
+        if name == "two" and crash_in_search:
+            os._exit(9)
+        if name == broken:
+            raise RuntimeError("HTTP 404")
+        return [cand(u, t) for u, t in stories] if name == "one" else []
+    before = pipeline.discover_all, pipeline.discover.from_feed, Fetcher.fetch, Fetcher.allowed
+    pipeline.discover_all, pipeline.discover.from_feed = REAL_DISCOVER_ALL, feed
+    Fetcher.allowed = lambda self, url: True
+    Fetcher.fetch = lambda self, url: {"ok": True, "final_url": url, "title": "", "text": text}
+    try:
+        return dict(pipeline.run(cfg, sources={"feeds"}))
+    finally:
+        pipeline.discover_all, pipeline.discover.from_feed, Fetcher.fetch, Fetcher.allowed = before
 
 
 def check(name, got, want):
@@ -181,6 +231,161 @@ def main() -> int:
         ]
         for name, text, want in cases:
             ok &= check(f"match: {name}", kept(text), want)
+        # Off-topic words do not drop a story whose headline is about payments; mistaken names always do.
+        for name, args, want in [
+            ("NPCI headline, 'recipe' in the text", ("NPCI warns on new UPI fraud", "A recipe for disaster, banks say."), None),
+            ("the word and a keyword in the headline", ("A recipe for UPI fraud",), None),
+            ("bank holiday", ("Bank holiday on Ambedkar Jayanti: UPI to work", "NPCI said payments continue."), None),
+            ("official feed", ("Governor's speech", "There is no single recipe for stability.", True), None),
+            ("plain recipe page", ("Paneer recipe in ten minutes", "Pay with UPI at the store."), "recipe"),
+            ("sport, sponsor in the text", ("India win the final", "The playing XI wore RuPay shirts."), "playing XI"),
+            ("ambiguous name without context", ("BHIM Rao remembered on Ambedkar Jayanti", "People gathered in the city."), "Ambedkar Jayanti"),
+            ("news agency, payments headline", ("UPI payments poll", "United Press International asked readers."), "United Press International"),
+            ("news agency in an official feed", ("Notice", "United Press International", True), "United Press International"),
+        ]:
+            ok &= check(f"negative: {name}", rel.negative_hit(*args), want)
+
+        # Short notices are kept from official feeds and sites only, and pages with next to no text never are.
+        def short_page(url, words, keep_all=False, title="Meeting of the Payments Regulatory Board"):
+            c = config.load(ROOT)
+            folder = tmp / f"short-{url[-1]}-{words}-{keep_all}"
+            c.settings.update(output_dir=str(folder / "out"), data_dir=str(folder / "data"))
+            item = cand(url, title)
+            item.keep_all = keep_all
+            pipeline.discover_all = lambda *a, **k: [item]
+            Fetcher.fetch = lambda self, u: {"ok": True, "final_url": u, "title": "", "text": "payments " * words}
+            return dict(pipeline.run(c, force_tiers=["all"], sources={"google"}))
+        kept_, dropped_, short_ = {"saved_full": 1}, {"no_full_text": 1}, {"saved_full": 1, "kept_short_official": 1}
+        ok &= check("short notices: RBI site, kept feed, news site, RBI page with almost no text, long enough news",
+                    [short_page("https://www.rbi.org.in/a", 142), short_page("https://ex.com/b", 142, True),
+                     short_page("https://ex.com/c", 142), short_page("https://www.rbi.org.in/d", 31, True),
+                     short_page("https://ex.com/e", 150)], [short_, short_, dropped_, dropped_, kept_])
+
+        # The log names what was dropped after download, and what only the exceptions let in.
+        import logging
+        c = config.load(ROOT)
+        c.settings.update(output_dir=str(tmp / "why" / "out"), data_dir=str(tmp / "why" / "data"))
+        texts = {"https://www.rbi.org.in/n": "payments " * 142, "https://ex.com/r": "A recipe for disaster." + FILLER,
+                 "https://ex.com/k": "Nothing of note. " * 100, "https://ex.com/w": "UPI payments " * 10,
+                 "https://ex.com/o": "He scored in the playing XI with a RuPay shirt." + FILLER}
+        items = [cand(u, t) for u, t in zip(texts, ("Meeting of the Regulatory Board", "NPCI warns on UPI fraud",
+                                                    "A quiet day in the hills", "RuPay cards reach Bhutan", "India win the final again"))]
+        pipeline.discover_all = lambda *a, **k: items
+        Fetcher.fetch = lambda self, u: {"ok": True, "final_url": u, "title": "", "text": texts[u]}
+        lines, ear, crawl_log = [], logging.Handler(), logging.getLogger("crawler")
+        ear.emit = lambda r: lines.append(r.getMessage()) if r.getMessage().startswith(("kept", "dropped")) else None
+        level = crawl_log.level
+        crawl_log.addHandler(ear)
+        crawl_log.setLevel(logging.INFO)
+        try:
+            got = dict(pipeline.run(c, force_tiers=["all"], sources={"google"}))
+        finally:
+            crawl_log.removeHandler(ear)
+            crawl_log.setLevel(level)
+        ok &= check("log: kept by an exception, dropped with the reason", sorted(lines), [
+            "dropped (negative keyword: playing XI): India win the final again  (https://ex.com/o)",
+            "dropped (no full text: only 20 words extracted (paywall or video page?)): RuPay cards reach Bhutan  (https://ex.com/w)",
+            "dropped (no keyword match): A quiet day in the hills  (https://ex.com/k)",
+            "kept although it contains \"recipe\": NPCI warns on UPI fraud",
+            "kept as a short official notice (142 words): Meeting of the Regulatory Board"])
+        ok &= check("log: both kinds are counted", (got["kept_short_official"], got["kept_despite_word"], got["saved_full"]), (1, 1, 2))
+
+        # PDF links: the file's date is used, and marked, only when the search gave none.
+        c = config.load(ROOT)
+        c.settings.update(output_dir=str(tmp / "pdf" / "out"), data_dir=str(tmp / "pdf" / "data"))
+        made = {"https://ex.com/1.pdf": dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date().isoformat(),
+                "https://ex.com/2.pdf": "2019-05-02", "https://ex.com/3.pdf": "", "https://ex.com/4.pdf": "2019-05-02"}
+        names = ("UPI circular on limits", "RuPay circular on fees", "NPCI circular on apps", "FASTag circular on tolls")
+        items = [cand(u, t, published=NOW if u.endswith("4.pdf") else None) for u, t in zip(made, names)]
+        pipeline.discover_all = lambda *a, **k: items
+        Fetcher.fetch = lambda self, u: {"ok": True, "final_url": u, "title": "", "text": "NPCI and UPI rules." + FILLER,
+                                         "date": made[u], "date_from": "pdf_file" if made[u] else ""}
+        got = dict(pipeline.run(c, force_tiers=["all"], sources={"google"}))
+        heads = [yaml.safe_load(p.read_text(encoding="utf-8").split("---")[1]) for p in (tmp / "pdf" / "out").rglob("*.md")]
+        ok &= check("pdf made today kept, old and undated dropped, a search's own date wins", got, {"saved_full": 2, "old": 1, "no_date": 1})
+        ok &= check("only the estimated date is marked", sorted((h["url"][-5], h.get("date_from")) for h in heads), [("1", "pdf_file"), ("4", None)])
+
+        # Several publishers, one story: another copy is tried only when the chosen one cannot be read.
+        same = "NPCI tightens UPI fraud rules"
+        good = {"ok": True, "text": "NPCI and UPI news." + FILLER}
+        bad = {"ok": False, "error": "HTTP 403"}
+
+        def one_story(name, pages, title=same, robots=(), before=None):
+            """pages: address -> page, first the one that is chosen (newest). Returns counts, fetched, saved urls."""
+            folder, asked = tmp / f"story-{name}", []
+            c = config.load(ROOT)
+            c.settings.update(output_dir=str(folder / "out"), data_dir=str(folder / "data"))
+            items = [cand(u, title, published=NOW - dt.timedelta(minutes=n)) for n, u in enumerate(pages)]
+
+            def fetch(self, url):
+                asked.append(url[-1])
+                if pages[url] is KeyboardInterrupt:
+                    raise KeyboardInterrupt
+                return {"final_url": url, "title": "", **pages[url]}
+            Fetcher.fetch, Fetcher.allowed = fetch, lambda self, url: url not in robots
+            Fetcher.resolve_google_news = lambda self, url: url
+            pipeline.discover_all = lambda *a, **k: list(items)
+            if before:
+                before(Store(folder / "data" / "crawler.db"), items)
+            got = dict(pipeline.run(c, force_tiers=["all"], sources={"google"}))
+            return got, "".join(asked), sorted(p.read_text(encoding="utf-8").split("\nurl: ")[1].split("\n")[0][-1]
+                                               for p in (folder / "out").rglob("*.md"))
+        a, b, d, e, f_ = (f"https://ex{n}.com/{n}" for n in "abdef")
+        ok &= check("spares: chosen article fine, others not fetched", one_story("fine", {a: good, b: good, d: good}),
+                    ({"saved_full": 1, "duplicate": 2}, "a", ["a"]))
+        ok &= check("spares: paywall, then a dead page, then saved",
+                    one_story("paywall", {a: {"ok": True, "text": "Subscribe to read."}, b: bad, d: good, e: good}),
+                    ({"no_full_text": 2, "spares_tried": 2, "saved_full": 1, "saved_from_spare": 1, "duplicate": 1}, "abd", ["d"]))
+        from crawler.fetch import HUMAN_CHECK
+        ok &= check("spares: the site asks for a human check", one_story("human", {a: {"ok": False, "error": HUMAN_CHECK}, b: good}),
+                    ({"human_check": 1, "spares_tried": 1, "saved_full": 1, "saved_from_spare": 1}, "ab", ["b"]))
+        c = config.load(ROOT)
+        c.settings.update(output_dir=str(tmp / "ask" / "out"), data_dir=str(tmp / "ask" / "data"))
+        Fetcher.fetch, Fetcher.allowed = (lambda self, u: {"ok": False, "error": HUMAN_CHECK}), (lambda self, u: True)
+        pipeline.discover_all = lambda *_, **k: [cand(a, same, published=None)]
+        runs = [dict(pipeline.run(c, force_tiers=["all"], sources={"google"})) for _ in range(3)]
+        ok &= check("human check: an undated link is tried once more, then left", runs,
+                    [{"human_check": 1}, {"human_check": 1}, {"already_seen": 1}])
+        # A Google News link that cannot be opened is not judged by its headline, which here has no keyword context.
+        def google_link(name, opens):
+            """One run per entry in `opens`: whether the link can be opened in that run."""
+            g = config.load(ROOT)
+            g.settings.update(output_dir=str(tmp / name / "out"), data_dir=str(tmp / name / "data"))
+            Fetcher.fetch = lambda self, u: {"ok": True, "text": "UPI payments news." + FILLER, "title": "", "final_url": u}
+            pipeline.discover_all = lambda *_, **k: [cand("https://news.google.com/rss/articles/x",
+                                                          "8 rules to change starting today")]
+            got = []
+            for works in opens:
+                Fetcher.resolve_google_news = lambda self, url: "https://ex.com/rules" if works else None
+                got.append(dict(pipeline.run(g, force_tiers=["all"], sources={"google"})))
+            Fetcher.resolve_google_news = lambda self, url: url
+            return got
+        ok &= check("a Google link that cannot be opened is tried again, then saved", google_link("glink", [False, True]),
+                    [{"link_not_opened": 1}, {"saved_full": 1}])
+        ok &= check("a Google link that never opens is given up after two tries", google_link("gdead", [False] * 3),
+                    [{"link_not_opened": 1}, {"link_not_opened": 1}, {"already_seen": 1}])
+        ok &= check("spares: chosen one blocked by robots.txt", one_story("robots", {a: good, b: good}, robots=[a]),
+                    ({"blocked": 1, "spares_tried": 1, "saved_full": 1, "saved_from_spare": 1}, "b", ["b"]))
+        ok &= check("spares: headline without a keyword, page unreadable",
+                    one_story("plain", {a: bad, b: good}, title="New limits announced for everyone from Monday"),
+                    ({"filtered": 1, "spares_tried": 1, "saved_full": 1, "saved_from_spare": 1}, "ab", ["b"]))
+        ok &= check("spares: read but rejected, others not fetched",
+                    one_story("rejected", {a: {"ok": True, "text": "United Press International reports." + FILLER}, b: good}),
+                    ({"filtered": 1, "duplicate": 1}, "a", []))
+        ok &= check("spares: never more than three", one_story("limit", {u: bad for u in (a, b, d, e, f_)}),
+                    ({"no_full_text": 4, "spares_tried": 3, "duplicate": 1}, "abde", []))
+        google = "https://news.google.com/g"
+        ok &= check("spares: a Google News link is tried last", one_story("google", {a: bad, google: good, b: good}),
+                    ({"no_full_text": 1, "spares_tried": 1, "saved_full": 1, "saved_from_spare": 1, "duplicate": 1}, "ab", ["b"]))
+        try:
+            one_story("stopped", {a: bad, b: KeyboardInterrupt, d: good}, before=lambda st, items: st.queue_put(items))
+            stopped = False
+        except KeyboardInterrupt:
+            stopped = True
+        ok &= check("spares: stopped before the spare was read, the next run reads it",
+                    (stopped, one_story("stopped", {b: good, d: good})),
+                    (True, ({"resumed": 2, "saved_full": 1, "duplicate": 1, "already_seen": 2}, "b", ["b"])))
+
         impact_term = cfg.keywords["all"]["regulation_and_policy"][0].replace(" + ", " ")
         ok &= check("impact groups survive tier consolidation",
                     "regulation_and_policy" in rel.impact_areas(impact_term), True)
@@ -218,7 +423,52 @@ def main() -> int:
         store.db.execute("INSERT INTO term_state VALUES (?, ?)",
                          (f"{q[0][2]}|{q[0][0]}", (NOW - dt.timedelta(hours=10)).isoformat()))
         again, _ = pipeline.pick_queries(cfg, store, None)
-        ok &= check("a search never looks back further than 4 hours", again[0][3], "4h")
+        ok &= check("a search looks back to the last time it worked", again[0][3], "11h")
+        store.db.execute("UPDATE term_state SET last_searched = ?", ((NOW - dt.timedelta(days=5)).isoformat(),))
+        again, _ = pipeline.pick_queries(cfg, store, None)
+        ok &= check("a search never looks back further than 48 hours", again[0][3], "48h")
+        ago = lambda hours: dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
+        ok &= check("SearXNG is asked for the week only when looking back over a day; another setting is kept",
+                    [pipeline.search_range({"time_range": r}, ago(h)) for r, h in
+                     (("day", 4), ("day", 23), ("day", 25), ("month", 25))], ["day", "day", "week", "month"])
+
+        # Two searches find the same article, 10 hours old: one worked 4 hours ago, the other failed since yesterday.
+        gap_cfg = config.load(ROOT)
+        gap_cfg.settings.update(output_dir=str(tmp / "gap" / "out"), data_dir=str(tmp / "gap" / "data"), feeds=[])
+        gap_cfg.settings["searxng"]["delay_sec"] = 0
+        gap_story = "https://ex.com/gap"
+        ranges = {}
+
+        def gap_search(q, cfg_, ua, tier, lang):
+            ranges[q] = cfg_["time_range"]
+            return [cand(gap_story, "UPI payments record high", published=ago(10))]
+        kept = (pipeline.discover.searxng_check, pipeline.discover.from_searxng, pipeline.discover_all,
+                Fetcher.fetch, Fetcher.allowed)
+        pipeline.discover.searxng_check = lambda *a: (True, "OK", 1)
+        pipeline.discover.from_searxng = gap_search
+        Fetcher.allowed = lambda self, url: True
+        Fetcher.fetch = lambda self, url: {"ok": True, "final_url": url, "title": "", "text": "UPI payments news." + FILLER}
+        try:
+            found = REAL_DISCOVER_ALL(gap_cfg, Store(tmp / "gap.db"), [
+                ("recent", "hot", "en-IN", "4h", ago(4)), ("failed", "all", "en-IN", "30h", ago(30))], "test")
+            ok &= check("each search asks for its own range", ranges, {"recent": "day", "failed": "week"})
+            ok &= check("the longest look-back decides for an article found twice",
+                        (len(found), round((NOW - found[0].extra["since"]).total_seconds() / 3600)), (1, 30))
+
+            def gap_run(since_hours, published_hours=10):
+                item = cand(gap_story, "UPI payments record high", published=ago(published_hours))
+                item.extra["since"] = ago(since_hours)
+                pipeline.discover_all = lambda *a, **k: [item]
+                counts = dict(pipeline.run(gap_cfg, sources={"searxng"}))
+                return {k: counts[k] for k in ("old", "saved_full", "already_seen") if k in counts}
+            ok &= check("too old for one search, then saved by a later one that looks back further",
+                        (gap_run(4), gap_run(30)), ({"old": 1}, {"saved_full": 1}))
+            gap_story = "https://ex.com/ancient"
+            ok &= check("an article past the 48-hour limit is remembered as old",
+                        (gap_run(48, 60), gap_run(48, 60)), ({"old": 1}, {"already_seen": 1}))
+        finally:
+            (pipeline.discover.searxng_check, pipeline.discover.from_searxng, pipeline.discover_all,
+             Fetcher.fetch, Fetcher.allowed) = kept
 
         route_cfg = config.load(ROOT)
         route_cfg.settings["google_news"]["delay_sec"] = 0
@@ -341,6 +591,59 @@ def main() -> int:
             pipeline.discover.searxng_check = original_searxng_check
             pipeline.discover.from_searxng = original_searxng
         ok &= check("the Google backup runs alongside SearXNG", seen_in_time, [True])
+
+        # Failed searches Google News does not get are asked once more, after all the others.
+        def retry(names, recovers, sources={"searxng"}, on=True):
+            """recovers: the searches whose second try is answered. Returns what was asked, links, done searches, log."""
+            asked, tries, lock = [], {}, threading.Lock()
+            store_ = Store(tmp / f"retry{len(names)}{len(recovers)}{len(sources)}{on}.db")
+
+            def flaky(q, cfg_, ua, tier, lang):
+                with lock:
+                    asked.append(q)
+                    tries[q] = tries.get(q, 0) + 1
+                if q != "fine" and not (tries[q] > 1 and q in recovers):
+                    raise pipeline.discover.NoEngineAnswered("bing news (timeout)")
+                return [cand("https://ex.com/" + q, "UPI story " + q, tier=tier)]
+            route_cfg.settings["searxng"]["retry_failed"] = on
+            pipeline.discover.from_google_news = lambda q, *a: []
+            pipeline.discover.searxng_check = lambda *a: (True, "OK", 1)
+            pipeline.discover.from_searxng = flaky
+            queries = [(n, "all", "en-IN", "3h", NOW) for n in names]
+            try:
+                with unittest.TestCase().assertLogs("crawler", "INFO") as logs:
+                    links = REAL_DISCOVER_ALL(route_cfg, store_, queries, "test", sources=sources)
+            finally:
+                pipeline.discover.from_google_news = original_google
+                pipeline.discover.searxng_check = original_searxng_check
+                pipeline.discover.from_searxng = original_searxng
+                del route_cfg.settings["searxng"]["retry_failed"]
+            store_.commit_searched(NOW)
+            done = [n for n in names if store_.last_searched("en-IN|" + n)]
+            return asked, sorted(c.url[15:] for c in links), done, "\n".join(logs.output)
+
+        asked, links, done, text = retry(["weak", "fine", "gone"], {"weak"})
+        ok &= check("failed searches are retried once, after all the others",
+                    (sorted(asked[:3]), sorted(asked[3:])), (["fine", "gone", "weak"], ["gone", "weak"]))
+        ok &= check("a retry that works gives its links and counts as done; one that fails does not",
+                    (links, done), (["fine", "weak"], ["weak", "fine"]))
+        ok &= check("the log says what the retry brought",
+                    "retried 2 failed searches, 1 now answered (1 links)" in text, True)
+        ok &= check("searches handed to Google News are not retried",
+                    len(retry(["weak", "fine", "gone"], {"weak"}, sources={"searxng", "google"})[0]), 3)
+        ok &= check("retry_failed: false turns it off", len(retry(["weak", "fine", "gone"], {"weak"}, on=False)[0]), 3)
+        lots = [f"n{i}" for i in range(120)]
+        asked, _, _, text = retry(lots, set())
+        ok &= check("retrying stops when none of the first 50 is answered (2 workers: at most one more)",
+                    (50 <= len(asked) - 120 <= 51, "may be down or limiting us" in text), (True, True))
+        ok &= check("retrying goes on when enough are answered", len(retry(lots, set(lots[:60]))[0]), 240)
+
+        with unittest.TestCase().assertLogs("crawler", "WARNING") as logs:
+            crawl_feed(tmp / "deadfeed", STORIES[:1], broken="two")
+        ok &= check("failed feeds are named again at the end of the run",
+                    logs.output[-1], "WARNING:crawler:1 of 2 feeds could not be read: two")
+        with unittest.TestCase().assertNoLogs("crawler", "WARNING"):
+            crawl_feed(tmp / "livefeed", STORIES[:1])
         failed = pipeline.discover._not_answered
         dead = [["bing news", "parsing error"], ["brave.news", "too many requests"]]
         ok &= check("all engines failed / one failed, one silent / results came anyway / none failed",
@@ -395,8 +698,106 @@ def main() -> int:
             pipeline.discover.from_google_news = original_google
             pipeline.discover.searxng_check = original_searxng_check
         ok &= check("Google News searches only the configured groups", limited_seen, [("NPCI", "hot")])
-        ok &= check("a finished search does not leave links for the next run",
-                    limited_store.queue_take(3, remove=False), [])
+        waiting = limited_store.queue_waiting()
+        ok &= check("links of a finished search wait in the queue, with their dates",
+                    [(d["url"], d["published"], d["extra"]["since"]) for d in waiting],
+                    [("https://ex.com/npci-kept", NOW, NOW)])
+
+        # The queue: a result removes a link, handled links do not enter, and leftovers are not kept for ever.
+        q = limited_store
+        q.record("https://ex.com/npci-kept", "filtered")
+        q.queue_put([cand("https://ex.com/npci-kept", "again"), cand("https://ex.com/a", "a"), cand("https://ex.com/b", "b")])
+        ok &= check("handled links leave the queue and stay out", [d["url"][-1] for d in q.queue_waiting()], ["a", "b"])
+        q.db.execute("UPDATE queue SET added = ? WHERE url_hash = ?",
+                     ((NOW - dt.timedelta(hours=25)).isoformat(timespec="seconds"), pipeline.url_hash("https://ex.com/a")))
+        q.queue_put([cand("https://ex.com/a", "a")])      # found again: still the old link
+        ok &= check("a link found over 24 hours ago is dropped", (q.queue_expire(24, 3), [d["url"][-1] for d in q.queue_waiting()]),
+                    ([("a", "https://ex.com/a", True)], ["b"]))
+        for _ in range(3):
+            q.queue_try("https://ex.com/b")
+        ok &= check("a link started again three times is dropped", (q.queue_expire(24, 3), q.queue_count()),
+                    ([("b", "https://ex.com/b", False)], 0))
+        old_db = sqlite3.connect(tmp / "older.db")
+        old_db.execute("CREATE TABLE queue (url_hash TEXT PRIMARY KEY, data TEXT, added TEXT)")
+        old_db.commit()
+        old_db.close()
+        older = Store(tmp / "older.db")
+        older.queue_put([cand("https://ex.com/a", "a")])
+        ok &= check("a database from before the queue counted tries still works", len(older.queue_waiting()), 1)
+
+        # A crawl killed at each stage: the next run finishes its links, and saves nothing twice.
+        for when, want in (("searching", {"resumed": 3, "saved_full": 3}),
+                           ("saved", {"resumed": 3, "already_saved": 1, "saved_full": 2}),
+                           ("recorded", {"resumed": 2, "saved_full": 2})):
+            folder = tmp / f"killed-{when}"
+            code = subprocess.run([sys.executable, "-X", "utf8", "-c", CRASH, str(ROOT), str(folder), when],
+                                  capture_output=True, timeout=120).returncode
+            got = crawl_feed(folder, [])
+            store_ = Store(folder / "data" / "crawler.db")
+            ok &= check(f"killed while {when}: the next run finishes the links", (code, got), (9, want))
+            ok &= check(f"killed while {when}: three files, nothing left over",
+                        (len(list((folder / "out").rglob("*.md"))), store_.queue_count(), store_.stats()), (3, 0, {"saved": 3}))
+            ok &= check(f"killed while {when}: the run after that starts clean", crawl_feed(folder, []), {})
+
+        # What the log says about an interruption, and about links given up.
+        import logging
+        folder, said = tmp / "logged", []
+        store_ = Store(folder / "data" / "crawler.db")
+        store_.run_started(dt.datetime(2026, 12, 30, 9, 9, tzinfo=dt.timezone.utc))
+        store_.queue_put([cand("https://ex.com/o1", "Old story"), cand("https://ex.com/t1", "Tried story"),
+                          cand("https://ex.com/ok", "UPI payments grow")])
+        store_.db.execute("UPDATE queue SET added = '2026-01-01' WHERE data LIKE '%Old story%'")
+        store_.db.execute("UPDATE queue SET tries = 3 WHERE data LIKE '%Tried story%'")
+        store_.db.commit()
+        listener = logging.Handler()
+        listener.emit = lambda r: said.append(r.getMessage()) if r.levelno >= logging.WARNING or "dropped" in r.msg else None
+        crawl_log = logging.getLogger("crawler")
+        level = crawl_log.level
+        crawl_log.addHandler(listener)
+        crawl_log.setLevel(logging.INFO)
+        try:
+            got = crawl_feed(folder, [])
+            first_said, said[:] = list(said), []
+            crawl_feed(folder, [])
+        finally:
+            crawl_log.removeHandler(listener)
+            crawl_log.setLevel(level)
+        ok &= check("the log reports an unfinished run and the links given up", (first_said, got.get("dropped")),
+                    (["the run started 30 Dec 14:39 IST did not finish; 3 links left",
+                      "dropped 2 leftover links: 1 over 24 hours old, 1 after 3 tries",
+                      "dropped: Old story  (https://ex.com/o1)", "dropped: Tried story  (https://ex.com/t1)"], 2))
+        ok &= check("a run after a finished one reports nothing", said, [])
+
+        # An error or Ctrl+C reaches the log file, not only the screen.
+        for error, want_code, want in (("RuntimeError('disk full')", 1, ("crawler stopped by an error", "RuntimeError: disk full")),
+                                       ("KeyboardInterrupt()", 130, ("crawler stopped by the user (Ctrl+C)",))):
+            folder = tmp / f"stopped-{want_code}"
+            folder.mkdir()
+            shutil.copy(ROOT / "config" / "keywords.yml", folder)
+            (folder / "settings.yml").write_text(yaml.safe_dump({
+                "output_dir": str(folder / "out"), "data_dir": str(folder / "data"), "log_dir": str(folder / "logs")}), encoding="utf-8")
+            code = subprocess.run([sys.executable, "-X", "utf8", "-c", "import sys; sys.path.insert(0, sys.argv.pop(1)); import crawl\n"
+                                   f"def run(*a, **k): raise {error}\ncrawl.pipeline.run = run\nsys.exit(crawl.main())",
+                                   str(ROOT), "--config", str(folder)], capture_output=True, timeout=120).returncode
+            text = "".join(p.read_text(encoding="utf-8") for p in (folder / "logs" / "crawler").glob("*.log"))
+            ok &= check(f"logged: {want[0]}", (code, [w in text for w in want]), (want_code, [True] * len(want)))
+
+        # After an interruption, searches it finished within the hour are not repeated.
+        skip_cfg, skip = config.load(ROOT), Store(tmp / "skip.db")
+        everything = len(pipeline.pick_queries(skip_cfg, skip, ["hot"])[0])
+        ago = {m: dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=m) for m in (20, 40, 80, 100, 120)}
+        for name, m in (("NPCI", 20), ("NPCI circular", 80), ("NPCI board", 120)):
+            skip.searched("en-IN|" + name)
+            skip.commit_searched(ago[m])
+
+        def skipped(cut_short):
+            left = {x[0] for x in pipeline.pick_queries(skip_cfg, skip, ["hot"], cut_short)[0]}
+            return sorted({"NPCI", "NPCI circular", "NPCI board"} - left), everything - len(left)
+        ok &= check("searches just finished are skipped only after an interruption",
+                    (skipped(None), skipped(ago[100]), skipped(ago[20])), (([], 0), (["NPCI"], 1), ([], 0)))
+        ok &= check("the first of several interrupted runs counts, a finished one does not",
+                    (skip.run_started(ago[40]), skip.run_started(ago[20]) == ago[40].replace(microsecond=0),
+                     skip.run_finished(), skip.run_started(ago[20])), (None, True, None, None))
 
         # Parallel downloads still keep the pause between two requests to one site.
         import time
@@ -421,7 +822,33 @@ def main() -> int:
                     second = "started"
             except AlreadyRunning:
                 second = "refused"
-        ok &= check("second run refused while one is running", (second, lock.exists()), ("refused", False))
+        ok &= check("second run refused while one is running", second, "refused")
+        with run_lock(lock):
+            pass                # released at the end of the block, though the file stays
+        holder = subprocess.Popen(
+            [sys.executable, "-c", "import os, sys, time; sys.path.insert(0, sys.argv[1]); from pathlib import Path\n"
+             "from crawler.runlock import run_lock\n"
+             "with run_lock(Path(sys.argv[2])): print(os.getpid(), flush=True); time.sleep(60)", str(ROOT), str(lock)],
+            stdout=subprocess.PIPE, text=True)
+        try:
+            holder_pid = holder.stdout.readline().strip()     # not holder.pid: in a Windows .venv that is only a launcher
+            try:
+                with run_lock(lock):
+                    while_held = "started"
+            except AlreadyRunning as e:
+                while_held = f"pid {holder_pid} " in str(e)      # says who holds it
+        finally:
+            holder.kill()
+            holder.wait()
+        for _ in range(50):         # the system lets go of a killed process's lock within moments
+            try:
+                with run_lock(lock):
+                    after = "started"
+                break
+            except AlreadyRunning:
+                after = "refused"
+                time.sleep(0.1)
+        ok &= check("lock held by another process, then that process killed", (while_held, after), (True, "started"))
 
         # Catch-all feed items need a keyword in the headline; undated links
         # whose page turns out to be old, or has no date at all, are dropped.
@@ -486,10 +913,17 @@ def main() -> int:
 
         # Look-back windows when checking dates.
         rel4 = Relevance(cfg)
+        ok &= check("'UPI transactions' is about payments, UPI the news agency is not",
+                    [rel4.context_problem(t, rel4.matched(t)) for t in
+                     ("UPI sets new record with 26B transactions in December", "Storm hits the coast, UPI reports")],
+                    [None, "'UPI' without context"])
         three_h = NOW - dt.timedelta(hours=3)
         ok &= check("published inside / before the search's window",
                     (rel4.too_old(NOW - dt.timedelta(hours=2), three_h), rel4.too_old(NOW - dt.timedelta(hours=5), three_h)),
                     (False, True))
+        ok &= check("an article that was new when its run started stays so while it waits",
+                    (rel4.too_old(NOW - dt.timedelta(hours=53), NOW - dt.timedelta(hours=54)),
+                     rel4.too_old(NOW - dt.timedelta(hours=53))), (False, True))
         today = pipeline._ist_end_of_day(dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date().isoformat())
         ok &= check("a page dated only 'today' is kept, 'yesterday' is not",
                     (rel4.too_old(today, three_h), rel4.too_old(today - dt.timedelta(days=1), three_h)), (False, True))
