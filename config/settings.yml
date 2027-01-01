@@ -143,6 +143,9 @@ searxng:
   max_queries_per_run: 0    # cap keyword searches per run (0 = no limit)
   workers: 4                 # concurrent keyword requests
   delay_sec: 3               # pause after each request per worker
+  # Ask once more, after all other searches, for those that failed and did not go to Google News (Bing
+  # often fails for a moment only). Stops early if hardly any of the first 50 is answered.
+  retry_failed: true
 
 # ---------------------------------------------------------------------
 # Discovery source 3: fixed RSS feeds, read on every run.

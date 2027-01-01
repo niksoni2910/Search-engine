@@ -112,6 +112,8 @@ def run_since(cfg: Config, store: Store) -> dt.datetime:
 RESUME_MAX_TRIES = 3         # runs that may start again on a leftover link before it is given up
 RESUME_SKIP_SEARCHES = dt.timedelta(hours=1)    # after an interruption, searches this recent are not repeated
 GOOGLE_MAX_FAILURES = 5      # in a row: Google is refusing, more requests only prolong it
+RETRY_TRIAL = 50             # failed SearXNG searches retried before judging whether to retry the rest
+RETRY_MIN_ANSWERED = 0.1     # the rest is retried only if at least this share of them was answered
 
 
 def _google_allows(cfg: Config, query: str) -> bool:
@@ -142,11 +144,12 @@ def _keep_found(store: Store, got: list, key: str, dry_run: bool, max_attempts: 
 
 def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] | None = None,
                  feeds_since: dt.datetime | None = None, dry_run: bool = False,
-                 on_found=None) -> list[discover.Candidate]:
+                 on_found=None, failed_feeds: list[str] | None = None) -> list[discover.Candidate]:
     """sources : None = use whatever settings.yml enables; otherwise a set of
     'google', 'searxng', 'feeds' that overrides the enabled flags.
     on_found: told about each keyword search's links as they arrive, from the
-    searching threads, so that downloading can start before searching ends."""
+    searching threads, so that downloading can start before searching ends.
+    failed_feeds: gets the names of the feeds that could not be read."""
     s = cfg.settings
     max_attempts = s["fetch"].get("max_attempts", 2)
 
@@ -252,30 +255,64 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
     google_stopped = threading.Event()
     google_own = {q[:3] for q in google_queries}
     backup_limit = int(gn.get("fallback_max_queries") or 0)
+    left_over: list = []         # the unanswered searches Google News does not get: SearXNG is asked once more
+    retried = recovered = 0
+    retry_stopped = threading.Event()
 
     def back_up(query) -> None:
         """Hand a search no engine answered to Google News, within its groups and its limit."""
         nonlocal unanswered
-        allowed = google_enabled and query[:3] not in google_own and _google_allows(cfg, query[0])
+        own = query[:3] in google_own
+        allowed = google_enabled and not own and _google_allows(cfg, query[0])
         with sx_progress_lock:
             unanswered += 1
             if allowed and not google_stopped.is_set() and (backup_limit <= 0 or len(backed_up) < backup_limit):
                 backed_up.append(query)
                 backup.put(query)
+            elif not own:
+                left_over.append(query)
+
+    def ask_searxng(query, found: list[discover.Candidate]) -> None:
+        q, tier, lang, _, since = query
+        got = discover.from_searxng(q, sx, ua, tier, lang)
+        for g in got:
+            g.extra["since"] = since
+        announce(got)
+        found += got
+        _keep_found(store, got, f"{lang}|{q}", dry_run, max_attempts)
+        log.debug("searxng %-40s -> %d", q, len(got))
+
+    def retry_searxng(batch) -> list[discover.Candidate]:
+        """Ask once more, after all other searches: Bing often fails for a moment only. If hardly any of
+        the first RETRY_TRIAL is answered, stop: the engine is down or limiting us."""
+        nonlocal retried, recovered
+        found: list[discover.Candidate] = []
+        for query in batch:
+            if retry_stopped.is_set():
+                break
+            answered = True
+            try:
+                ask_searxng(query, found)
+            except Exception as e:
+                answered = False
+                log.debug("searxng: still no answer [%s]: %s", query[0], e)
+            with sx_progress_lock:
+                retried += 1
+                recovered += answered
+                if retried == RETRY_TRIAL and recovered < RETRY_TRIAL * RETRY_MIN_ANSWERED:
+                    retry_stopped.set()
+                elif retried % 100 == 0:
+                    log.info("searxng: %d/%d failed searches retried, %d answered", retried, len(left_over), recovered)
+            time.sleep(sx.get("delay_sec", 4))
+        return found
 
     def search_searxng(batch) -> list[discover.Candidate]:
         nonlocal sx_completed
         found: list[discover.Candidate] = []
         for query in batch:
-            q, tier, lang, _, since = query
+            q = query[0]
             try:
-                got = discover.from_searxng(q, sx, ua, tier, lang)
-                for g in got:
-                    g.extra["since"] = since
-                announce(got)
-                found += got
-                _keep_found(store, got, f"{lang}|{q}", dry_run, max_attempts)
-                log.debug("searxng %-40s -> %d", q, len(got))
+                ask_searxng(query, found)
             except Exception as e:
                 back_up(query)
                 if isinstance(e, discover.NoEngineAnswered):
@@ -307,6 +344,17 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
         if unanswered:
             log.info("searxng: %d of %d searches had no results and a failed engine; %d of them handed to Google News",
                      unanswered, len(sx_queries), len(backed_up))
+        if left_over and sx.get("retry_failed", True):
+            log.info("searxng: trying the other %d failed searches once more", len(left_over))
+            links = 0
+            for future in [pool.submit(retry_searxng, left_over[i::sx_workers]) for i in range(sx_workers)]:
+                got = future.result()
+                links += len(got)
+                searxng_candidates.extend(got)
+            log.info("searxng: retried %d failed searches, %d now answered (%d links)", retried, recovered, links)
+            if retry_stopped.is_set():
+                log.warning("searxng: hardly any retry was answered, so the last %d were not tried; "
+                            "the search engine may be down or limiting us", len(left_over) - retried)
         if google_future:
             google_candidates, searched = google_future.result()
             for key in searched:
@@ -343,6 +391,8 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
             log.debug("feed %-40s -> %d", feed["name"], len(got))
         except Exception as e:
             log.warning("feed failed [%s]: %s", feed["name"], e)
+            if failed_feeds is not None:
+                failed_feeds.append(feed["name"])
 
     # Same link found by several queries -> keep the first (higher tier comes first).
     unique, by_url = [], {}
@@ -637,8 +687,9 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
 
         early = Prefetcher(cfg, store, rel, fetcher, pool, decode_gate, max_attempts)
         head_start = not dry_run and s["fetch"].get("download_while_searching", True)
+        failed_feeds: list[str] = []
         cands = discover_all(cfg, store, queries, ua, sources, feeds_since, dry_run,
-                             on_found=early.offer if head_start else None)
+                             on_found=early.offer if head_start else None, failed_feeds=failed_feeds)
         _handle(cands, cfg, store, rel, fetcher, early, counts, dry_run)
         if dry_run:
             return counts
@@ -652,6 +703,8 @@ def run(cfg: Config, force_tiers: list[str] | None = None, dry_run: bool = False
     store.commit_searched(started_at)
     store.commit_feed_cache()
     store.run_finished()
+    if failed_feeds:    # said again here, where it is seen: a dead feed otherwise goes unnoticed for weeks
+        log.warning("%d of %d feeds could not be read: %s", len(failed_feeds), len(s["feeds"]), ", ".join(failed_feeds))
     log.info("run finished: %s", dict(counts))
     return counts
 

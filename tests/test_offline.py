@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import tempfile
+import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,7 +98,7 @@ STORIES = [("https://ex.com/r1", "UPI payments record high"), ("https://ex.com/r
            ("https://ex.com/r3", "RuPay cards launched in Nepal")]
 
 
-def crawl_feed(folder, stories, crash_in_search=False, text="UPI payments news." + FILLER):
+def crawl_feed(folder, stories, crash_in_search=False, text="UPI payments news." + FILLER, broken=""):
     """One run over a fake feed with the real discover_all. The page address is part of the text."""
     import os
     cfg = config.load(ROOT)
@@ -107,6 +108,8 @@ def crawl_feed(folder, stories, crash_in_search=False, text="UPI payments news."
     def feed(name, *a):
         if name == "two" and crash_in_search:
             os._exit(9)
+        if name == broken:
+            raise RuntimeError("HTTP 404")
         return [cand(u, t) for u, t in stories] if name == "one" else []
     before = pipeline.discover_all, pipeline.discover.from_feed, Fetcher.fetch, Fetcher.allowed
     pipeline.discover_all, pipeline.discover.from_feed = REAL_DISCOVER_ALL, feed
@@ -525,6 +528,59 @@ def main() -> int:
             pipeline.discover.searxng_check = original_searxng_check
             pipeline.discover.from_searxng = original_searxng
         ok &= check("the Google backup runs alongside SearXNG", seen_in_time, [True])
+
+        # Failed searches Google News does not get are asked once more, after all the others.
+        def retry(names, recovers, sources={"searxng"}, on=True):
+            """recovers: the searches whose second try is answered. Returns what was asked, links, done searches, log."""
+            asked, tries, lock = [], {}, threading.Lock()
+            store_ = Store(tmp / f"retry{len(names)}{len(recovers)}{len(sources)}{on}.db")
+
+            def flaky(q, cfg_, ua, tier, lang):
+                with lock:
+                    asked.append(q)
+                    tries[q] = tries.get(q, 0) + 1
+                if q != "fine" and not (tries[q] > 1 and q in recovers):
+                    raise pipeline.discover.NoEngineAnswered("bing news (timeout)")
+                return [cand("https://ex.com/" + q, "UPI story " + q, tier=tier)]
+            route_cfg.settings["searxng"]["retry_failed"] = on
+            pipeline.discover.from_google_news = lambda q, *a: []
+            pipeline.discover.searxng_check = lambda *a: (True, "OK", 1)
+            pipeline.discover.from_searxng = flaky
+            queries = [(n, "all", "en-IN", "3h", NOW) for n in names]
+            try:
+                with unittest.TestCase().assertLogs("crawler", "INFO") as logs:
+                    links = REAL_DISCOVER_ALL(route_cfg, store_, queries, "test", sources=sources)
+            finally:
+                pipeline.discover.from_google_news = original_google
+                pipeline.discover.searxng_check = original_searxng_check
+                pipeline.discover.from_searxng = original_searxng
+                del route_cfg.settings["searxng"]["retry_failed"]
+            store_.commit_searched(NOW)
+            done = [n for n in names if store_.last_searched("en-IN|" + n)]
+            return asked, sorted(c.url[15:] for c in links), done, "\n".join(logs.output)
+
+        asked, links, done, text = retry(["weak", "fine", "gone"], {"weak"})
+        ok &= check("failed searches are retried once, after all the others",
+                    (sorted(asked[:3]), sorted(asked[3:])), (["fine", "gone", "weak"], ["gone", "weak"]))
+        ok &= check("a retry that works gives its links and counts as done; one that fails does not",
+                    (links, done), (["fine", "weak"], ["weak", "fine"]))
+        ok &= check("the log says what the retry brought",
+                    "retried 2 failed searches, 1 now answered (1 links)" in text, True)
+        ok &= check("searches handed to Google News are not retried",
+                    len(retry(["weak", "fine", "gone"], {"weak"}, sources={"searxng", "google"})[0]), 3)
+        ok &= check("retry_failed: false turns it off", len(retry(["weak", "fine", "gone"], {"weak"}, on=False)[0]), 3)
+        lots = [f"n{i}" for i in range(120)]
+        asked, _, _, text = retry(lots, set())
+        ok &= check("retrying stops when none of the first 50 is answered (2 workers: at most one more)",
+                    (50 <= len(asked) - 120 <= 51, "may be down or limiting us" in text), (True, True))
+        ok &= check("retrying goes on when enough are answered", len(retry(lots, set(lots[:60]))[0]), 240)
+
+        with unittest.TestCase().assertLogs("crawler", "WARNING") as logs:
+            crawl_feed(tmp / "deadfeed", STORIES[:1], broken="two")
+        ok &= check("failed feeds are named again at the end of the run",
+                    logs.output[-1], "WARNING:crawler:1 of 2 feeds could not be read: two")
+        with unittest.TestCase().assertNoLogs("crawler", "WARNING"):
+            crawl_feed(tmp / "livefeed", STORIES[:1])
         failed = pipeline.discover._not_answered
         dead = [["bing news", "parsing error"], ["brave.news", "too many requests"]]
         ok &= check("all engines failed / one failed, one silent / results came anyway / none failed",
