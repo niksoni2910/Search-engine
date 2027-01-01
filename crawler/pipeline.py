@@ -63,6 +63,10 @@ def pick_queries(cfg: Config, store: Store, force_tiers: list[str] | None, cut_s
         log.info("skipping %d searches the interrupted run had just finished", before - len(queries))
 
     log.info("search pools this run: %s (%d queries)", ", ".join(due) or "none", len(queries))
+    day_ago = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)
+    catching_up = sum(q[4] < day_ago for q in queries)
+    if catching_up:
+        log.info("%d searches last worked over a day ago and look back further", catching_up)
     return queries, due
 
 
@@ -107,6 +111,14 @@ def run_since(cfg: Config, store: Store) -> dt.datetime:
     since = (last - dt.timedelta(minutes=float(f.get("overlap_minutes", 30)))) if last else now
     since = min(since, now - dt.timedelta(hours=float(f.get("window_hours", 3))))
     return max(since, now - age_limit(f))
+
+
+def search_range(sx: dict, since: dt.datetime | None) -> str:
+    """SearXNG's time_range for one search: a search that must look back over a day asks for the past week
+    (there is nothing between "day" and "week"); what is older than `since` is dropped afterwards."""
+    usual = sx.get("time_range", "day")
+    over_a_day = since is not None and dt.datetime.now(dt.timezone.utc) - since > dt.timedelta(days=1)
+    return "week" if usual == "day" and over_a_day else usual
 
 
 RESUME_MAX_TRIES = 3         # runs that may start again on a leftover link before it is given up
@@ -274,7 +286,7 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
 
     def ask_searxng(query, found: list[discover.Candidate]) -> None:
         q, tier, lang, _, since = query
-        got = discover.from_searxng(q, sx, ua, tier, lang)
+        got = discover.from_searxng(q, {**sx, "time_range": search_range(sx, since)}, ua, tier, lang)
         for g in got:
             g.extra["since"] = since
         announce(got)
@@ -405,6 +417,8 @@ def discover_all(cfg: Config, store: Store, queries, ua: str, sources: set[str] 
             if c.extra.get("global"):
                 existing.extra["global"] = True
             existing.keep_all = existing.keep_all or c.keep_all     # a search found this official item first
+            if c.extra.get("since") and existing.extra.get("since"):    # the search that looks back furthest decides
+                existing.extra["since"] = min(existing.extra["since"], c.extra["since"])
             continue
         by_url[key] = c
         unique.append(c)
@@ -489,7 +503,10 @@ def _handle(cands, cfg: Config, store: Store, rel: Relevance, fetcher: Fetcher, 
         if rel.too_old(c.published, c.extra.get("since")):
             counts["old"] += 1
             if not dry_run:
-                store.record(c.url, "old", c.title)
+                if rel.too_old(c.published):
+                    store.record(c.url, "old", c.title)
+                else:   # old for this search only: one that failed until now may still need it in a later run
+                    store.queue_drop(c.url)
             continue
         c.title = html.unescape(c.title or "")
         neg = rel.negative_hit(c.title, keep_all=c.keep_all)

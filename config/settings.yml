@@ -130,7 +130,8 @@ searxng:
   enabled: true
   base_url: "http://localhost:8888"
   categories: news
-  time_range: day           # results often have no date; a wider range brings in old stories
+  time_range: day           # results often have no date; a wider range brings in old stories. A search that
+                            # last worked over a day ago asks for "week" by itself, to catch up
   # Engines to ask. Check which ones return results with:
   #   run_crawler.bat --dry-run --tiers hot --sources searxng
   # (log line "searxng engines that returned results"); drop any that
@@ -241,11 +242,11 @@ versions:
 # Filtering
 # ---------------------------------------------------------------------
 filter:
-  # Only the last 4 hours. A search does not reach back to an older run,
-  # and an article older than max_age_hours is dropped.
+  # A search looks back to the last time it worked: at least window_hours, at most max_age_hours.
+  # Normally that is about 4 hours; after downtime or a failed search it is as long as the gap.
   window_hours: 4
   overlap_minutes: 30       # small overlap, so stories listed a little late aren't missed
-  max_age_hours: 4          # absolute limit, counted from the start of the run that found the article
+  max_age_hours: 48         # absolute limit, counted from the start of the run that found the article
   queue_hours: 24           # links an interrupted run found but did not finish are kept this long for the next run
   max_age_days: 3           # used only when max_age_hours is not set
   weak_terms_needed: 2      # no keyword? keep if words from this many

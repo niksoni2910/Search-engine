@@ -405,7 +405,52 @@ def main() -> int:
         store.db.execute("INSERT INTO term_state VALUES (?, ?)",
                          (f"{q[0][2]}|{q[0][0]}", (NOW - dt.timedelta(hours=10)).isoformat()))
         again, _ = pipeline.pick_queries(cfg, store, None)
-        ok &= check("a search never looks back further than 4 hours", again[0][3], "4h")
+        ok &= check("a search looks back to the last time it worked", again[0][3], "11h")
+        store.db.execute("UPDATE term_state SET last_searched = ?", ((NOW - dt.timedelta(days=5)).isoformat(),))
+        again, _ = pipeline.pick_queries(cfg, store, None)
+        ok &= check("a search never looks back further than 48 hours", again[0][3], "48h")
+        ago = lambda hours: dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
+        ok &= check("SearXNG is asked for the week only when looking back over a day; another setting is kept",
+                    [pipeline.search_range({"time_range": r}, ago(h)) for r, h in
+                     (("day", 4), ("day", 23), ("day", 25), ("month", 25))], ["day", "day", "week", "month"])
+
+        # Two searches find the same article, 10 hours old: one worked 4 hours ago, the other failed since yesterday.
+        gap_cfg = config.load(ROOT)
+        gap_cfg.settings.update(output_dir=str(tmp / "gap" / "out"), data_dir=str(tmp / "gap" / "data"), feeds=[])
+        gap_cfg.settings["searxng"]["delay_sec"] = 0
+        gap_story = "https://ex.com/gap"
+        ranges = {}
+
+        def gap_search(q, cfg_, ua, tier, lang):
+            ranges[q] = cfg_["time_range"]
+            return [cand(gap_story, "UPI payments record high", published=ago(10))]
+        kept = (pipeline.discover.searxng_check, pipeline.discover.from_searxng, pipeline.discover_all,
+                Fetcher.fetch, Fetcher.allowed)
+        pipeline.discover.searxng_check = lambda *a: (True, "OK", 1)
+        pipeline.discover.from_searxng = gap_search
+        Fetcher.allowed = lambda self, url: True
+        Fetcher.fetch = lambda self, url: {"ok": True, "final_url": url, "title": "", "text": "UPI payments news." + FILLER}
+        try:
+            found = REAL_DISCOVER_ALL(gap_cfg, Store(tmp / "gap.db"), [
+                ("recent", "hot", "en-IN", "4h", ago(4)), ("failed", "all", "en-IN", "30h", ago(30))], "test")
+            ok &= check("each search asks for its own range", ranges, {"recent": "day", "failed": "week"})
+            ok &= check("the longest look-back decides for an article found twice",
+                        (len(found), round((NOW - found[0].extra["since"]).total_seconds() / 3600)), (1, 30))
+
+            def gap_run(since_hours, published_hours=10):
+                item = cand(gap_story, "UPI payments record high", published=ago(published_hours))
+                item.extra["since"] = ago(since_hours)
+                pipeline.discover_all = lambda *a, **k: [item]
+                counts = dict(pipeline.run(gap_cfg, sources={"searxng"}))
+                return {k: counts[k] for k in ("old", "saved_full", "already_seen") if k in counts}
+            ok &= check("too old for one search, then saved by a later one that looks back further",
+                        (gap_run(4), gap_run(30)), ({"old": 1}, {"saved_full": 1}))
+            gap_story = "https://ex.com/ancient"
+            ok &= check("an article past the 48-hour limit is remembered as old",
+                        (gap_run(48, 60), gap_run(48, 60)), ({"old": 1}, {"already_seen": 1}))
+        finally:
+            (pipeline.discover.searxng_check, pipeline.discover.from_searxng, pipeline.discover_all,
+             Fetcher.fetch, Fetcher.allowed) = kept
 
         route_cfg = config.load(ROOT)
         route_cfg.settings["google_news"]["delay_sec"] = 0
@@ -855,8 +900,8 @@ def main() -> int:
                     (rel4.too_old(NOW - dt.timedelta(hours=2), three_h), rel4.too_old(NOW - dt.timedelta(hours=5), three_h)),
                     (False, True))
         ok &= check("an article that was new when its run started stays so while it waits",
-                    (rel4.too_old(NOW - dt.timedelta(hours=9), NOW - dt.timedelta(hours=10)),
-                     rel4.too_old(NOW - dt.timedelta(hours=9))), (False, True))
+                    (rel4.too_old(NOW - dt.timedelta(hours=53), NOW - dt.timedelta(hours=54)),
+                     rel4.too_old(NOW - dt.timedelta(hours=53))), (False, True))
         today = pipeline._ist_end_of_day(dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date().isoformat())
         ok &= check("a page dated only 'today' is kept, 'yesterday' is not",
                     (rel4.too_old(today, three_h), rel4.too_old(today - dt.timedelta(days=1), three_h)), (False, True))
